@@ -72,31 +72,36 @@ func TestTrimTargetsEachFilesystemOnce(t *testing.T) {
 	}
 }
 
-// A host short of disk makes the guest collect more than its own target asks.
+// A host short of disk, or a store over its cap, makes the guest collect more
+// than its own free-space target asks.
 //
 // **The guest's free space is the wrong question on a sparse image.** "Keep 8G
 // free" on a 512G image means "grow to 504G of the host's disk", whatever the
-// host has left. The host says how far short of its reserve it is, and the
-// guest collects that much beyond what it has free.
-func TestAHostShortOfDiskRaisesTheTarget(t *testing.T) {
+// host has left. Two limits come from the host: how far short of its reserve it
+// is, and a ceiling on the disk's used space - the smaller of a quarter of the
+// host's disk and 200G. Whichever asks for most wins.
+func TestTheHostLimitsRaiseTheTarget(t *testing.T) {
 	t.Parallel()
 
 	const g = 1 << 30
 
 	cases := []struct {
-		name                   string
-		want, free, short, out uint64
+		name                                string
+		want, size, free, short, ceil, out uint64
 	}{
-		{"host fine, guest fine", 8 * g, 100 * g, 0, 8 * g},
-		{"host fine, guest tight", 8 * g, 2 * g, 0, 8 * g},
-		{"host short, guest roomy", 8 * g, 100 * g, 50 * g, 150 * g},
-		{"host short, guest tight", 8 * g, 2 * g, 50 * g, 52 * g},
+		{"nothing to do", 8 * g, 512 * g, 400 * g, 0, 200 * g, 8 * g},
+		{"guest tight", 8 * g, 512 * g, 2 * g, 0, 0, 8 * g},
+		{"host short", 8 * g, 512 * g, 100 * g, 50 * g, 0, 150 * g},
+		{"host short, guest tight", 8 * g, 512 * g, 2 * g, 50 * g, 0, 52 * g},
+		// The day this was written: 495G used of 504G, capped at 200G.
+		{"over the cap", 8 * g, 504 * g, 9 * g, 0, 200 * g, 304 * g},
+		{"over the cap and host short", 8 * g, 504 * g, 9 * g, 400 * g, 200 * g, 409 * g},
+		{"no cap", 8 * g, 504 * g, 9 * g, 0, 0, 8 * g},
 	}
 
 	for _, c := range cases {
-		if got := targetFree(c.want, c.free, c.short); got != c.out {
-			t.Errorf("%s: targetFree(%dG, %dG, %dG) = %dG, wanted %dG",
-				c.name, c.want/g, c.free/g, c.short/g, got/g, c.out/g)
+		if got := targetFree(c.want, c.size, c.free, c.short, c.ceil); got != c.out {
+			t.Errorf("%s: targetFree = %dG, wanted %dG", c.name, got/g, c.out/g)
 		}
 	}
 }

@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/EarthBuild/earthbuild/engine/guest"
+	"github.com/EarthBuild/earthbuild/engine/guestd"
 	"golang.org/x/sys/unix"
 )
 
@@ -240,21 +242,34 @@ func volumeAllocated(name string) uint64 {
 	return uint64(st.Blocks) * 512 //nolint:gosec // a block count is never negative
 }
 
-// hostShortSetting is EnvHostShort's value for this host: how far the disk
-// holding the container service's images is below its reserve.
-func hostShortSetting() string {
+// hostDisk is the free space and size of the disk holding the container
+// service's images, or zeros if it cannot be measured.
+func hostDisk() (avail, size uint64) {
 	path := containerData()
 	if path == "" {
-		return "0"
+		return 0, 0
 	}
 
 	var st unix.Statfs_t
 
 	if unix.Statfs(path, &st) != nil {
-		return "0"
+		return 0, 0
 	}
 
 	bsize := uint64(st.Bsize)
 
-	return strconv.FormatUint(HostShortfall(st.Bavail*bsize, st.Blocks*bsize), 10)
+	return st.Bavail * bsize, st.Blocks * bsize
+}
+
+// hostShortSetting is EnvHostShort's value for this host: how far the disk
+// holding the container service's images is below its reserve.
+func hostShortSetting() string {
+	return strconv.FormatUint(HostShortfall(hostDisk()), 10)
+}
+
+// storeMaxSetting is EnvStoreMax's value for this host.
+func storeMaxSetting() string {
+	_, size := hostDisk()
+
+	return storeCeiling(guest.StoreInVM(), os.Getenv(guestd.EnvStoreMax), size)
 }

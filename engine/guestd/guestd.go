@@ -522,12 +522,15 @@ func reclaim(root string) {
 		want = n
 	}
 
-	// The host's shortfall on top of what is free here: the guest cannot see
-	// the host's disk, and a sparse image grows into it unasked.
-	if short := hostShortFrom(os.Getenv(EnvHostShort)); short > 0 {
-		free, err := store.Free(root)
-		if err == nil {
-			want = targetFree(want, free, short)
+	// The host's limits on top of what is free here: the guest cannot see the
+	// host's disk, and a sparse image grows into it unasked.
+	short := hostShortFrom(os.Getenv(EnvHostShort))
+	ceil := hostShortFrom(os.Getenv(EnvStoreMax))
+
+	if short > 0 || ceil > 0 {
+		size, free, ok := diskOf(root)
+		if ok {
+			want = targetFree(want, size, free, short, ceil)
 		}
 	}
 

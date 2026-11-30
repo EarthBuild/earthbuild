@@ -19,8 +19,9 @@ import (
 // shortfall.
 const EnvHostShort = "EARTH_HOST_SHORT"
 
-// hostShortFrom reads EnvHostShort. Nonsense is no shortfall: a typo must not
-// be read as an instruction to empty the store.
+// hostShortFrom reads EnvHostShort or EnvStoreMax, both byte counts from the
+// host. Nonsense is zero - no shortfall, no cap: a typo must not be read as an
+// instruction to empty the store.
 func hostShortFrom(v string) uint64 {
 	n, err := strconv.ParseUint(v, 10, 64)
 	if err != nil {
@@ -30,17 +31,32 @@ func hostShortFrom(v string) uint64 {
 	return n
 }
 
-// targetFree is how much the store should have free once collected.
+// EnvStoreMax caps the used space of the store's disk, in bytes.
 //
-// The guest's own target, or the host's shortfall on top of what is already
-// free, whichever asks for more. The shortfall only reaches the host once the
-// freed blocks are trimmed - see trimAfterCollecting.
-func targetFree(want, free, hostShort uint64) uint64 {
-	if hostShort == 0 {
-		return want
+// Set by the host, which knows how big its own disk is: by default the smaller
+// of a quarter of it and 200G, or what the operator asked for. Zero or unset is
+// no cap. Measured on the filesystem, so cache mounts on the same disk count -
+// it is the size the host sees the image grow to.
+const EnvStoreMax = "EARTH_STORE_MAX"
+
+// targetFree is how much the store's disk should have free once collected.
+//
+// The most any of three limits asks for: the guest's own target; the host's
+// shortfall on top of what is free; and, where the disk's used space is over
+// ceil, that excess on top of what is free. Freed space only reaches the host
+// once trimmed - see trimAfterCollecting.
+func targetFree(want, size, free, hostShort, ceil uint64) uint64 {
+	out := want
+
+	if hostShort > 0 {
+		out = max(out, free+hostShort)
 	}
 
-	return max(want, free+hostShort)
+	if used := size - min(free, size); ceil > 0 && used > ceil {
+		out = max(out, free+used-ceil)
+	}
+
+	return out
 }
 
 // trimStamp records the last trim, in the store's root.

@@ -4,8 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/EarthBuild/earthbuild/engine/store"
 )
 
 // sandboxIdleAfter is how long a sandbox may go unused before it is taken.
@@ -231,4 +234,37 @@ func trySweepName(dir, name string, take func()) bool {
 	take()
 
 	return true
+}
+
+// storeCeilingCap is the most the default ceiling ever is.
+const storeCeilingCap = 200 << 30
+
+// storeCeiling is EARTH_STORE_MAX's value for the guest, in bytes.
+//
+// The operator's size if they gave one, `0` meaning no ceiling; otherwise the
+// smaller of a quarter of the host's disk and 200G. A store is a cache: past
+// that it is keeping layers worth less than the disk they hold. Nonsense is the
+// default rather than no ceiling, and an unmeasured disk is no ceiling rather
+// than a guess.
+//
+// **Only for a store on its own disk.** The guest caps the filesystem the store
+// is on, and a store shared from the host is on the host's whole disk: 3.0T used
+// read as 2.8T over a 200G ceiling, and the guest collected every layer.
+func storeCeiling(ownDisk bool, setting string, hostSize uint64) string {
+	if !ownDisk {
+		return "0"
+	}
+
+	if setting != "" {
+		n, err := store.ParseSize(setting)
+		if err == nil {
+			return strconv.FormatUint(n, 10)
+		}
+	}
+
+	if hostSize == 0 {
+		return "0"
+	}
+
+	return strconv.FormatUint(min(hostSize/4, storeCeilingCap), 10)
 }

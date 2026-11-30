@@ -15,3 +15,6 @@ func deviceOf(p string) (uint64, bool) {
 
 // detached is the default: the agent never runs here.
 func detached() *syscall.SysProcAttr { return nil }
+
+// diskOf is unmeasured here: the agent never runs on windows.
+func diskOf(string) (size, free uint64, ok bool) { return 0, 0, false }

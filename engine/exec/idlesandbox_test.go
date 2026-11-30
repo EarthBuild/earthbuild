@@ -212,3 +212,47 @@ func TestASandboxBeingBootedCannotBeSwept(t *testing.T) {
 		t.Error("the sweep could not take a sandbox nobody was booting")
 	}
 }
+
+// The store's ceiling is a quarter of the host's disk, at most 200G, unless the
+// operator says otherwise; 0 is no ceiling.
+func TestStoreCeiling(t *testing.T) {
+	t.Parallel()
+
+	const g = 1 << 30
+
+	cases := []struct {
+		name    string
+		setting string
+		size    uint64
+		want    string
+	}{
+		{"big disk", "", 3700 * g, "214748364800"},
+		{"small disk", "", 400 * g, "107374182400"},
+		{"operator's size", "50G", 3700 * g, "53687091200"},
+		{"operator says none", "0", 3700 * g, "0"},
+		{"nonsense is the default", "banana", 3700 * g, "214748364800"},
+		{"unmeasured disk", "", 0, "0"},
+	}
+
+	for _, c := range cases {
+		if got := storeCeiling(true, c.setting, c.size); got != c.want {
+			t.Errorf("%s: storeCeiling(%q, %d) = %s, wanted %s", c.name, c.setting, c.size, got, c.want)
+		}
+	}
+}
+
+// A store shared from the host has no disk of its own to cap.
+//
+// **The guest measures the filesystem the store is on.** Shared over virtiofs,
+// that is the whole host disk - 3.0T used of 3.7T on the machine this was found
+// on - so a 200G ceiling told the guest to collect every layer it had, and the
+// VM-booting tests failed with layers missing from their own fresh stores.
+func TestASharedStoreIsNotCapped(t *testing.T) {
+	t.Parallel()
+
+	for _, setting := range []string{"", "50G"} {
+		if got := storeCeiling(false, setting, 3700<<30); got != "0" {
+			t.Errorf("a store on the host's disk got ceiling %s with setting %q, wanted 0", got, setting)
+		}
+	}
+}

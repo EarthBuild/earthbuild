@@ -51,18 +51,22 @@ func containerData() string {
 // leaks the volume with nothing left that could reuse it - which is why
 // reapStranded runs on the critical path. A sweep of idle machines can take
 // seconds, so it gets its own session instead.
-func noteUseAndMaybeSweep(name string) {
+//
+// Returns the release of a shared claim on the name, to be held until the
+// sandbox is running: see holdSandboxName.
+func noteUseAndMaybeSweep(name string) (release func()) {
 	// A test's sandboxes are its own to remove, and a test binary re-executed
 	// with HousekeepCommand would run the test suite.
 	if testing.Testing() {
-		return
+		return func() {}
 	}
 
 	dir := housekeepDir()
+	release = holdSandboxName(dir, name)
 	recordUse(dir, name)
 
 	if !housekeepingDue(filepath.Join(dir, ".swept"), time.Now()) {
-		return
+		return release
 	}
 
 	self, err := os.Executable()
@@ -76,6 +80,8 @@ func noteUseAndMaybeSweep(name string) {
 	if cmd.Start() == nil {
 		_ = cmd.Process.Release()
 	}
+
+	return release
 }
 
 // HousekeepMain sweeps sandboxes nobody has used for sandboxIdleAfter.
@@ -144,43 +150,55 @@ func sweepIdle(dir string, log *os.File) {
 	}
 
 	for _, name := range idleSandboxes(containers, volumes, used, now, "") {
-		// Asked again just before taking it: a build may have woken it since
-		// the listing. Not `rm -f`, so a machine that is running is refused.
-		if now.Sub(lastUsed(dir, name, volumeWritten(name), now)) < sandboxIdleAfter {
-			continue
+		// Under an exclusive claim, so a build booting this name waits or is
+		// waited for; see holdSandboxName.
+		took := trySweepName(dir, name, func() { takeIdle(dir, name, containers, used, now, log) })
+		if !took {
+			fmt.Fprintf(log, "%s keep %s: a build is starting it\n", stampNow(), name)
 		}
+	}
+}
 
-		if _, ok := containers[name]; ok {
-			rmCtx, rmCancel := briefly()
-			rmOut, err := osexec.CommandContext(rmCtx, "container", "rm", name).CombinedOutput() //nolint:gosec // fixed argv
+// takeIdle removes one idle sandbox and its volume, under its name's claim.
+func takeIdle(dir, name string, containers map[string]string, used map[string]time.Time,
+	now time.Time, log *os.File,
+) {
+	// Asked again under the claim: a build may have used it since the listing.
+	// Not `rm -f`, so a machine that is running is refused.
+	if now.Sub(lastUsed(dir, name, volumeWritten(name), now)) < sandboxIdleAfter {
+		return
+	}
 
-			rmCancel()
+	if _, ok := containers[name]; ok {
+		rmCtx, rmCancel := briefly()
+		rmOut, err := osexec.CommandContext(rmCtx, "container", "rm", name).CombinedOutput() //nolint:gosec // fixed argv
 
-			if err != nil {
-				fmt.Fprintf(log, "%s keep %s: remove refused: %v: %s\n", stampNow(), name, err, rmOut)
-
-				continue
-			}
-		}
-
-		size := volumeAllocated(name)
-
-		volCtx, volCancel := briefly()
-		volOut, err := osexec.CommandContext(volCtx, "container", "volume", "rm", volumeFor(name)).CombinedOutput() //nolint:gosec // fixed argv
-
-		volCancel()
+		rmCancel()
 
 		if err != nil {
-			fmt.Fprintf(log, "%s took %s, volume kept: %v: %s\n", stampNow(), name, err, volOut)
+			fmt.Fprintf(log, "%s keep %s: remove refused: %v: %s\n", stampNow(), name, err, rmOut)
 
-			continue
+			return
 		}
-
-		_ = os.Remove(filepath.Join(dir, name))
-
-		fmt.Fprintf(log, "%s took %s, unused since %s, freeing %s\n",
-			stampNow(), name, used[name].UTC().Format(time.DateOnly), strconv.FormatUint(size>>20, 10)+"M")
 	}
+
+	size := volumeAllocated(name)
+
+	volCtx, volCancel := briefly()
+	volOut, err := osexec.CommandContext(volCtx, "container", "volume", "rm", volumeFor(name)).CombinedOutput() //nolint:gosec // fixed argv
+
+	volCancel()
+
+	if err != nil {
+		fmt.Fprintf(log, "%s took %s, volume kept: %v: %s\n", stampNow(), name, err, volOut)
+
+		return
+	}
+
+	_ = os.Remove(filepath.Join(dir, name))
+
+	fmt.Fprintf(log, "%s took %s, unused since %s, freeing %dM\n",
+		stampNow(), name, used[name].UTC().Format(time.DateOnly), size>>20)
 }
 
 func stampNow() string { return time.Now().UTC().Format(time.RFC3339) }

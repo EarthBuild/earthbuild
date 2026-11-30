@@ -17,3 +17,8 @@ import (
 func tryFlock(*os.File) error {
 	return errors.New("this platform cannot lock a layer store: the engine runs on Linux")
 }
+
+// sharedFlock refuses, for tryFlock's reason.
+func sharedFlock(*os.File) error {
+	return errors.New("this platform cannot lock: the engine runs on Linux")
+}

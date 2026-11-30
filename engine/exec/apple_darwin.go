@@ -500,9 +500,10 @@ func (a *Apple) ensureRunning(ctx context.Context) error {
 	}
 	a.name = SandboxNameWith(a.Image, a.dir, a.StoreDir(), a.memory(), a.keepAlive())
 
-	// Before anything else can take it: a sandbox in use is never idle. And
-	// once a day, the idle ones go - see housekeep_darwin.go.
-	noteUseAndMaybeSweep(a.name)
+	// Before anything else can take it: a sandbox in use is never idle, and
+	// one being booted is claimed until it runs. And once a day, the idle
+	// ones go - see housekeep_darwin.go.
+	defer noteUseAndMaybeSweep(a.name)()
 
 	// The VM the last build left running is this build's VM, if its mounts are
 	// the same - which the name asserts, being derived from them. Booting one

@@ -185,3 +185,30 @@ func TestHostShortfall(t *testing.T) {
 		}
 	}
 }
+
+// A sandbox being booted cannot be swept.
+//
+// **The recheck before removal is not a lease** (Codex review). A sweep could
+// find a fortnight-idle sandbox, a build could then wake it, and the sweep's
+// `container rm` would land between the build's check and its `container
+// start`. Once the VM runs, `rm` without `-f` is refused and the volume is held
+// attached, so the window is the boot: the build holds the name shared for it,
+// and the sweep takes it exclusively or not at all.
+func TestASandboxBeingBootedCannotBeSwept(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	release := holdSandboxName(dir, "earthbuild-aaaa")
+
+	if took := trySweepName(dir, "earthbuild-aaaa", func() {}); took {
+		t.Error("the sweep took a sandbox a build was booting")
+	}
+
+	release()
+
+	ran := false
+	if took := trySweepName(dir, "earthbuild-aaaa", func() { ran = true }); !took || !ran {
+		t.Error("the sweep could not take a sandbox nobody was booting")
+	}
+}

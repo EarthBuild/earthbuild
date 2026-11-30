@@ -6,7 +6,6 @@ import (
 	osexec "os/exec"
 	"path/filepath"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/EarthBuild/earthbuild/engine/guest"
@@ -67,15 +66,8 @@ func trimTargets(paths []string) []string {
 	)
 
 	for _, p := range paths {
-		var st syscall.Stat_t
-
-		if syscall.Stat(p, &st) != nil {
-			continue
-		}
-
-		dev := uint64(st.Dev) //nolint:unconvert // int32 on darwin, uint64 on linux
-
-		if seen[dev] {
+		dev, ok := deviceOf(p)
+		if !ok || seen[dev] {
 			continue
 		}
 
@@ -130,7 +122,7 @@ func trimAfterCollecting(paths ...string) {
 	for _, p := range trimTargets(paths) {
 		cmd := osexec.Command("fstrim", "-v", p) //nolint:gosec,noctx // our own paths, detached on purpose
 		cmd.Stdout, cmd.Stderr = logf, logf
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		cmd.SysProcAttr = detached()
 
 		err := cmd.Start()
 		if err != nil {

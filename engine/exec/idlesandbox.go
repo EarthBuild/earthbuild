@@ -181,3 +181,54 @@ func HostShortfall(avail, size uint64) uint64 {
 
 	return reserve - avail
 }
+
+// nameLock opens the lock file for a sandbox name, under dir/locks.
+func nameLock(dir, name string) (*os.File, error) {
+	locks := filepath.Join(dir, "locks")
+
+	err := os.MkdirAll(locks, 0o700)
+	if err != nil {
+		return nil, err
+	}
+
+	return os.OpenFile(filepath.Join(locks, name), os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // our own directory
+}
+
+// holdSandboxName claims a sandbox name, shared, while a build boots it.
+//
+// Waits while a sweep holds it, which is the length of two `container`
+// commands. Best effort: a lock that cannot be taken leaves the build
+// unprotected for the ~fortnight-idle case only, which is no worse than before
+// the sweep existed.
+func holdSandboxName(dir, name string) (release func()) {
+	f, err := nameLock(dir, name)
+	if err != nil {
+		return func() {}
+	}
+
+	if sharedFlock(f) != nil {
+		_ = f.Close()
+
+		return func() {}
+	}
+
+	return func() { _ = f.Close() }
+}
+
+// trySweepName runs take under an exclusive claim on a name, if nobody holds
+// it, and says whether it ran.
+func trySweepName(dir, name string, take func()) bool {
+	f, err := nameLock(dir, name)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+
+	if tryFlock(f) != nil {
+		return false
+	}
+
+	take()
+
+	return true
+}

@@ -19,3 +19,8 @@ import (
 func tryFlock(f *os.File) error {
 	return unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) //nolint:wrapcheck // callers write the diagnosis
 }
+
+// sharedFlock takes a shared lock, waiting for an exclusive holder to finish.
+func sharedFlock(f *os.File) error {
+	return unix.Flock(int(f.Fd()), unix.LOCK_SH) //nolint:wrapcheck // callers write the diagnosis
+}

@@ -47,6 +47,11 @@ func TestEveryMtimeIsClampedOrExcused(t *testing.T) {
 		// layer's identity reaches it (E574).
 		"store/index.go": "the time records when a layer was last read, which is" +
 			" bookkeeping beside the layer rather than part of it",
+		// The record of when a sandbox was last used, which the daily sweep
+		// reads to find the idle ones. Clamped, every sandbox would read as
+		// used at the epoch and the first sweep would take all of them.
+		"exec/idlesandbox.go": "the time records when a sandbox was last used, which is" +
+			" host bookkeeping and never reaches a build's output",
 		// The translator materialises a layer that already exists, turning its
 		// portable deletion markers into what overlayfs reads (E94). Clamping
 		// there would make the mounted view differ from the layer that was

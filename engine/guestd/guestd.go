@@ -213,9 +213,12 @@ func run() error {
 	ready := make(chan struct{})
 
 	go func() {
-		defer close(ready)
-
 		reclaim(root)
+		close(ready)
+
+		// After serving starts: a trim only discards free blocks, so it
+		// cannot disturb a build, and nothing should wait on it.
+		trimAfterCollecting(root, scratch)
 	}()
 
 	// Off Linux newMaterialiser always fails - see mat_other.go, which refuses
@@ -517,6 +520,15 @@ func reclaim(root string) {
 		}
 
 		want = n
+	}
+
+	// The host's shortfall on top of what is free here: the guest cannot see
+	// the host's disk, and a sparse image grows into it unasked.
+	if short := hostShortFrom(os.Getenv(EnvHostShort)); short > 0 {
+		free, err := store.Free(root)
+		if err == nil {
+			want = targetFree(want, free, short)
+		}
 	}
 
 	budget := budgetFrom(os.Getenv(EnvCollectBudget))

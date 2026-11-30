@@ -92,6 +92,14 @@ func main() {
 		return
 	}
 
+	// The daily sweep of idle sandboxes, started detached by a build. Its own
+	// process so no build waits on it or exits halfway through a removal.
+	if len(os.Args) > 1 && os.Args[1] == exec.HousekeepCommand {
+		exec.HousekeepMain()
+
+		return
+	}
+
 	// The microVM's network shim, for the same reason and in the same place: it
 	// is a re-exec of this binary that makes a namespace and a tap and then
 	// becomes the VMM, and its arguments are the VMM's rather than the CLI's.

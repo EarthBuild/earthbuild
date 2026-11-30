@@ -49,6 +49,7 @@ var internalSettings = map[string]string{
 	"EARTH_VM_NET_FDS":          "the shim tells the server it leaves where to listen",
 	"EARTH_GUEST_CGROUP_PARENT": hostToGuest,
 	"EARTH_GUEST_FAST":          hostToGuest,
+	"EARTH_HOST_SHORT":          "measured by the host and passed to the guest: the host disk the guest cannot see",
 	"EARTH_GUEST_OWNS_MACHINE":  "passed to the guest by the host: a grant, not a preference",
 	"EARTH_GUEST_FILL_SOCKET":   hostToGuest,
 	"EARTH_GUEST_FILLS":         hostToGuest,

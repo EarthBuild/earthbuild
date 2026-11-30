@@ -623,6 +623,17 @@ lock on it, and a build that read a layer the collector removed would materialis
 missing an element. Least-recently-used first, and it gives up exactly the shortfall rather than
 some fraction of the disk: every byte past that is a rebuild somebody pays for later.
 
+**On macOS the store is a sparse image on the host's disk**, so free space inside the VM says nothing
+about the host. Three things keep it in bounds without anybody running a command:
+
+* When the host's free space is below its reserve - a twentieth of the disk, at least 20G - the
+  guest collects that shortfall on top of this setting.
+* At most hourly, the guest trims its store and scratch disks, which is what hands deleted blocks
+  back to the host. Without it the images stay at their high-water mark for ever.
+* About once a day a build starts a detached sweep that removes sandboxes, and their volumes, unused
+  for fourteen days - those superseded by a new image, memory size or scratch setting. What it took
+  is logged in `~/Library/Caches/earthbuild/sandboxes/sweep.log`.
+
 ### `EARTH_VM_CPUS`, `EARTH_VM_MEMORY_MIB`
 
 How large the guest is. **Default: every processor this machine has, and half its memory.**

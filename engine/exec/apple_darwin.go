@@ -500,6 +500,10 @@ func (a *Apple) ensureRunning(ctx context.Context) error {
 	}
 	a.name = SandboxNameWith(a.Image, a.dir, a.StoreDir(), a.memory(), a.keepAlive())
 
+	// Before anything else can take it: a sandbox in use is never idle. And
+	// once a day, the idle ones go - see housekeep_darwin.go.
+	noteUseAndMaybeSweep(a.name)
+
 	// The VM the last build left running is this build's VM, if its mounts are
 	// the same - which the name asserts, being derived from them. Booting one
 	// per invocation cost 620-700ms of `container run` on every build that had
@@ -640,6 +644,9 @@ func (a *Apple) Start(ctx context.Context) (Conn, error) {
 		// Storage this sandbox owns, for the things that must outlive a step
 		// without the host needing to see them. See guestFast.
 		"-e", guest.EnvFast + "=" + guestFast,
+		// How far the host's disk is below its reserve. The guest sees only
+		// its own sparse image, which grows into the host's disk unasked.
+		"-e", guestd.EnvHostShort + "=" + hostShortSetting(),
 		// **Four settings the operator can set and this backend was not
 		// carrying.** Documented in docs/native/settings.md, read by the guest,
 		// and silently ignored here - which is the shape E555 had for EnvIdle

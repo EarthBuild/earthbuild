@@ -13,6 +13,7 @@ import (
 
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
+	"github.com/moby/buildkit/util/gitutil"
 
 	"github.com/EarthBuild/earthbuild/engine/ir"
 	"github.com/EarthBuild/earthbuild/internal/earthfile"
@@ -885,6 +886,12 @@ func translate(
 // file that is one being copied whole where it should have been unpacked.
 func addCommand(v *instructions.AddCommand, loc earthfile.SourceLocation, where string) (earthfile.Command, error) {
 	for _, src := range v.SourcePaths {
+		if ref := gitSource(src); ref != nil {
+			return gitAddCommand(v, ref, loc, where)
+		}
+	}
+
+	for _, src := range v.SourcePaths {
 		if strings.Contains(src, "://") {
 			return earthfile.Command{}, fmt.Errorf(
 				"ADD %s at %s would fetch it, which this engine does not do"+
@@ -903,6 +910,62 @@ func addCommand(v *instructions.AddCommand, loc earthfile.SourceLocation, where 
 	args := append(append([]string{}, v.SourcePaths...), v.DestPath)
 
 	return earthfile.Command{Name: earthfile.CmdCopy, Args: args, SourceLocation: loc}, nil
+}
+
+// gitSource parses an ADD source as a git repository, the test docker applies,
+// or returns nil. The word is unexpanded here, so its quotes are still on it;
+// a `$VAR` in the ref survives and is expanded when the clone is planned.
+func gitSource(src string) *gitutil.GitRef {
+	if u, err := strconv.Unquote(src); err == nil {
+		src = u
+	} else if len(src) > 1 && src[0] == '\'' && src[len(src)-1] == '\'' {
+		src = src[1 : len(src)-1]
+	}
+
+	ref, err := gitutil.ParseGitRef(src)
+	if err != nil || ref.IndistinguishableFromLocal {
+		return nil
+	}
+
+	return ref
+}
+
+// gitAddCommand translates `ADD --keep-git-dir=true <repo>#<ref> <dest>` to
+// GIT CLONE, which makes the same tree: the repository at that ref, `.git`
+// included. Everything a git ADD can say that a clone cannot is refused by
+// name, because each would otherwise be dropped and the build would succeed
+// with something docker would not have made.
+func gitAddCommand(v *instructions.AddCommand, ref *gitutil.GitRef,
+	loc earthfile.SourceLocation, where string,
+) (earthfile.Command, error) {
+	refuse := func(why string) (earthfile.Command, error) {
+		return earthfile.Command{}, fmt.Errorf(
+			"ADD %s at %s: %s"+
+				"\n  use GIT CLONE in an Earthfile, or fetch it in a RUN, which says what happens",
+			ref.Remote, where, why)
+	}
+
+	switch {
+	case len(v.SourcePaths) != 1:
+		return refuse("a repository is added as the one source, and this ADD has others beside it")
+	case !v.KeepGitDir:
+		return refuse("without --keep-git-dir=true docker drops .git, and a clone keeps it")
+	case ref.SubDir != "":
+		return refuse("the fragment names the subdirectory " + ref.SubDir + ", and a clone takes the whole repository")
+	case v.Chown != "" || v.Chmod != "":
+		return refuse("--chown and --chmod would be dropped by a clone")
+	case v.Checksum != "":
+		return refuse("--checksum pins a commit this engine would not check")
+	case len(v.ExcludePatterns) > 0:
+		return refuse("--exclude would be dropped by a clone")
+	}
+
+	args := []string{ref.Remote, v.DestPath}
+	if ref.Commit != "" {
+		args = append([]string{"--branch", ref.Commit}, args...)
+	}
+
+	return earthfile.Command{Name: earthfile.CmdGitClone, Args: args, SourceLocation: loc}, nil
 }
 
 // archiveLike reports whether a name is one docker would unpack.

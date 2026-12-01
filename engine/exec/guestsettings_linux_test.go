@@ -21,6 +21,12 @@ var settingsHostOnly = map[string]string{
 	// host as well would be two sources for one answer, which is the thing
 	// `guestRoot` was collapsed into one function to stop.
 	"EnvGuestRoot": "the store is a fact about the machine; earth-vmboot states it",
+	// Byte counts the Apple backend measures from the host's disk and passes to
+	// the container it starts. A Firecracker guest is not given them: the host
+	// side that would measure them is macOS-only, and forwarding the operator's
+	// raw `50G` would reach a guest that reads bytes and takes it for no cap.
+	"EnvHostShort": "measured from the macOS host's disk by the Apple backend, which passes it itself",
+	"EnvStoreMax":  "measured from the macOS host's disk by the Apple backend, which passes it itself",
 }
 
 // Every setting the agent reads reaches a guest that cannot read the host's

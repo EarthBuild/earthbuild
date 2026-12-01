@@ -637,7 +637,7 @@ about the host. Three things keep it in bounds without anybody running a command
 
 ### `EARTH_STORE_MAX`
 
-The most a VM sandbox's store disk may hold. Default: a quarter of the host's disk, at most 200G.
+On macOS, the most a VM sandbox's store disk may hold. Default: a quarter of the host's disk, at most 200G.
 Accepts the sizes `EARTH_STORE_FREE` does; `0` is no ceiling.
 
 **A store is a cache, and past a point it keeps layers worth less than the disk they hold.** Without

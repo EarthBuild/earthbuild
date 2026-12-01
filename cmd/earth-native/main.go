@@ -135,6 +135,14 @@ func main() {
 	guest.RunStepShimIfAsked()
 	guest.RunDaemonShimIfAsked()
 
+	// The daily sweep of idle sandboxes, which a build through this front end
+	// starts as well: without this line its argv is read as a build's.
+	if len(os.Args) > 1 && os.Args[1] == exec.HousekeepCommand {
+		exec.HousekeepMain()
+
+		return
+	}
+
 	// **And the microVM's network shim**, which is the fourth door and was the
 	// one this binary did not have. It is a re-exec that makes a namespace and
 	// a tap and then becomes the VMM, so its arguments are the VMM's; without

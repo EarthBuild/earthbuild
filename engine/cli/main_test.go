@@ -33,6 +33,12 @@ func TestMain(m *testing.M) {
 		return
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == exec.HousekeepCommand {
+		exec.HousekeepMain()
+
+		return
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == exec.NetShimCommand {
 		exec.NetShimMain(os.Args[2:])
 

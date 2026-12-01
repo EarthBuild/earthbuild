@@ -11,7 +11,7 @@
   "dependencies": {
     "cors": "2.8.6",
     "express": "5.2.1",
-    "http-proxy-middleware": "4.2.0",
+    "http-proxy-middleware": "4.2.2",
     "pg": "8.23.0"
   }
 }

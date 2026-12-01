@@ -3,7 +3,7 @@
     {
       "command": {
         "args": [
-          "alpine/git:v2.54.0"
+          "alpine/git:v2.54.1"
         ],
         "name": "FROM",
         "sourceLocation": {

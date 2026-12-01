@@ -91,7 +91,13 @@ func waitReleased(t *testing.T, root string) {
 		// system" means "still mounted" as surely as "busy" does. Treated as a
 		// verdict, it failed TestACancelledStepStopsWaiting on every GitHub
 		// run, where the cancelled step's teardown was still in flight.
-		if !errors.Is(err, unix.EBUSY) && !errors.Is(err, unix.EROFS) {
+		//
+		// EPERM is the third spelling, from procfs: a step's /proc still in
+		// place refuses `unlinkat …/proc/fb` with "operation not permitted"
+		// rather than either of the above. Seen once in a race+shuffle run; a
+		// genuine permission fault still fails, at the deadline, with this
+		// error in its message.
+		if !errors.Is(err, unix.EBUSY) && !errors.Is(err, unix.EROFS) && !errors.Is(err, unix.EPERM) {
 			t.Errorf("cannot tell whether %s still holds mounts: %v", root, err)
 
 			return

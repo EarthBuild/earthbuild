@@ -847,39 +847,25 @@ func normalizeHeredocFilePath(name string) (string, error) {
 	return "/" + trimmed, nil
 }
 
-// CopyHeredoc applies an inline (or mixed local + inline) heredoc COPY command.
-func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error {
-	err := c.checkAllowed(copyCmd)
-	if err != nil {
-		return err
-	}
-
-	if len(opts.Files) == 0 {
-		return errors.New("CopyHeredoc requires at least one file")
-	}
-
-	if opts.Chmod != nil && !c.ftrs.UseChmod {
-		return errors.New("COPY --chmod is not supported in this version")
-	}
-
-	seenFiles := make(map[string]struct{}, len(opts.Files))
+func buildHeredocSourceState(files []HeredocFile) (pllb.State, []string, error) {
+	seenFiles := make(map[string]struct{}, len(files))
 	seenDirs := make(map[string]struct{})
-	cleanPaths := make([]string, len(opts.Files))
+	cleanPaths := make([]string, len(files))
 
 	var heredocFA *pllb.FileAction
 
-	for idx, f := range opts.Files {
-		cleanPath, normErr := normalizeHeredocFilePath(f.Name)
-		if normErr != nil {
-			return normErr
+	for idx, f := range files {
+		cleanPath, err := normalizeHeredocFilePath(f.Name)
+		if err != nil {
+			return pllb.State{}, nil, err
 		}
 
 		if _, dup := seenFiles[cleanPath]; dup {
-			return fmt.Errorf("duplicate heredoc file path %q", cleanPath)
+			return pllb.State{}, nil, fmt.Errorf("duplicate heredoc file path %q", cleanPath)
 		}
 
 		if _, isDir := seenDirs[cleanPath]; isDir {
-			return fmt.Errorf("conflicting heredoc file and directory path %q", cleanPath)
+			return pllb.State{}, nil, fmt.Errorf("conflicting heredoc file and directory path %q", cleanPath)
 		}
 
 		parentDir := path.Dir(cleanPath)
@@ -887,7 +873,7 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 
 		for dir := parentDir; dir != "/"; dir = path.Dir(dir) {
 			if _, isFile := seenFiles[dir]; isFile {
-				return fmt.Errorf("conflicting heredoc file and directory path %q", dir)
+				return pllb.State{}, nil, fmt.Errorf("conflicting heredoc file and directory path %q", dir)
 			}
 
 			seenDirs[dir] = struct{}{}
@@ -911,7 +897,28 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 		}
 	}
 
-	heredocState := pllb.Scratch().File(heredocFA)
+	return pllb.Scratch().File(heredocFA), cleanPaths, nil
+}
+
+// CopyHeredoc applies an inline (or mixed local + inline) heredoc COPY command.
+func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error {
+	err := c.checkAllowed(copyCmd)
+	if err != nil {
+		return err
+	}
+
+	if len(opts.Files) == 0 {
+		return errors.New("CopyHeredoc requires at least one file")
+	}
+
+	if opts.Chmod != nil && !c.ftrs.UseChmod {
+		return errors.New("COPY --chmod is not supported in this version")
+	}
+
+	heredocState, cleanPaths, err := buildHeredocSourceState(opts.Files)
+	if err != nil {
+		return err
+	}
 
 	totalSrcs := len(opts.LocalSrcs) + len(opts.Files)
 	destIsDir := opts.Dest == "" ||

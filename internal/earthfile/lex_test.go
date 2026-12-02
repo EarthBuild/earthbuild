@@ -475,6 +475,78 @@ func TestLex(t *testing.T) {
 				makeItemEOF(),
 			},
 		},
+		{
+			name:  "run heredoc with POSIX single-quoted delimiter ending in backslash",
+			input: "RUN <<'EOF\\'\nbody\nEOF\\\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'EOF\\'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy heredoc with POSIX single-quoted delimiter ending in backslash",
+			input: "COPY <<'a\\' /dest\nbody\na\\\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<'a\\'"),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with partially single-quoted delimiter ending in backslash",
+			input: "RUN <<eo'f\\'\nbody\neof\\\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<eo'f\\'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with POSIX single quote followed by double quote",
+			input: "RUN <<'a\\'\"b\"\nbody\na\\b\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'a\\'\"b\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc rejects unclosed trailing single quote after backslash",
+			input: "RUN <<'a\\'b'\nbody\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemError("unclosed single quote"),
+			},
+		},
+		{
+			name:  "non-heredoc single quote keeps legacy backslash escape",
+			input: "RUN echo 'a\\'b'\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("echo"),
+				makeItemSpace(),
+				makeItemAtom("'a\\'b'"),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
 	}
 
 	for _, tt := range tests {

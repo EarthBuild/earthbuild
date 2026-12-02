@@ -2926,6 +2926,49 @@ build:
 				{Name: "EOF", Content: "\thello\n", Chomp: true, Expand: true},
 			},
 		},
+		{
+			name:        "RUN heredoc with POSIX single-quoted delimiter ending in backslash",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'EOF\\'\nbody\nEOF\\\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'EOF\\'"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF\\", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY heredoc with POSIX single-quoted delimiter ending in backslash",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<'a\\' /dest\nbody\na\\\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<'a\\'", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN heredoc with partially single-quoted delimiter ending in backslash",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<eo'f\\'\nbody\neof\\\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<eo'f\\'"},
+			wantHeredocs: []Heredoc{
+				{Name: "eof\\", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN heredoc with POSIX single quote followed by double quote",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'a\\'\"b\"\nbody\na\\b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'a\\'\"b\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\b", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:         "non-heredoc single quote keeps legacy backslash escape",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo 'a\\'b'\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "'a\\'b'"},
+			wantHeredocs: nil,
+		},
 	}
 
 	for _, tt := range tests {
@@ -3006,6 +3049,11 @@ func TestParse_HeredocTerminatorRules(t *testing.T) {
 			name:      "two-heredoc COPY with second unterminated reports lexer error",
 			earthfile: "VERSION 0.8\nbuild:\n  COPY <<EOF1 <<EOF2 /dest/\none\nEOF1\ntwo\n",
 			wantErr:   `unterminated heredoc "EOF2" (opened at line 3)`,
+		},
+		{
+			name:      "heredoc delimiter rejects unclosed trailing single quote after backslash",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<'a\\'b'\nbody\n",
+			wantErr:   "unclosed single quote",
 		},
 	}
 

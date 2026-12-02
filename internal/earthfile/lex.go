@@ -882,9 +882,18 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 				return l.errorf("%v", err)
 			}
 		case r == '\'':
+			isHeredocQuote := CanContainHeredoc(l.currentCmd) &&
+				hasHeredocPrefix(replaceEscape(l.input[l.start:l.pos]))
+
 			l.next()
 
-			err := lexSingleQuoteBody(l)
+			var err error
+			if isHeredocQuote {
+				err = lexPOSIXSingleQuoteBody(l)
+			} else {
+				err = lexSingleQuoteBody(l)
+			}
+
 			if err != nil {
 				return l.errorf("%v", err)
 			}
@@ -1315,6 +1324,19 @@ func lexSingleQuoteBody(l *lexer) error {
 	}
 }
 
+// lexPOSIXSingleQuoteBody parses single-quoted heredoc delimiters using POSIX rules,
+// where backslashes are literal and do not escape the closing single quote.
+func lexPOSIXSingleQuoteBody(l *lexer) error {
+	for {
+		switch l.next() {
+		case eof:
+			return errors.New("unclosed single quote")
+		case '\'':
+			return nil
+		}
+	}
+}
+
 // lexShellOutBody parses the contents of a $(...) shell execution body, balancing parentheses and nested strings.
 func lexShellOutBody(l *lexer) error {
 	parenCount := 1
@@ -1510,6 +1532,17 @@ func isHeredocOperator(s string) bool {
 	rem := s[i:]
 
 	return rem == "<<" || rem == "<<-"
+}
+
+func hasHeredocPrefix(s string) bool {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+
+	rem, ok := strings.CutPrefix(s[i:], "<<")
+
+	return ok && !strings.ContainsRune(rem, '<')
 }
 
 // ParseHeredocDecl parses a heredoc declaration token (e.g., "<<EOF", "<<-EOF", "<<'EOF'", "3<<IN1").

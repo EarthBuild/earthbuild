@@ -6,9 +6,16 @@
           "--global",
           "DIND_IMAGE",
           "=",
-          "earthbuild/dind:alpine-3.24-docker-29.5.3-r1"
+          "earthbuild/dind:alpine-3.24-docker-29.9.2-r0"
         ],
-        "name": "ARG"
+        "name": "ARG",
+        "sourceLocation": {
+          "endColumn": 69,
+          "endLine": 3,
+          "file": "with-docker.earth",
+          "startColumn": 1,
+          "startLine": 3
+        }
       }
     },
     {
@@ -16,7 +23,14 @@
         "args": [
           "$DIND_IMAGE"
         ],
-        "name": "FROM"
+        "name": "FROM",
+        "sourceLocation": {
+          "endColumn": 17,
+          "endLine": 4,
+          "file": "with-docker.earth",
+          "startColumn": 1,
+          "startLine": 4
+        }
       }
     }
   ],
@@ -29,7 +43,14 @@
             "args": [
               "+empty-test"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 22,
+              "endLine": 7,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 7
+            }
           }
         },
         {
@@ -37,7 +58,14 @@
             "args": [
               "+docker-load-test"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 28,
+              "endLine": 8,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 8
+            }
           }
         },
         {
@@ -45,7 +73,14 @@
             "args": [
               "+docker-load-shellout-test"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 37,
+              "endLine": 9,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 9
+            }
           }
         },
         {
@@ -53,7 +88,14 @@
             "args": [
               "+docker-load-arg-test"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 32,
+              "endLine": 10,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 10
+            }
           }
         },
         {
@@ -61,7 +103,14 @@
             "args": [
               "+docker-load-multi-test"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 34,
+              "endLine": 11,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 11
+            }
           }
         },
         {
@@ -69,7 +118,14 @@
             "args": [
               "+docker-pull-test"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 28,
+              "endLine": 12,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 12
+            }
           }
         },
         {
@@ -77,7 +133,14 @@
             "args": [
               "+docker-pull-test-long"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 33,
+              "endLine": 13,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 13
+            }
           }
         },
         {
@@ -85,7 +148,14 @@
             "args": [
               "+docker-load-test-long"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 33,
+              "endLine": 14,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 14
+            }
           }
         },
         {
@@ -93,7 +163,14 @@
             "args": [
               "+load-parallel-test"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 30,
+              "endLine": 15,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 15
+            }
           }
         },
         {
@@ -101,7 +178,14 @@
             "args": [
               "+one-target-many-names"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 33,
+              "endLine": 16,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 16
+            }
           }
         },
         {
@@ -109,7 +193,14 @@
             "args": [
               "+if-after"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 20,
+              "endLine": 17,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 17
+            }
           }
         },
         {
@@ -117,7 +208,14 @@
             "args": [
               "+cgroup-v2-test-all"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 30,
+              "endLine": 18,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 18
+            }
           }
         },
         {
@@ -125,10 +223,39 @@
             "args": [
               "+pre-script-test"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 27,
+              "endLine": 19,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 19
+            }
+          }
+        },
+        {
+          "command": {
+            "args": [
+              "+docker-run-tty-all"
+            ],
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 30,
+              "endLine": 20,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 20
+            }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 22,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 6
+      }
     },
     {
       "name": "empty-test",
@@ -142,16 +269,301 @@
                     "echo",
                     "\"dummy\""
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 25,
+                    "endLine": 24,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 24
+                  }
                 }
               }
             ],
             "command": {
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 16,
+                "endLine": 23,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 23
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 25,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 23
             }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 27,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 22
+      }
+    },
+    {
+      "docs": "Regression tests for https://github.com/EarthBuild/earthbuild/issues/1079\n(Linux sockaddr_un 108-byte limit on OCI console socket path when allocating TTY).\n",
+      "name": "docker-run-tty-all",
+      "recipe": [
+        {
+          "command": {
+            "args": [
+              "+docker-run-tty-test",
+              "--DIND_IMAGE=docker:28-dind"
+            ],
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 59,
+              "endLine": 30,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 30
+            }
+          }
+        },
+        {
+          "command": {
+            "args": [
+              "+docker-run-tty-test",
+              "--DIND_IMAGE=$DIND_IMAGE"
+            ],
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 56,
+              "endLine": 31,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 31
+            }
+          }
+        },
+        {
+          "command": {
+            "args": [
+              "+docker-run-tty-custom-tmpdir-test",
+              "--DIND_IMAGE=docker:28-dind"
+            ],
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 73,
+              "endLine": 32,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 32
+            }
+          }
+        },
+        {
+          "command": {
+            "args": [
+              "+docker-run-tty-custom-tmpdir-test",
+              "--DIND_IMAGE=$DIND_IMAGE"
+            ],
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 70,
+              "endLine": 33,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 33
+            }
+          }
+        }
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 35,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 29
+      }
+    },
+    {
+      "name": "docker-run-tty-test",
+      "recipe": [
+        {
+          "with": {
+            "body": [
+              {
+                "command": {
+                  "args": [
+                    "docker",
+                    "run",
+                    "--rm",
+                    "--tty",
+                    "busybox",
+                    "echo",
+                    "\"hello from tty\"",
+                    "&&",
+                    "test",
+                    "-d",
+                    "/tmp/docker-tmp"
+                  ],
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 36,
+                    "endLine": 38,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 37
+                  }
+                }
+              }
+            ],
+            "command": {
+              "args": [
+                "--pull",
+                "busybox"
+              ],
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 31,
+                "endLine": 36,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 36
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 39,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 36
+            }
+          }
+        },
+        {
+          "command": {
+            "args": [
+              "test",
+              "!",
+              "-d",
+              "/tmp/docker-tmp"
+            ],
+            "name": "RUN",
+            "sourceLocation": {
+              "endColumn": 34,
+              "endLine": 40,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 40
+            }
+          }
+        }
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 42,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 35
+      }
+    },
+    {
+      "name": "docker-run-tty-custom-tmpdir-test",
+      "recipe": [
+        {
+          "command": {
+            "args": [
+              "DOCKER_TMPDIR",
+              "=",
+              "/tmp/custom-docker-tmp"
+            ],
+            "name": "ENV",
+            "sourceLocation": {
+              "endColumn": 45,
+              "endLine": 43,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 43
+            }
+          }
+        },
+        {
+          "with": {
+            "body": [
+              {
+                "command": {
+                  "args": [
+                    "docker",
+                    "run",
+                    "--rm",
+                    "--tty",
+                    "busybox",
+                    "echo",
+                    "\"hello from custom tmpdir tty\"",
+                    "&&",
+                    "test",
+                    "-d",
+                    "/tmp/custom-docker-tmp"
+                  ],
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 43,
+                    "endLine": 46,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 45
+                  }
+                }
+              }
+            ],
+            "command": {
+              "args": [
+                "--pull",
+                "busybox"
+              ],
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 31,
+                "endLine": 44,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 44
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 47,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 44
+            }
+          }
+        },
+        {
+          "command": {
+            "args": [
+              "test",
+              "-d",
+              "/tmp/custom-docker-tmp"
+            ],
+            "name": "RUN",
+            "sourceLocation": {
+              "endColumn": 39,
+              "endLine": 48,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 48
+            }
+          }
+        }
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 50,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 42
+      }
     },
     {
       "name": "a-test-image",
@@ -159,9 +571,16 @@
         {
           "command": {
             "args": [
-              "alpine:3.24.2"
+              "alpine:3.24.4"
             ],
-            "name": "FROM"
+            "name": "FROM",
+            "sourceLocation": {
+              "endColumn": 23,
+              "endLine": 51,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 51
+            }
           }
         },
         {
@@ -171,7 +590,14 @@
               "=",
               "abc"
             ],
-            "name": "ARG"
+            "name": "ARG",
+            "sourceLocation": {
+              "endColumn": 17,
+              "endLine": 52,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 52
+            }
           }
         },
         {
@@ -181,7 +607,14 @@
               "=",
               "def"
             ],
-            "name": "ARG"
+            "name": "ARG",
+            "sourceLocation": {
+              "endColumn": 16,
+              "endLine": 53,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 53
+            }
           }
         },
         {
@@ -190,7 +623,14 @@
               "mkdir",
               "/$name"
             ],
-            "name": "RUN"
+            "name": "RUN",
+            "sourceLocation": {
+              "endColumn": 21,
+              "endLine": 54,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 54
+            }
           }
         },
         {
@@ -198,7 +638,14 @@
             "args": [
               "/$name"
             ],
-            "name": "WORKDIR"
+            "name": "WORKDIR",
+            "sourceLocation": {
+              "endColumn": 19,
+              "endLine": 55,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 55
+            }
           }
         },
         {
@@ -208,7 +655,14 @@
               "\"hello $var\"",
               ">def.txt"
             ],
-            "name": "RUN"
+            "name": "RUN",
+            "sourceLocation": {
+              "endColumn": 35,
+              "endLine": 56,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 56
+            }
           }
         },
         {
@@ -219,7 +673,14 @@
               "&&",
               "pwd"
             ],
-            "name": "ENTRYPOINT"
+            "name": "ENTRYPOINT",
+            "sourceLocation": {
+              "endColumn": 41,
+              "endLine": 57,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 57
+            }
           }
         },
         {
@@ -227,10 +688,24 @@
             "args": [
               "test-${name}-img:xyz"
             ],
-            "name": "SAVE IMAGE"
+            "name": "SAVE IMAGE",
+            "sourceLocation": {
+              "endColumn": 36,
+              "endLine": 58,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 58
+            }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 60,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 50
+      }
     },
     {
       "name": "another-test-image",
@@ -238,9 +713,16 @@
         {
           "command": {
             "args": [
-              "alpine:3.24.2"
+              "alpine:3.24.4"
             ],
-            "name": "FROM"
+            "name": "FROM",
+            "sourceLocation": {
+              "endColumn": 23,
+              "endLine": 61,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 61
+            }
           }
         },
         {
@@ -248,7 +730,14 @@
             "args": [
               "/work"
             ],
-            "name": "WORKDIR"
+            "name": "WORKDIR",
+            "sourceLocation": {
+              "endColumn": 18,
+              "endLine": 62,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 62
+            }
           }
         },
         {
@@ -258,7 +747,14 @@
               "=",
               "0"
             ],
-            "name": "ARG"
+            "name": "ARG",
+            "sourceLocation": {
+              "endColumn": 16,
+              "endLine": 63,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 63
+            }
           }
         },
         {
@@ -268,7 +764,14 @@
               "\"hello another test img $INDEX\"",
               ">file.txt"
             ],
-            "name": "RUN"
+            "name": "RUN",
+            "sourceLocation": {
+              "endColumn": 55,
+              "endLine": 64,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 64
+            }
           }
         },
         {
@@ -277,7 +780,14 @@
               "cat",
               "/work/file.txt"
             ],
-            "name": "ENTRYPOINT"
+            "name": "ENTRYPOINT",
+            "sourceLocation": {
+              "endColumn": 34,
+              "endLine": 65,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 65
+            }
           }
         },
         {
@@ -285,10 +795,24 @@
             "args": [
               "another-test-img:i${INDEX}"
             ],
-            "name": "SAVE IMAGE"
+            "name": "SAVE IMAGE",
+            "sourceLocation": {
+              "endColumn": 42,
+              "endLine": 66,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 66
+            }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 68,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 60
+      }
     },
     {
       "name": "a-test-image-with-shell-out",
@@ -296,9 +820,16 @@
         {
           "command": {
             "args": [
-              "alpine:3.24.2"
+              "alpine:3.24.4"
             ],
-            "name": "FROM"
+            "name": "FROM",
+            "sourceLocation": {
+              "endColumn": 23,
+              "endLine": 69,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 69
+            }
           }
         },
         {
@@ -309,7 +840,14 @@
               ">",
               "data"
             ],
-            "name": "RUN"
+            "name": "RUN",
+            "sourceLocation": {
+              "endColumn": 34,
+              "endLine": 70,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 70
+            }
           }
         },
         {
@@ -320,7 +858,14 @@
               ">",
               "version"
             ],
-            "name": "RUN"
+            "name": "RUN",
+            "sourceLocation": {
+              "endColumn": 29,
+              "endLine": 71,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 71
+            }
           }
         },
         {
@@ -329,7 +874,14 @@
               "echo",
               "\"you found me\""
             ],
-            "name": "ENTRYPOINT"
+            "name": "ENTRYPOINT",
+            "sourceLocation": {
+              "endColumn": 35,
+              "endLine": 72,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 72
+            }
           }
         },
         {
@@ -337,10 +889,24 @@
             "args": [
               "\"test-img-with-$(cat data | base64 -d)\":\"$(cat version)\""
             ],
-            "name": "SAVE IMAGE"
+            "name": "SAVE IMAGE",
+            "sourceLocation": {
+              "endColumn": 72,
+              "endLine": 73,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 73
+            }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 75,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 68
+      }
     },
     {
       "name": "docker-load-test",
@@ -353,7 +919,14 @@
               "0"
             ],
             "docs": "Index is used to create parallel tests.\n",
-            "name": "ARG"
+            "name": "ARG",
+            "sourceLocation": {
+              "endColumn": 16,
+              "endLine": 77,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 77
+            }
           }
         },
         {
@@ -362,7 +935,14 @@
               "echo",
               "\"$INDEX\""
             ],
-            "name": "RUN"
+            "name": "RUN",
+            "sourceLocation": {
+              "endColumn": 22,
+              "endLine": 78,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 78
+            }
           }
         },
         {
@@ -379,7 +959,14 @@
                     "run",
                     "hello-world"
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 35,
+                    "endLine": 83,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 82
+                  }
                 }
               }
             ],
@@ -390,11 +977,32 @@
                 "--load",
                 "+a-test-image"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 33,
+                "endLine": 81,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 79
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 84,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 79
             }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 86,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 75
+      }
     },
     {
       "name": "docker-load-shellout-test",
@@ -412,7 +1020,14 @@
                     "grep",
                     "\"you found me\""
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 74,
+                    "endLine": 88,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 88
+                  }
                 }
               }
             ],
@@ -420,11 +1035,32 @@
               "args": [
                 "--load=+a-test-image-with-shell-out"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 52,
+                "endLine": 87,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 87
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 89,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 87
             }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 91,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 86
+      }
     },
     {
       "name": "docker-load-arg-test",
@@ -442,7 +1078,14 @@
                     "grep",
                     "\"hello bar\""
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 59,
+                    "endLine": 93,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 93
+                  }
                 }
               }
             ],
@@ -453,7 +1096,21 @@
                 "--var",
                 "bar)"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 60,
+                "endLine": 92,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 92
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 94,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 92
             }
           }
         },
@@ -470,7 +1127,14 @@
                     "grep",
                     "\"hello bar\""
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 59,
+                    "endLine": 99,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 99
+                  }
                 }
               }
             ],
@@ -481,7 +1145,21 @@
                 "--var",
                 "bar)"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 17,
+                "endLine": 98,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 95
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 100,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 95
             }
           }
         },
@@ -498,7 +1176,14 @@
                     "grep",
                     "\"hello buz\""
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 59,
+                    "endLine": 102,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 102
+                  }
                 }
               }
             ],
@@ -506,7 +1191,21 @@
               "args": [
                 "--load=\"(+a-test-image --name=bar --var buz)\""
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 62,
+                "endLine": 101,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 101
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 103,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 101
             }
           }
         },
@@ -523,7 +1222,14 @@
                     "grep",
                     "\"hello buz\""
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 60,
+                    "endLine": 105,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 105
+                  }
                 }
               }
             ],
@@ -534,7 +1240,21 @@
                 "--var",
                 "buz)"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 78,
+                "endLine": 104,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 104
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 106,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 104
             }
           }
         },
@@ -551,7 +1271,14 @@
                     "grep",
                     "\"hello buz\""
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 60,
+                    "endLine": 111,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 111
+                  }
                 }
               }
             ],
@@ -562,7 +1289,21 @@
                 "--var",
                 "buz)"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 17,
+                "endLine": 110,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 107
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 112,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 107
             }
           }
         },
@@ -579,7 +1320,14 @@
                     "grep",
                     "\"hello buz\""
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 60,
+                    "endLine": 114,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 114
+                  }
                 }
               }
             ],
@@ -587,7 +1335,21 @@
               "args": [
                 "--load=\"other-name:latest=(+a-test-image --name=bar --var buz)\""
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 80,
+                "endLine": 113,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 113
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 115,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 113
             }
           }
         },
@@ -604,7 +1366,14 @@
                     "grep",
                     "\"hello buz\""
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 60,
+                    "endLine": 117,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 117
+                  }
                 }
               }
             ],
@@ -612,11 +1381,32 @@
               "args": [
                 "--load=other-name:latest=\"(+a-test-image --name=bar --var buz)\""
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 80,
+                "endLine": 116,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 116
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 118,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 116
             }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 120,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 91
+      }
     },
     {
       "name": "docker-load-multi-test",
@@ -652,7 +1442,14 @@
                     "--rm",
                     "another-test-img:i5"
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 48,
+                    "endLine": 131,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 127
+                  }
                 }
               }
             ],
@@ -669,11 +1466,32 @@
                 "--load=(+another-test-image",
                 "--INDEX=5)"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 47,
+                "endLine": 126,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 121
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 132,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 121
             }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 134,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 120
+      }
     },
     {
       "name": "docker-pull-test",
@@ -694,7 +1512,14 @@
                     "run",
                     "hello-world"
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 35,
+                    "endLine": 137,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 136
+                  }
                 }
               }
             ],
@@ -703,11 +1528,32 @@
                 "--pull",
                 "hello-world"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 35,
+                "endLine": 135,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 135
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 138,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 135
             }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 140,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 134
+      }
     },
     {
       "name": "docker-pull-test-long",
@@ -724,7 +1570,14 @@
                     "grep",
                     "earthly/earthly"
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 49,
+                    "endLine": 142,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 142
+                  }
                 }
               }
             ],
@@ -734,11 +1587,32 @@
                 "--pull",
                 "earthly/earthly:v0.6.17"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 70,
+                "endLine": 141,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 141
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 143,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 141
             }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 145,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 140
+      }
     },
     {
       "name": "docker-load-test-long",
@@ -758,7 +1632,14 @@
                     "grep",
                     "abc"
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 68,
+                    "endLine": 147,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 147
+                  }
                 }
               }
             ],
@@ -767,11 +1648,32 @@
                 "--load",
                 "foo.example.com/bar/buz:abc=+a-test-image"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 65,
+                "endLine": 146,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 146
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 148,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 146
             }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 150,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 145
+      }
     },
     {
       "name": "load-parallel-test",
@@ -786,10 +1688,24 @@
               "--INDEX=4",
               "--INDEX=5"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 18,
+              "endLine": 157,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 151
+            }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 159,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 150
+      }
     },
     {
       "name": "multi-from-one",
@@ -799,10 +1715,24 @@
             "args": [
               "hello-world"
             ],
-            "name": "FROM"
+            "name": "FROM",
+            "sourceLocation": {
+              "endColumn": 21,
+              "endLine": 160,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 160
+            }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 162,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 159
+      }
     },
     {
       "name": "multi-from-two",
@@ -812,10 +1742,24 @@
             "args": [
               "alpine:latest"
             ],
-            "name": "FROM"
+            "name": "FROM",
+            "sourceLocation": {
+              "endColumn": 23,
+              "endLine": 163,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 163
+            }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 165,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 162
+      }
     },
     {
       "name": "one-target-many-names",
@@ -849,7 +1793,14 @@
                     "uname",
                     "-a"
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 41,
+                    "endLine": 175,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 170
+                  }
                 }
               }
             ],
@@ -862,11 +1813,32 @@
                 "--load",
                 "c:latest=+multi-from-two"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 48,
+                "endLine": 169,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 166
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 176,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 166
             }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 178,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 165
+      }
     },
     {
       "name": "if-after",
@@ -881,7 +1853,14 @@
                     "run",
                     "a:latest"
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 32,
+                    "endLine": 180,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 180
+                  }
                 }
               }
             ],
@@ -890,7 +1869,21 @@
                 "--load",
                 "a:latest=+multi-from-one"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 48,
+                "endLine": 179,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 179
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 181,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 179
             }
           }
         },
@@ -909,13 +1902,34 @@
                   "args": [
                     "true"
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 17,
+                    "endLine": 184,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 184
+                  }
                 }
               }
-            ]
+            ],
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 185,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 183
+            }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 187,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 178
+      }
     },
     {
       "name": "cgroup-v2-test-all",
@@ -925,12 +1939,26 @@
             "args": [
               "+cgroup-v2-test",
               "--DIND_IMG=$DIND_IMAGE",
-              "--DIND_IMG=earthbuild/dind:ubuntu-26.04-docker-29.8.1-1"
+              "--DIND_IMG=earthbuild/dind:ubuntu-26.04-docker-29.9.2-1"
             ],
-            "name": "BUILD"
+            "name": "BUILD",
+            "sourceLocation": {
+              "endColumn": 64,
+              "endLine": 190,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 188
+            }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 192,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 187
+      }
     },
     {
       "name": "cgroup-v2-test",
@@ -941,7 +1969,14 @@
               "--required",
               "DIND_IMG"
             ],
-            "name": "ARG"
+            "name": "ARG",
+            "sourceLocation": {
+              "endColumn": 28,
+              "endLine": 193,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 193
+            }
           }
         },
         {
@@ -949,7 +1984,14 @@
             "args": [
               "$DIND_IMG"
             ],
-            "name": "FROM"
+            "name": "FROM",
+            "sourceLocation": {
+              "endColumn": 19,
+              "endLine": 194,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 194
+            }
           }
         },
         {
@@ -959,7 +2001,14 @@
               "test-cgroup-v2-inside-container.sh",
               "."
             ],
-            "name": "COPY"
+            "name": "COPY",
+            "sourceLocation": {
+              "endColumn": 64,
+              "endLine": 195,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 195
+            }
           }
         },
         {
@@ -969,7 +2018,14 @@
               "=",
               "26.04"
             ],
-            "name": "ARG"
+            "name": "ARG",
+            "sourceLocation": {
+              "endColumn": 29,
+              "endLine": 196,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 196
+            }
           }
         },
         {
@@ -980,7 +2036,14 @@
                   "args": [
                     "./test-cgroup-v2.sh"
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 32,
+                    "endLine": 198,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 198
+                  }
                 }
               }
             ],
@@ -989,11 +2052,32 @@
                 "--pull",
                 "ubuntu:$ubuntu_img_tag"
               ],
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 46,
+                "endLine": 197,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 197
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 199,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 197
             }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 201,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 192
+      }
     },
     {
       "name": "pre-script-test",
@@ -1004,7 +2088,14 @@
               "pre-script.sh",
               "/usr/share/earthly/dockerd-wrapper-pre-script"
             ],
-            "name": "COPY"
+            "name": "COPY",
+            "sourceLocation": {
+              "endColumn": 69,
+              "endLine": 202,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 202
+            }
           }
         },
         {
@@ -1017,21 +2108,56 @@
                     "-f",
                     "/the-prescript-was-run"
                   ],
-                  "name": "RUN"
+                  "name": "RUN",
+                  "sourceLocation": {
+                    "endColumn": 43,
+                    "endLine": 204,
+                    "file": "with-docker.earth",
+                    "startColumn": 9,
+                    "startLine": 204
+                  }
                 }
               }
             ],
             "command": {
-              "name": "DOCKER"
+              "name": "DOCKER",
+              "sourceLocation": {
+                "endColumn": 16,
+                "endLine": 203,
+                "file": "with-docker.earth",
+                "startColumn": 10,
+                "startLine": 203
+              }
+            },
+            "sourceLocation": {
+              "endColumn": 8,
+              "endLine": 205,
+              "file": "with-docker.earth",
+              "startColumn": 5,
+              "startLine": 203
             }
           }
         }
-      ]
+      ],
+      "sourceLocation": {
+        "endColumn": 1,
+        "endLine": 206,
+        "file": "with-docker.earth",
+        "startColumn": 1,
+        "startLine": 201
+      }
     }
   ],
   "version": {
     "args": [
       "0.8"
-    ]
+    ],
+    "sourceLocation": {
+      "endColumn": 12,
+      "endLine": 1,
+      "file": "with-docker.earth",
+      "startColumn": 1,
+      "startLine": 1
+    }
   }
 }

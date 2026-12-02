@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EarthBuild/earthbuild/logbus"
 	"github.com/EarthBuild/earthbuild/logstream"
 	"github.com/EarthBuild/earthbuild/util/errutil"
 	"github.com/EarthBuild/earthbuild/util/statsstreamparser"
@@ -24,19 +23,35 @@ const (
 	BuildkitStatsStream = 99 // TODO move to a common location in buildkit
 )
 
+type vertexCommand interface {
+	Write(dt []byte, ts time.Time, stream int32) (int, error)
+	SetCached(cached bool)
+	SetStart(start time.Time)
+	SetEnd(end time.Time, status logstream.RunStatus, errorStr string)
+	SetProgress(progress int32)
+}
+
 type vertexMonitor struct {
-	vertex         *client.Vertex
-	meta           *vertexmeta.VertexMeta
-	cp             *logbus.Command
-	ssp            *statsstreamparser.Parser
-	operation      string
-	errorStr       string
-	fatalErrorType logstream.FailureType
-	isFatalError   bool // If set, this is the root cause of the entire build failure.
-	isCanceled     bool
+	vertex *client.Vertex
+	meta   *vertexmeta.VertexMeta
+	cp     vertexCommand
+	ssp    *statsstreamparser.Parser
+	// onStatsDecodeError, if set, is called for the first malformed stats
+	// packet on this vertex and then cleared. Stats are telemetry, so decoding
+	// failures are otherwise dropped rather than failing the build.
+	onStatsDecodeError func(error)
+	operation          string
+	errorStr           string
+	fatalErrorType     logstream.FailureType
+	isFatalError       bool // If set, this is the root cause of the entire build failure.
+	isCanceled         bool
 }
 
 var reErrExitCode = regexp.MustCompile(`(?:process ".*" did not complete successfully|error calling LocalhostExec): exit code: (?P<exit_code>[0-9]+)$`) //nolint:lll
+
+// reErrOOMKilled matches the error buildkit v0.16+ returns in place of the exit code when the
+// container's cgroup recorded an oom_kill.
+var reErrOOMKilled = regexp.MustCompile(`process ".*" did not complete successfully: cannot allocate memory$`)
 
 var (
 	errNoExitCodeOMM = errors.New("no exit code, process was killed due to OOM")
@@ -45,6 +60,10 @@ var (
 
 // getExitCode returns the exit code (int), whether one was found (bool), and an error if the exit code was invalid.
 func getExitCode(errString string) (int, error) {
+	if reErrOOMKilled.MatchString(errString) {
+		return 0, errNoExitCodeOMM
+	}
+
 	if matches, _ := stringutil.NamedGroupMatches(errString, reErrExitCode); len(matches["exit_code"]) == 1 {
 		exitCodeMatch := matches["exit_code"][0]
 
@@ -198,12 +217,8 @@ func (vm *vertexMonitor) parseError() {
 
 	// Add Error location
 	slString := ""
-	if vm.meta.SourceLocation != nil {
-		slString = fmt.Sprintf(
-			" %s:%d:%d",
-			vm.meta.SourceLocation.File, vm.meta.SourceLocation.StartLine,
-			vm.meta.SourceLocation.StartColumn,
-		)
+	if !vm.meta.SourceLocation.IsZero() {
+		slString = " " + vm.meta.SourceLocation.String()
 	}
 
 	// Set the error string and flags on the vertexMonitor
@@ -219,29 +234,52 @@ func (vm *vertexMonitor) parseError() {
 
 func (vm *vertexMonitor) Write(dt []byte, ts time.Time, stream int) (int, error) {
 	if stream == BuildkitStatsStream {
-		stats, err := vm.ssp.Parse(dt)
-		if err != nil {
-			return 0, fmt.Errorf("failed decoding stats stream: %w", err)
-		}
-
-		for _, statsSample := range stats {
-			statsJSON, err := json.Marshal(statsSample)
-			if err != nil {
-				return 0, fmt.Errorf("stats json encode failed: %w", err)
-			}
-
-			_, err = vm.cp.Write(statsJSON, ts, int32(stream)) // #nosec G115
-			if err != nil {
-				return 0, fmt.Errorf("write stats: %w", err)
-			}
-		}
-
-		return len(dt), nil
+		return vm.writeStats(dt, ts, stream)
 	}
 
 	_, err := vm.cp.Write(dt, ts, int32(stream)) // #nosec G115
 	if err != nil {
 		return 0, fmt.Errorf("write log line: %w", err)
+	}
+
+	return len(dt), nil
+}
+
+// writeStats decodes runc stats packets and forwards them as JSON samples.
+// Stats are non-fatal telemetry: a packet that fails to decode resets the
+// parser, is reported once per vertex if a reporter is set, and is dropped.
+func (vm *vertexMonitor) writeStats(dt []byte, ts time.Time, stream int) (int, error) {
+	stats, err := vm.ssp.Parse(dt)
+	if err != nil {
+		vm.ssp = statsstreamparser.New()
+		if vm.onStatsDecodeError != nil {
+			vm.onStatsDecodeError(err)
+			vm.onStatsDecodeError = nil
+		}
+
+		return len(dt), nil
+	}
+
+	for _, statsSample := range stats {
+		statsJSON, err := json.Marshal(statsSample)
+		if err != nil {
+			if vm.onStatsDecodeError != nil {
+				vm.onStatsDecodeError(err)
+				vm.onStatsDecodeError = nil
+			}
+
+			continue
+		}
+
+		_, err = vm.cp.Write(statsJSON, ts, int32(stream)) // #nosec G115
+		if err != nil {
+			if vm.onStatsDecodeError != nil {
+				vm.onStatsDecodeError(err)
+				vm.onStatsDecodeError = nil
+			}
+
+			continue
+		}
 	}
 
 	return len(dt), nil

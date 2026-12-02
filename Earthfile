@@ -7,14 +7,14 @@ ARG REGISTRY_BASE="ghcr.io"
 ARG --global IMAGE_REGISTRY=$REGISTRY_BASE/$CR_ORG/$CR_REPO
 
 go:
-    FROM golang:1.27.1-alpine3.24
+    FROM golang:1.27.4-alpine3.24
     RUN apk add --no-cache git
     WORKDIR /earth
 
 node:
-    FROM node:26.10.0-alpine3.24
+    FROM node:26.13.1-alpine3.24
     # renovate: datasource=npm packageName=npm
-    LET npm_version=12.1.0
+    LET npm_version=12.2.3
     RUN \
         --mount type=cache,target=/root/.npm,id=npm \
         npm install -g npm@$npm_version
@@ -49,8 +49,10 @@ code:
     END
     COPY --dir autocomplete buildcontext builder cleanup cmd config conslogging debugger  \
         docker2earth dockertar domain earthfile2llb features internal logbus logstream regproxy states slog util variables ./
-    COPY --dir buildkitd/buildkitd.go buildkitd/settings.go buildkitd/certificates.go \
-        buildkitd/with_docker_env_test.go buildkitd/
+    # Glob rather than naming each file: buildkitd/ also holds shell scripts and
+    # templates that must stay out of the Go image, but an allowlist silently
+    # omits every new .go file - which hid buildkitd's tests from CI entirely.
+    COPY --dir buildkitd/*.go buildkitd/
     COPY --dir inputgraph/*.go inputgraph/testdata inputgraph/
     SAVE ARTIFACT /earth
 
@@ -58,8 +60,8 @@ code:
 update-buildkit:
     FROM +code # if we use deps, go mod tidy will remove a bunch of requirements since it won't have access to our codebase.
     ARG BUILDKIT_GIT_SHA
-    ARG BUILDKIT_GIT_BRANCH=earthly-main
-    ARG BUILDKIT_GIT_ORG=earthly
+    ARG BUILDKIT_GIT_BRANCH=main
+    ARG BUILDKIT_GIT_ORG=EarthBuild
     ARG BUILDKIT_GIT_REPO=buildkit
     COPY (./buildkitd+buildkit-sha/buildkit_sha --BUILDKIT_GIT_ORG="$BUILDKIT_GIT_ORG" --BUILDKIT_GIT_SHA="$BUILDKIT_GIT_SHA" --BUILDKIT_GIT_BRANCH="$BUILDKIT_GIT_BRANCH") buildkit_sha
     BUILD  ./buildkitd+update-buildkit-earthfile --BUILDKIT_GIT_ORG="$BUILDKIT_GIT_ORG" --BUILDKIT_GIT_SHA="$(cat buildkit_sha)" --BUILDKIT_GIT_REPO="$BUILDKIT_GIT_REPO"
@@ -69,13 +71,13 @@ update-buildkit:
     SAVE ARTIFACT go.sum AS LOCAL go.sum
 
 lint-scripts-base:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     RUN apk add --no-cache shellcheck
     WORKDIR /shell_scripts
 
 lint-scripts-misc:
     FROM +lint-scripts-base
-    COPY ./earthly ./scripts/install-all-versions.sh ./buildkitd/earth-env.sh ./buildkitd/earth-env-test.sh ./buildkitd/entrypoint.sh ./earth-entrypoint.sh \
+    COPY ./earth ./scripts/install-all-versions.sh ./buildkitd/earth-env.sh ./buildkitd/earth-env-test.sh ./buildkitd/entrypoint.sh ./earth-entrypoint.sh \
         ./buildkitd/dockerd-wrapper.sh ./buildkitd/docker-auto-install.sh ./buildkitd/oom-adjust.sh.template \
         ./.buildkite/*.sh \
         ./scripts/tests/*.sh \
@@ -102,7 +104,7 @@ lint-scripts:
 
 # lint-workflows audits GitHub Actions workflows and composite actions with zizmor (https://docs.zizmor.sh).
 lint-workflows:
-    FROM ghcr.io/zizmorcore/zizmor:1.30.1
+    FROM ghcr.io/zizmorcore/zizmor:1.33.1
     WORKDIR /audit
     COPY --dir .github .
     # --no-online-audits: no GITHUB_TOKEN here, and the online audits reach out
@@ -111,34 +113,88 @@ lint-workflows:
     # warning -- otherwise a typo silently drops a file from the audit.
     RUN zizmor --no-online-audits --strict-collection .github
 
-# earthbuild-script-no-stdout validates the ./earthly script doesn't print anything to stdout (stderr only)
-# This is to ensure commands such as: MYSECRET="$(./earthly secrets get -n /user/my-secret)" work
+# earthbuild-script-no-stdout validates the ./earth script doesn't print anything to stdout (stderr only)
+# This is to ensure commands such as: MYSECRET="$(./earth secrets get -n /user/my-secret)" work
 earthbuild-script-no-stdout:
-    # This validates the ./earthly script doesn't print anything to stdout (it should print to stderr)
-    # This is to ensure commands such as: MYSECRET="$(./earthly secrets get -n /user/my-secret)" work
-    FROM earthbuild/dind:alpine-3.24-docker-29.5.3-r1
+    # This validates the ./earth script doesn't print anything to stdout (it should print to stderr)
+    # This is to ensure commands such as: MYSECRET="$(./earth secrets get -n /user/my-secret)" work
+    FROM earthbuild/dind:alpine-3.24-docker-29.9.2-r0
     RUN apk add --no-cache bash
-    COPY earthly .earthly_version_flag_overrides .
+    COPY earth .earth_version_flag_overrides .
 
     # This script performs an explicit "docker pull earthlybinaries:prerelease" which can cause rate-limiting
     # to work-around this, we will copy an earthly binary in, and disable auto-updating (and therefore don't require a WITH DOCKER)
     COPY +earthly/earthly /root/.earthly/earthly-prerelease
-    RUN EARTHLY_DISABLE_FRONTEND_DETECTION=true EARTHLY_DISABLE_AUTO_UPDATE=true ./earthly --version > earthly-version-output
+    RUN EARTHLY_DISABLE_FRONTEND_DETECTION=true EARTHLY_DISABLE_AUTO_UPDATE=true ./earth --version > earth-version-output
 
-    RUN test "$(cat earthly-version-output | wc -l)" = "1"
-    RUN grep '^earthly version.*$' earthly-version-output # only --version info should go to stdout
+    RUN test "$(cat earth-version-output | wc -l)" = "1"
+    RUN grep '^earth version.*$' earth-version-output # only --version info should go to stdout
 
-# lint runs basic go linters against the earthbuild project.
-lint:
+# golangci-lint-install installs golangci-lint at the pinned version onto a
+# +go base image. Shared by +lint-deps and +fmt-go so the version is defined
+# in exactly one place.
+golangci-lint-install:
     FROM +go
     RUN apk add --no-cache curl
     # renovate: datasource=github-releases packageName=golangci/golangci-lint
-    LET golangci_lint_version=2.14.0
+    LET golangci_lint_version=2.15.0
     RUN curl -sSfL --retry 7 --retry-all-errors -o /tmp/golangci-install.sh https://raw.githubusercontent.com/golangci/golangci-lint/main/install.sh && \
         sh /tmp/golangci-install.sh -b $(go env GOPATH)/bin v$golangci_lint_version && \
         rm /tmp/golangci-install.sh
+
+# lint-deps installs golangci-lint at the pinned version and copies the source
+# tree. Both +lint and +lint-fix build FROM this target.
+lint-deps:
+    FROM +golangci-lint-install
     COPY ./.golangci.yaml .
     COPY --dir +code/earth /
+
+# lint-fix runs golangci-lint --fix inside a container using the pinned version,
+# then saves the auto-corrected source tree back to the local working directory.
+# Intended for use in developer workflows: earth +lint-fix
+# +lint-deps only copies the curated subset of Go source that +code needs for
+# caching (see +code's COPY --dir list). Each path below is saved back
+# individually, mirroring that same list, rather than a wildcard
+# `SAVE ARTIFACT ./* AS LOCAL ./` -- a wildcard would mirror the whole
+# workdir and delete local files that were never copied into the image (e.g.
+# buildkitd's non-Go templates and scripts, since only a few of its .go files
+# are copied in).
+lint-fix:
+    FROM +lint-deps
+    FOR mod_path IN $(find . -name go.mod -print0 | xargs -0 dirname)
+        RUN \
+            --mount type=cache,target=/go/pkg/mod,sharing=shared,id=go-mod \
+            --mount type=cache,target=/root/.cache/go-build,sharing=shared,id=go-build \
+            --mount type=cache,target=/root/.cache/golangci_lint \
+            cd $mod_path && golangci-lint run --fix --config=/earth/.golangci.yaml
+    END
+    SAVE ARTIFACT autocomplete AS LOCAL autocomplete
+    SAVE ARTIFACT buildcontext AS LOCAL buildcontext
+    SAVE ARTIFACT builder AS LOCAL builder
+    SAVE ARTIFACT cleanup AS LOCAL cleanup
+    SAVE ARTIFACT cmd AS LOCAL cmd
+    SAVE ARTIFACT config AS LOCAL config
+    SAVE ARTIFACT conslogging AS LOCAL conslogging
+    SAVE ARTIFACT debugger AS LOCAL debugger
+    SAVE ARTIFACT docker2earth AS LOCAL docker2earth
+    SAVE ARTIFACT dockertar AS LOCAL dockertar
+    SAVE ARTIFACT domain AS LOCAL domain
+    SAVE ARTIFACT earthfile2llb AS LOCAL earthfile2llb
+    SAVE ARTIFACT features AS LOCAL features
+    SAVE ARTIFACT internal AS LOCAL internal
+    SAVE ARTIFACT logbus AS LOCAL logbus
+    SAVE ARTIFACT logstream AS LOCAL logstream
+    SAVE ARTIFACT regproxy AS LOCAL regproxy
+    SAVE ARTIFACT states AS LOCAL states
+    SAVE ARTIFACT slog AS LOCAL slog
+    SAVE ARTIFACT util AS LOCAL util
+    SAVE ARTIFACT variables AS LOCAL variables
+    SAVE ARTIFACT buildkitd/*.go AS LOCAL buildkitd/
+    SAVE ARTIFACT inputgraph/*.go AS LOCAL inputgraph/
+
+# lint runs basic go linters against the earthbuild project.
+lint:
+    FROM +lint-deps
     FOR mod_path IN $(find . -name go.mod -print0 | xargs -0 dirname)
         ENV mod_name="$(cd $mod_path && go list -m -f '{{.Path}}')"
         RUN \
@@ -151,16 +207,42 @@ lint:
 fmt:
   BUILD +fmt-go
 
-# fmt-go formats Go code using gofumpt.
+# fmt-go formats Go source files using golangci-lint's configured formatters
+# (see .golangci.yaml's formatters.enable). Runs in a container so no
+# formatter binaries need to be installed locally.
+# Unlike +lint-deps, this copies the whole repo rather than +code's curated
+# subset, since staged files can come from any module (tests/, examples/),
+# not just the one +code targets. Pass --files to format specific files
+# instead of the whole repo, e.g. for use from a pre-commit hook:
+# earth +fmt-go --files="$(printf '%s\n' a.go 'b c.go')"
+# --files is a newline-separated list, so filenames containing spaces keep
+# their boundaries (filenames containing newlines are not supported).
+# Only the Go files whose contents were actually changed by the formatter are
+# exported back to the checkout, one at a time. Never export a directory (such
+# as `.`) with SAVE ARTIFACT ... AS LOCAL: that replaces the local destination
+# instead of merging it, which would delete paths excluded by .earthignore
+# (.git, build, earthfile2llb/parser/*.go) from the checkout.
 fmt-go:
-    LOCALLY
-    RUN gofumpt -w .
+    FROM +golangci-lint-install
+    COPY . .
+    ARG files="."
+    RUN find . -type f -name '*.go' -exec sha256sum {} + | sort > /tmp/fmt-before.sha
+    RUN printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 golangci-lint fmt --config=.golangci.yaml --
+    RUN find . -type f -name '*.go' -exec sha256sum {} + | sort > /tmp/fmt-after.sha && \
+        comm -13 /tmp/fmt-before.sha /tmp/fmt-after.sha | sed 's/^[0-9a-f]*  //' > /tmp/fmt-changed
+    # FOR splits on whitespace by default, so iterate over line numbers and
+    # look each path up by line, which keeps paths containing spaces intact.
+    LET f=""
+    FOR n IN $(seq 1 $(wc -l < /tmp/fmt-changed))
+        SET f="$(sed -n "${n}p" /tmp/fmt-changed)"
+        SAVE ARTIFACT $f AS LOCAL $f
+    END
 
 # govulncheck runs govulncheck against the earthbuild project.
 govulncheck:
     FROM +go
     # renovate: datasource=go packageName=golang.org/x/vuln/cmd/govulncheck
-    ENV govulncheck_version=1.8.0
+    ENV govulncheck_version=1.10.0
     RUN go install golang.org/x/vuln/cmd/govulncheck@v$govulncheck_version
     COPY --dir +code/earth /
     FOR mod_path IN $(find . -name go.mod -print0 | xargs -0 dirname)
@@ -184,7 +266,7 @@ govulncheck:
 # markdown-spellcheck runs vale against md files
 markdown-spellcheck:
     # renovate: datasource=docker packageName=jdkato/vale
-    ARG vale_version=3.23.0
+    ARG vale_version=3.29.0
     FROM jdkato/vale:v$vale_version
     COPY .vale/ /etc/vale
     WORKDIR /everything
@@ -225,7 +307,7 @@ unit-test:
 
 # unit-test-scripts runs unit tests for the shell scripts baked into the images.
 unit-test-scripts:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /shell_scripts
     COPY ./buildkitd/earth-env.sh ./buildkitd/earth-env-test.sh ./
     RUN sh ./earth-env-test.sh
@@ -234,7 +316,10 @@ unit-test-scripts:
 fuzz-test:
     FROM +go
     COPY --dir +code/earth /
-    RUN --push \
+    # --no-cache so every invocation actually fuzzes, rather than replaying a
+    # cached result for unchanged inputs. Do not use RUN --push here: it is
+    # skipped entirely unless the build is invoked with --push (see #729).
+    RUN --no-cache \
         --mount type=cache,target=/go/pkg/mod,sharing=shared,id=go-mod \
         --mount type=cache,target=/root/.cache/go-build,sharing=shared,id=go-build \
         go test -run=^$ -fuzz=. -fuzztime=10s ./internal/earthfile
@@ -284,20 +369,6 @@ integration-test:
                 ./run-integration-tests.sh
         END
     END
-
-# changelog saves the CHANGELOG.md as an artifact
-changelog:
-    FROM scratch
-    SAVE ARTIFACT CHANGELOG.md
-
-# lint-changelog lints the CHANGELOG.md file
-lint-changelog:
-    FROM python:3.14.7-slim@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d
-    RUN pip install packaging
-    WORKDIR /changelog
-    COPY release/changelogparser.py /usr/bin/changelogparser
-    COPY CHANGELOG.md .
-    RUN changelogparser --changelog CHANGELOG.md
 
 # debugger builds the earthly debugger and saves the artifact in build/earth_debugger
 debugger:
@@ -368,7 +439,7 @@ earthly:
 
 # earthly-linux-amd64 builds the earthly artifact  for linux amd64
 earthly-linux-amd64:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     ARG GO_GCFLAGS
     # Release metadata baked into the binary via ldflags in +earthly. These are
@@ -398,7 +469,7 @@ earthly-linux-amd64:
 
 # earthly-linux-arm64 builds the earthly artifact  for linux arm64
 earthly-linux-arm64:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     ARG GO_GCFLAGS
     # See earthly-linux-amd64 for why these are declared and forwarded explicitly.
@@ -418,7 +489,7 @@ earthly-linux-arm64:
 
 # earthly-darwin-amd64 builds the earthly artifact  for darwin amd64
 earthly-darwin-amd64:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     ARG GO_GCFLAGS
     # See earthly-linux-amd64 for why these are declared and forwarded explicitly.
@@ -438,7 +509,7 @@ earthly-darwin-amd64:
 
 # earthly-darwin-arm64 builds the earthly artifact for darwin arm64
 earthly-darwin-arm64:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     ARG GO_GCFLAGS
     # See earthly-linux-amd64 for why these are declared and forwarded explicitly.
@@ -458,7 +529,7 @@ earthly-darwin-arm64:
 
 # earthly-windows-arm64 builds the earthly artifact  for windows arm64
 earthly-windows-amd64:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     ARG GO_GCFLAGS
     # See earthly-linux-amd64 for why these are declared and forwarded explicitly.
@@ -483,7 +554,7 @@ earthly-windows-amd64:
 # Darwin amd64 and arm64
 # Windows amd64
 all-binaries:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     # Release metadata, forwarded to every per-platform target so that callers
     # such as release+signed-release can set it once here and have it baked into
@@ -626,7 +697,7 @@ earthbuild-integration-test-base:
 # prerelease builds and pushes the prerelease version of earthly.
 # Tagged as prerelease
 prerelease:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     ARG BUILDKIT_PROJECT
     BUILD \
         --platform=linux/amd64 \
@@ -635,17 +706,17 @@ prerelease:
     COPY (+all-binaries/* --VERSION=prerelease --DEFAULT_INSTALLATION_NAME=earthly) /
     SAVE IMAGE --push $IMAGE_REGISTRY:earthlybinaries-prerelease
 
-# prerelease-script copies the earthly folder and saves it as an artifact
+# prerelease-script copies the earth script and saves it as an artifact
 prerelease-script:
-    FROM alpine:3.24.2
-    COPY ./earthly ./
+    FROM alpine:3.24.4
+    COPY ./earth ./
     # This script is useful in other repos too.
-    SAVE ARTIFACT ./earthly
+    SAVE ARTIFACT ./earth
 
 # ci-release builds earthly for linux/amd64 in a container and pushes wtth the tag
 # EARTH_GIT_HASH-TAG_SUFFIX Where TAG_SUFFIX must be provided
 ci-release:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     # TODO: this was multiplatform, but that skyrocketed our build times. #2979
     # may help.
     ARG BUILDKIT_PROJECT
@@ -666,51 +737,35 @@ ci-release:
 # for-own builds earthly-buildkitd and the earthly CLI for the current system
 # and saves the final CLI binary locally at ./build/own/earthly
 for-own:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     ARG BUILDKIT_PROJECT
     # GO_GCFLAGS may be used to set the -gcflags parameter to 'go build'. See
     # the documentation on +earthly for extra detail about this option.
     ARG GO_GCFLAGS
     BUILD ./buildkitd+buildkitd --BUILDKIT_PROJECT="$BUILDKIT_PROJECT"
-    BUILD +build-ticktock
     COPY (+earthly/earthly --GO_GCFLAGS="${GO_GCFLAGS}") ./
     SAVE ARTIFACT ./earthly AS LOCAL ./build/own/earthly
-
-# build-ticktock is used for building the ticktock version of buildkit
-# it is only used when BUILDKIT_PROJECT is not overridden
-build-ticktock:
-    FROM alpine:3.24.2
-    ARG BUILDKIT_PROJECT
-    IF [ -z "$BUILDKIT_PROJECT" ]
-        COPY earthly-next .
-        LET ticktock="$(cat earthly-next)"
-        ARG EARTHLY_TARGET_TAG_DOCKER
-        LET BUILDKIT_TAG="dev-$EARTHLY_TARGET_TAG_DOCKER-ticktock"
-        BUILD --platform=linux/amd64 ./buildkitd+buildkitd --BUILDKIT_PROJECT="github.com/EarthBuild/buildkit:$ticktock" --TAG=$BUILDKIT_TAG
-    END
 
 # for-linux builds earthly-buildkitd and the earthly CLI for the a linux amd64 system
 # and saves the final CLI binary locally in the ./build/linux folder.
 for-linux:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     ARG BUILDKIT_PROJECT
     ARG GO_GCFLAGS
     BUILD --platform=linux/amd64 ./buildkitd+buildkitd --BUILDKIT_PROJECT="$BUILDKIT_PROJECT"
-    BUILD --platform=linux/amd64 +build-ticktock
     COPY (+earthly-linux-amd64/earthly --GO_GCFLAGS="${GO_GCFLAGS}") ./
     SAVE ARTIFACT ./earthly AS LOCAL ./build/linux/amd64/earthly
 
 # for-linux-arm64 builds earthly-buildkitd and the earthly CLI for the a linux arm64 system
 # and saves the final CLI binary locally in the ./build/linux folder.
 for-linux-arm64:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     ARG BUILDKIT_PROJECT
     ARG GO_GCFLAGS
     BUILD --platform=linux/arm64 ./buildkitd+buildkitd --BUILDKIT_PROJECT="$BUILDKIT_PROJECT"
-    BUILD --platform=linux/arm64 +build-ticktock
     COPY (+earthly-linux-arm64/earthly --GO_GCFLAGS="${GO_GCFLAGS}") ./
     SAVE ARTIFACT ./earthly AS LOCAL ./build/linux/arm64/earthly
 
@@ -718,31 +773,29 @@ for-linux-arm64:
 # and saves the final CLI binary locally in the ./build/darwin folder.
 # For arm64 use +for-darwin-m1
 for-darwin:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     ARG BUILDKIT_PROJECT
     ARG GO_GCFLAGS
     BUILD --platform=linux/amd64 ./buildkitd+buildkitd --BUILDKIT_PROJECT="$BUILDKIT_PROJECT"
-    BUILD --platform=linux/amd64 +build-ticktock
     COPY (+earthly-darwin-amd64/earthly --GO_GCFLAGS="${GO_GCFLAGS}") ./
     SAVE ARTIFACT ./earthly AS LOCAL ./build/darwin/amd64/earthly
 
 # for-darwin-m1 builds earthly-buildkitd and the earthly CLI for the a darwin m1 system
 # and saves the final CLI binary locally.
 for-darwin-m1:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     ARG BUILDKIT_PROJECT
     ARG GO_GCFLAGS
     BUILD --platform=linux/arm64 ./buildkitd+buildkitd --BUILDKIT_PROJECT="$BUILDKIT_PROJECT"
-    BUILD --platform=linux/arm64 +build-ticktock
     COPY (+earthly-darwin-arm64/earthly --GO_GCFLAGS="${GO_GCFLAGS}") ./
     SAVE ARTIFACT ./earthly AS LOCAL ./build/darwin/arm64/earthly
 
 # for-windows builds earthly-buildkitd and the earthly CLI for the a windows system
 # and saves the final CLI binary locally in the ./build/windows folder.
 for-windows:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     ARG GO_GCFLAGS
     # BUILD --platform=linux/amd64 ./buildkitd+buildkitd
@@ -772,7 +825,6 @@ all:
 lint-all:
     BUILD +lint
     BUILD +lint-scripts
-    BUILD +lint-changelog
     BUILD +lint-workflows
 
 # test-no-qemu runs tests without qemu virtualization by passing in dockerhub authentication and
@@ -908,7 +960,7 @@ examples:
     BUILD +examples-5
 
 examples-1:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     ARG TARGETARCH
     BUILD ./examples/c+docker
     BUILD ./examples/cpp+docker
@@ -961,7 +1013,7 @@ examples-5:
 
 # license copies the license file and saves it as an artifact
 license:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /earth
     COPY LICENSE ./
     SAVE ARTIFACT LICENSE
@@ -990,7 +1042,7 @@ npm-update-all:
 
 # merge-main-to-docs merges the main branch into docs-0.8
 merge-main-to-docs:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     RUN apk add --no-cache github-cli ca-certificates
     RUN git config --global user.name "littleredcorvette" && \
         git config --global user.email "littleredcorvette@users.noreply.github.com" && \
@@ -1058,7 +1110,7 @@ check-broken-links:
 
 # open-pr-for-fork creates a new PR based on the given pr_number
 open-pr-for-fork:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     RUN apk add --no-cache github-cli ca-certificates curl
     RUN git config --global user.name "littleredcorvette" && \
         git config --global user.email "littleredcorvette@users.noreply.github.com" && \
@@ -1093,7 +1145,7 @@ open-pr-for-fork:
     END
 
 check-broken-links-pr:
-    FROM alpine:3.24.2
+    FROM alpine:3.24.4
     WORKDIR /tmp
     RUN apk add --no-cache ca-certificates git github-cli
     ARG BRANCH

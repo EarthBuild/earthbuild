@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	defaultGitImage = "alpine/git:v2.54.0"
+	defaultGitImage = "alpine/git:v2.54.1"
 )
 
 type gitResolver struct {

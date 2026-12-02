@@ -14,9 +14,16 @@ func TestParseVersion(t *testing.T) {
 	ver, err := parseVersion("VERSION 0.6", "Earthfile")
 	r := require.New(t)
 	r.NoError(err)
-	r.Len(ver.Args, 1)
-	r.Equal("0.6", ver.Args[0])
-	r.Nil(ver.SourceLocation)
+	r.Equal(&Version{
+		SourceLocation: SourceLocation{
+			File:        "Earthfile",
+			StartLine:   1,
+			StartColumn: 1,
+			EndLine:     1,
+			EndColumn:   12,
+		},
+		Args: []string{version06},
+	}, ver)
 }
 
 func TestParseVersionFile_Error(t *testing.T) {

@@ -1,11 +1,11 @@
 VERSION 0.8
-FROM node:26.10.0-alpine3.24
+FROM node:26.13.1-alpine3.24
 WORKDIR /js-example
 
 deps:
-    COPY package.json npm-shrinkwrap.json ./
+    COPY package.json package-lock.json ./
     RUN npm install
-    SAVE ARTIFACT npm-shrinkwrap.json AS LOCAL ./npm-shrinkwrap.json
+    SAVE ARTIFACT package-lock.json AS LOCAL ./package-lock.json
 
 build:
     FROM +deps

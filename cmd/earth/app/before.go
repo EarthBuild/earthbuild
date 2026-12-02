@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,10 +16,10 @@ import (
 	"github.com/EarthBuild/earthbuild/cmd/earth/subcmd"
 	"github.com/EarthBuild/earthbuild/config"
 	"github.com/EarthBuild/earthbuild/conslogging"
+	"github.com/EarthBuild/earthbuild/internal/engine"
 	"github.com/EarthBuild/earthbuild/internal/env"
 	logbussetup "github.com/EarthBuild/earthbuild/logbus/setup"
 	"github.com/EarthBuild/earthbuild/util/cliutil"
-	"github.com/EarthBuild/earthbuild/util/containerutil"
 	"github.com/EarthBuild/earthbuild/util/execstatssummary"
 	"github.com/EarthBuild/earthbuild/util/fileutil"
 	"github.com/urfave/cli/v3"
@@ -29,6 +30,15 @@ func (app *EarthApp) before(ctx context.Context, cmd *cli.Command) (context.Cont
 
 	if flags.EnableProfiler {
 		go profhandler()
+	}
+
+	legacyWarning, legacyErr := cliutil.LegacyEarthDirWarning(flags.InstallationName)
+	if legacyErr != nil {
+		// Logbus subscribers are not attached yet, so print directly to stderr
+		// to make sure the user sees why earth is exiting.
+		fmt.Fprintf(os.Stderr, "Error: %v\n", legacyErr)
+
+		return ctx, legacyErr
 	}
 
 	if flags.InstallationName != "" {
@@ -52,6 +62,10 @@ func (app *EarthApp) before(ctx context.Context, cmd *cli.Command) (context.Cont
 	}
 
 	app.BaseCLI.SetLog(app.BaseCLI.Log().WithPrefixWriter(app.BaseCLI.Logbus().Run().Generic()))
+
+	if legacyWarning != "" {
+		app.BaseCLI.Log().Warnf("WARNING: %s", legacyWarning)
+	}
 
 	var execStatsTracker *execstatssummary.Tracker
 	if flags.ExecStatsSummary != "" {
@@ -99,7 +113,7 @@ func (app *EarthApp) before(ctx context.Context, cmd *cli.Command) (context.Cont
 	app.BaseCLI.SetCfg(&cfg)
 	app.processDeprecatedCommandOptions(app.BaseCLI.Cfg())
 
-	err = app.parseFrontend(ctx, needsFrontend(cmd))
+	err = app.parseEngine(ctx, needsEngine(cmd))
 	if err != nil {
 		return ctx, err
 	}
@@ -128,62 +142,61 @@ func (app *EarthApp) before(ctx context.Context, cmd *cli.Command) (context.Cont
 	return ctx, nil
 }
 
-func (app *EarthApp) parseFrontend(ctx context.Context, detect bool) error {
+func (app *EarthApp) parseEngine(ctx context.Context, detect bool) error {
 	log := app.BaseCLI.Log().WithPrefix("frontend")
-	feCfg := &containerutil.FrontendConfig{
-		BuildkitHostCLIValue:       app.BaseCLI.Flags().BuildkitHost,
-		BuildkitHostFileValue:      app.BaseCLI.Cfg().Global.BuildkitHost,
-		LocalRegistryHostFileValue: app.BaseCLI.Cfg().Global.LocalRegistryHost,
-		LocalContainerName:         app.BaseCLI.Flags().ContainerName,
-		DefaultPort:                8372 + config.PortOffset(app.BaseCLI.Flags().InstallationName),
-		Log:                        log,
+	engCfg := &engine.Config{
+		BuildkitHost:      cmp.Or(app.BaseCLI.Flags().BuildkitHost, app.BaseCLI.Cfg().Global.BuildkitHost),
+		LocalRegistryHost: app.BaseCLI.Cfg().Global.LocalRegistryHost,
+		ContainerName:     app.BaseCLI.Flags().ContainerName,
+		DefaultPort:       engine.DefaultBuildkitPort + config.PortOffset(app.BaseCLI.Flags().InstallationName),
+		Log:               log,
 	}
 
 	// The stub is already what this settles on when no runtime is found, so a
 	// command that will never use one can have it without the probe.
 	if !detect {
-		stub, err := containerutil.NewStubFrontend(feCfg)
+		stub, err := engine.NewStub(engCfg)
 		if err != nil {
-			return fmt.Errorf("failed stub frontend initialization: %w", err)
+			return fmt.Errorf("failed stub container engine initialization: %w", err)
 		}
 
-		app.BaseCLI.Flags().ContainerFrontend = stub
+		app.BaseCLI.Flags().Engine = stub
 
 		log.VerbosePrintf("this command uses no container frontend\n")
 
 		return nil
 	}
 
-	fe, err := containerutil.FrontendForSetting(ctx, app.BaseCLI.Cfg().Global.ContainerFrontend, feCfg)
+	eng, err := engine.New(ctx, engine.Driver(app.BaseCLI.Cfg().Global.Engine), engCfg)
 	if err != nil {
 		origErr := err
 
-		stub, err := containerutil.NewStubFrontend(feCfg)
+		stub, err := engine.NewStub(engCfg)
 		if err != nil {
-			return fmt.Errorf("failed stub frontend initialization: %w", err)
+			return fmt.Errorf("failed stub container engine initialization: %w", err)
 		}
 
-		app.BaseCLI.Flags().ContainerFrontend = stub
+		app.BaseCLI.Flags().Engine = stub
 
 		if !app.BaseCLI.Flags().Verbose {
-			log.Printf("Unable to detect Docker or Podman. Use --verbose to see details (or errors)\n")
+			log.Printf("Unable to detect Docker, Podman, or Apple Container. Use --verbose to see details (or errors)\n")
 		}
 
-		log.VerbosePrintf("%s frontend initialization failed due to %s",
-			app.BaseCLI.Cfg().Global.ContainerFrontend, origErr.Error())
+		log.VerbosePrintf("%s container engine initialization failed due to %s",
+			app.BaseCLI.Cfg().Global.Engine, origErr.Error())
 
 		return nil
 	}
 
-	log.VerbosePrintf("%s frontend initialized.\n", fe.Config().Setting)
-	app.BaseCLI.Flags().ContainerFrontend = fe
+	log.VerbosePrintf("%s engine initialized.\n", eng.Metadata().Name)
+	app.BaseCLI.Flags().Engine = eng
 
-	// These URLs were calculated relative to the configured frontend. In the
-	// case of an automatically detected frontend, they are calculated according
+	// These URLs were calculated relative to the configured engine. In the
+	// case of an automatically detected engine, they are calculated according
 	// to the first selected one in order of precedence.
-	buildkitURLs := app.BaseCLI.Flags().ContainerFrontend.Config().FrontendURLs
-	app.BaseCLI.Flags().BuildkitHost = buildkitURLs.BuildkitHost.String()
-	app.BaseCLI.Flags().LocalRegistryHost = buildkitURLs.LocalRegistryHost.String()
+	addrs := app.BaseCLI.Flags().Engine.Metadata().Addrs
+	app.BaseCLI.Flags().BuildkitHost = addrs.Buildkit.String()
+	app.BaseCLI.Flags().LocalRegistryHost = addrs.LocalRegistry.String()
 
 	return nil
 }
@@ -199,6 +212,11 @@ func (app *EarthApp) processDeprecatedCommandOptions(cfg *config.Config) {
 		app.BaseCLI.Log().Warnf("Warning: the setting cache_path is now obsolete and will be ignored")
 	}
 
+	if flags.TickTock {
+		app.BaseCLI.Log().Warnf("Warning: --ticktock and EARTH_TICKTOCK are obsolete and will be ignored; " +
+			"the experimental ticktock buildkit has been removed in favour of the standard buildkit daemon")
+	}
+
 	if flags.ConversionParallelism != 0 {
 		app.BaseCLI.Log().Warnf("Warning: --conversion-parallelism and EARTHLY_CONVERSION_PARALLELISM is obsolete, " +
 			"please use 'earth config global.conversion_parallelism <parallelism>' instead")
@@ -206,9 +224,9 @@ func (app *EarthApp) processDeprecatedCommandOptions(cfg *config.Config) {
 
 	// command line overrides the config file
 	if flags.GitUsernameOverride != "" || flags.GitPasswordOverride != "" {
-		app.BaseCLI.Log().Warnf("Warning: the --git-username and --git-password command flags " +
-			"are deprecated and are now configured in the ~/.earthly/config.yml file under the git section; " +
-			"see https://docs.earthbuild.dev/docs/earth-config for reference.\n")
+		app.BaseCLI.Log().Warnf("Warning: the --git-username and --git-password command flags "+
+			"are deprecated and are now configured in the %s file under the git section; "+
+			"see https://docs.earthbuild.dev/docs/earth-config for reference.\n", flags.ConfigPath)
 
 		if _, ok := cfg.Git["github.com"]; !ok {
 			cfg.Git["github.com"] = config.GitConfig{}
@@ -349,23 +367,23 @@ func defaultConfigPath(installName string) string {
 	return newConfig
 }
 
-// noFrontend are the subcommands that never ask for a container: none of them
-// mentions ContainerFrontend, directly or otherwise.
-var noFrontend = map[string]struct{}{
+// noEngine are the subcommands that never ask for a container: none of them
+// mentions Engine, directly or otherwise.
+var noEngine = map[string]struct{}{
 	"ls":     {}, // reads an Earthfile
 	"doc":    {}, // reads an Earthfile
 	"init":   {}, // writes an Earthfile
 	"config": {}, // reads and writes the config file
 }
 
-// needsFrontend reports whether this invocation should probe for docker or
+// needsEngine reports whether this invocation should probe for docker or
 // podman. It asks urfave which subcommand it parsed rather than scanning
 // os.Args, because a global flag's value is a word like any other: scanned,
 // `--git-username doc build +all` names doc, and the build then runs against a
-// stub frontend.
+// stub engine.
 // Anything unrecognised is answered yes, as every invocation was before.
-func needsFrontend(cmd *cli.Command) bool {
-	_, skip := noFrontend[cmd.Args().First()]
+func needsEngine(cmd *cli.Command) bool {
+	_, skip := noEngine[cmd.Args().First()]
 
 	return !skip
 }

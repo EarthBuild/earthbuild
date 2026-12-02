@@ -6,203 +6,114 @@ import (
 	"github.com/EarthBuild/earthbuild/earthfile2llb/cmdopts"
 	"github.com/EarthBuild/earthbuild/internal/earthfile"
 	"github.com/EarthBuild/earthbuild/variables"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestHandleRun_Heredocs(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name    string
-		wantErr string
-		cmd     earthfile.Command
-	}{
-		{
-			name: "multiple heredocs rejected",
-			cmd: earthfile.Command{
-				Name: earthfile.CmdRun,
-				Args: []string{"<<EOF1", "<<EOF2"},
-				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF1", Content: "echo 1\n"},
-					{Name: "EOF2", Content: "echo 2\n"},
-				},
-			},
-			wantErr: "RUN only supports a single heredoc",
-		},
-	}
+	t.Run("multi-heredoc RUN reconstitutes into single shell exec", func(t *testing.T) {
+		t.Parallel()
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		c := newTestConverter(t)
+		i := &Interpreter{converter: c}
+		cmd := earthfile.Command{
+			Name: earthfile.CmdRun,
+			Args: []string{"cat", "<<EOF1", ";", "cat", "<<EOF2"},
+			Heredocs: []earthfile.Heredoc{
+				{Name: "EOF1", Content: "one\n", Expand: true},
+				{Name: "EOF2", Content: "two\n", Expand: true},
+			},
+		}
 
-			i := &Interpreter{}
-			err := i.handleRun(t.Context(), tt.cmd)
+		require.NoError(t, i.handleRun(t.Context(), cmd))
 
-			require.Error(t, err)
-			require.Contains(t, err.Error(), tt.wantErr)
-		})
-	}
-}
+		ops := marshalStateOps(t, c.mts.Final.MainState)
+		require.Len(t, ops.execs, 1)
 
-func TestProcessRunHeredocs(t *testing.T) {
-	t.Parallel()
+		execArgs := ops.execs[0].GetMeta().GetArgs()
+		require.Len(t, execArgs, 3)
+		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
+		assert.Contains(t, execArgs[2], "cat <<EOF1 ; cat <<EOF2\none\nEOF1\ntwo\nEOF2")
+	})
 
-	tests := []struct {
-		wantHeredoc      *earthfile.Heredoc
-		name             string
-		wantErr          string
-		wantLeadingArgs  []string
-		wantTrailingArgs []string
-		cmd              earthfile.Command
-	}{
-		{
-			name: "no heredocs preserves args",
-			cmd: earthfile.Command{
-				Name: earthfile.CmdRun,
-				Args: []string{"true"},
-			},
-			wantHeredoc:     nil,
-			wantLeadingArgs: []string{"true"},
-		},
-		{
-			name: "preserves non-heredoc args and strips matching heredoc decls",
-			cmd: earthfile.Command{
-				Name: earthfile.CmdRun,
-				Args: []string{"cat", "<<<\"here-string\"", "'<<quoted'", "a<<EOF", "<<EOF"},
-				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "hello\n"},
-				},
-			},
-			wantHeredoc:     &earthfile.Heredoc{Name: "EOF", Content: "hello\n"},
-			wantLeadingArgs: []string{"cat", "<<<\"here-string\"", "'<<quoted'", "a<<EOF"},
-		},
-		{
-			name: "splits interpreter leading args and script trailing args",
-			cmd: earthfile.Command{
-				Name: earthfile.CmdRun,
-				Args: []string{"python3", "<<EOF", "arg1", "arg2"},
-				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "print(1)\n"},
-				},
-			},
-			wantHeredoc:      &earthfile.Heredoc{Name: "EOF", Content: "print(1)\n"},
-			wantLeadingArgs:  []string{"python3"},
-			wantTrailingArgs: []string{"arg1", "arg2"},
-		},
-		{
-			name: "standalone heredoc with trailing arg",
-			cmd: earthfile.Command{
-				Name: earthfile.CmdRun,
-				Args: []string{"<<EOF", "arg1"},
-				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "echo \"$1\"\n"},
-				},
-			},
-			wantHeredoc:      &earthfile.Heredoc{Name: "EOF", Content: "echo \"$1\"\n"},
-			wantLeadingArgs:  nil,
-			wantTrailingArgs: []string{"arg1"},
-		},
-		{
-			name: "cat heredoc with shell redirection trailing args",
-			cmd: earthfile.Command{
-				Name: earthfile.CmdRun,
-				Args: []string{"cat", "<<EOF", ">", "/etc/motd"},
-				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "hello\n"},
-				},
-			},
-			wantHeredoc:      &earthfile.Heredoc{Name: "EOF", Content: "hello\n"},
-			wantLeadingArgs:  []string{"cat"},
-			wantTrailingArgs: []string{">", "/etc/motd"},
-		},
-		{
-			name: "chomps heredoc when chomp is true",
-			cmd: earthfile.Command{
-				Name: earthfile.CmdRun,
-				Args: []string{"<<EOF"},
-				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "\t\techo hi\n", Chomp: true},
-				},
-			},
-			wantHeredoc:     &earthfile.Heredoc{Name: "EOF", Content: "echo hi\n", Chomp: true},
-			wantLeadingArgs: nil,
-		},
-		{
-			name: "normalizes CRLF line endings to LF",
-			cmd: earthfile.Command{
-				Name: earthfile.CmdRun,
-				Args: []string{"<<EOF"},
-				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "true\r\n"},
-				},
-			},
-			wantHeredoc: &earthfile.Heredoc{Name: "EOF", Content: "true\n"},
-		},
-		{
-			name: "normalizes CRLF line endings before chomping leading tabs",
-			cmd: earthfile.Command{
-				Name: earthfile.CmdRun,
-				Args: []string{"<<EOF"},
-				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "\t\techo hi\r\n", Chomp: true},
-				},
-			},
-			wantHeredoc: &earthfile.Heredoc{Name: "EOF", Content: "echo hi\n", Chomp: true},
-		},
-		{
-			name: "preserves standalone carriage return",
-			cmd: earthfile.Command{
-				Name: earthfile.CmdRun,
-				Args: []string{"<<EOF"},
-				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "printf 'a\rb'\n"},
-				},
-			},
-			wantHeredoc: &earthfile.Heredoc{Name: "EOF", Content: "printf 'a\rb'\n"},
-		},
-		{
-			name: "multiple heredocs rejected",
-			cmd: earthfile.Command{
-				Name: earthfile.CmdRun,
-				Args: []string{"<<EOF1", "<<EOF2"},
-				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF1", Content: "echo 1\n"},
-					{Name: "EOF2", Content: "echo 2\n"},
-				},
-			},
-			wantErr: "RUN only supports a single heredoc",
-		},
-	}
+	t.Run("RUN heredoc does not expand variables in Go and exports active ARG via shell", func(t *testing.T) {
+		t.Parallel()
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		c := newTestConverter(t)
+		_, _, err := c.varCollection.DeclareVar("MSG", variables.AsArg(), variables.WithValue("hi"))
+		require.NoError(t, err)
 
-			var origContent string
-			if len(tt.cmd.Heredocs) > 0 {
-				origContent = tt.cmd.Heredocs[0].Content
-			}
+		i := &Interpreter{converter: c}
+		cmd := earthfile.Command{
+			Name: earthfile.CmdRun,
+			Args: []string{"<<EOF"},
+			Heredocs: []earthfile.Heredoc{
+				{Name: "EOF", Content: "echo \"$(echo runtime)\" \"$MSG\"\n", Expand: true},
+			},
+		}
 
-			i := &Interpreter{}
+		require.NoError(t, i.handleRun(t.Context(), cmd))
 
-			h, leadingArgs, trailingArgs, err := i.processRunHeredocs(t.Context(), tt.cmd, tt.cmd.Args)
-			if len(tt.cmd.Heredocs) > 0 {
-				require.Equal(t, origContent, tt.cmd.Heredocs[0].Content)
-			}
+		ops := marshalStateOps(t, c.mts.Final.MainState)
+		require.Len(t, ops.execs, 1)
 
-			if tt.wantErr != "" {
+		execArgs := ops.execs[0].GetMeta().GetArgs()
+		require.Len(t, execArgs, 3)
+		assert.Contains(t, execArgs[2], "MSG=hi")
+		assert.Contains(t, execArgs[2], "echo \"$(echo runtime)\" \"$MSG\"\n")
+	})
+
+	t.Run("permission and push-only checks run cleanly on heredoc RUN", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name            string
+			wantErr         string
+			args            []string
+			allowPrivileged bool
+			pushOnlyAllowed bool
+		}{
+			{
+				name:            "privileged denied without allowPrivileged",
+				args:            []string{"--privileged", "<<EOF"},
+				allowPrivileged: false,
+				wantErr:         "Permission denied: unwilling to run privileged command",
+			},
+			{
+				name:            "non-push denied after push",
+				args:            []string{"<<EOF"},
+				allowPrivileged: true,
+				pushOnlyAllowed: true,
+				wantErr:         "no non-push commands allowed after a --push",
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				c := newTestConverter(t)
+				i := &Interpreter{
+					converter:       c,
+					allowPrivileged: tt.allowPrivileged,
+					pushOnlyAllowed: tt.pushOnlyAllowed,
+				}
+				cmd := earthfile.Command{
+					Name: earthfile.CmdRun,
+					Args: tt.args,
+					Heredocs: []earthfile.Heredoc{
+						{Name: "EOF", Content: "echo hi\n", Expand: true},
+					},
+				}
+
+				err := i.handleRun(t.Context(), cmd)
 				require.Error(t, err)
-				require.Contains(t, err.Error(), tt.wantErr)
-
-				return
-			}
-
-			require.NoError(t, err)
-			require.Equal(t, tt.wantHeredoc, h)
-			require.Equal(t, tt.wantLeadingArgs, leadingArgs)
-			require.Equal(t, tt.wantTrailingArgs, trailingArgs)
-		})
-	}
+				assert.Contains(t, err.Error(), tt.wantErr)
+			})
+		}
+	})
 }
 
 func TestHandleCopy_HeredocValidation(t *testing.T) {
@@ -303,31 +214,6 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tt.wantErr)
-		})
-	}
-}
-
-func TestChompHeredocContent(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		input string
-		want  string
-	}{
-		{
-			name:  "removes common leading tabs",
-			input: "\t\techo \"indented with tabs\"\n\t\tif true; then\n\t\t    echo \"nested with spaces\"\n\t\tfi\n",
-			want:  "echo \"indented with tabs\"\nif true; then\n    echo \"nested with spaces\"\nfi\n",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := earthfile.ChompHeredocContent(tt.input)
-			require.Equal(t, tt.want, got)
 		})
 	}
 }

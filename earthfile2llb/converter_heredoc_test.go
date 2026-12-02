@@ -428,109 +428,106 @@ func extractMountedScriptData(t *testing.T, runOpts []llb.RunOption) string {
 func TestSetupHeredocRun(t *testing.T) {
 	t.Parallel()
 
+	bigBody := strings.Repeat("echo line\n", 3500)
+
 	tests := []struct {
-		heredoc         *earthfile.Heredoc
 		name            string
 		wantScriptMount string
 		args            []string
-		trailingArgs    []string
+		heredocs        []RunHeredoc
 		wantFinalArgs   []string
 		wantDisplayArgs []string
 		withEntrypoint  bool
 	}{
 		{
-			name: "bare shell heredoc uses inline fast path with set -e",
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "echo hello\n",
-			},
-			wantFinalArgs:   []string{"set -e\necho hello\n"},
+			name:            "bare shell heredoc runs inline without auto set -e",
+			args:            []string{"<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: "echo hello\n"}},
+			wantFinalArgs:   []string{"echo hello\n"},
 			wantDisplayArgs: []string{"<<EOF"},
 		},
 		{
-			name: "shebang heredoc mounts script and keeps WithShell true",
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "#!/usr/bin/env python3\nprint('ok')\n",
-			},
+			name:            "bare shebang heredoc mounts script and keeps WithShell true",
+			args:            []string{"<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: "#!/usr/bin/env python3\nprint('ok')\n"}},
 			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script"},
 			wantDisplayArgs: []string{"<<EOF"},
 			wantScriptMount: "#!/usr/bin/env python3\nprint('ok')\n",
 		},
 		{
-			name:         "interpreter with leading and trailing args preserves order",
-			args:         []string{"python3", "-u"},
-			trailingArgs: []string{"arg1", "\"two words\""},
-			heredoc: &earthfile.Heredoc{
+			name: "bare tab-chomped shebang heredoc chomps before shebang detection",
+			args: []string{"<<-EOF"},
+			heredocs: []RunHeredoc{{
+				Name:    "EOF",
+				Content: "\t#!/bin/sh\n\techo chomped\n",
+				Chomp:   true,
+			}},
+			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script"},
+			wantDisplayArgs: []string{"<<-EOF"},
+			wantScriptMount: "#!/bin/sh\necho chomped\n",
+		},
+		{
+			name:            "bare WithEntrypoint mounts raw script without injecting sh shebang or set -e",
+			args:            []string{"<<EOF"},
+			withEntrypoint:  true,
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: "print('entrypoint')\n"}},
+			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script"},
+			wantDisplayArgs: []string{"<<EOF"},
+			wantScriptMount: "print('entrypoint')\n",
+		},
+		{
+			name:            "bare CRLF heredoc normalizes line endings without injecting set -e",
+			args:            []string{"<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: "true\r\n"}},
+			wantFinalArgs:   []string{"true\n"},
+			wantDisplayArgs: []string{"<<EOF"},
+		},
+		{
+			name:            "bare shell heredoc exceeding 32 KiB falls back to mounted script",
+			args:            []string{"<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: bigBody}},
+			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
+			wantDisplayArgs: []string{"<<EOF"},
+			wantScriptMount: bigBody,
+		},
+		{
+			name: "complex interpreter command reconstitutes POSIX heredoc inline",
+			args: []string{"python3", "-u", "<<EOF", "arg1", "\"two words\""},
+			heredocs: []RunHeredoc{{
 				Name:    "EOF",
 				Content: "import sys\nprint(sys.argv)\n",
-			},
+			}},
 			wantFinalArgs: []string{
-				"python3", "-u", "/dev/pipes/earth-heredoc-script", "arg1", "\"two words\"",
+				"python3 -u <<EOF arg1 \"two words\"\nimport sys\nprint(sys.argv)\nEOF",
 			},
 			wantDisplayArgs: []string{"python3", "-u", "<<EOF", "arg1", "\"two words\""},
-			wantScriptMount: "import sys\nprint(sys.argv)\n",
 		},
 		{
-			name:         "standalone heredoc with trailing args synthesizes sh shebang and set -e",
-			trailingArgs: []string{"arg1"},
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "echo \"$1\"\n",
+			name: "complex multi-heredoc and FD-prefix command reconstitutes with CRLF normalized",
+			args: []string{"<<EOF", "3<<IN1", "awk", "-f", "-"},
+			heredocs: []RunHeredoc{
+				{Name: "EOF", Content: "BEGIN { print }\r\n"},
+				{Name: "IN1", Content: "row1\r\n"},
 			},
-			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script", "arg1"},
-			wantDisplayArgs: []string{"<<EOF", "arg1"},
-			wantScriptMount: "#!/bin/sh\nset -e\necho \"$1\"\n",
+			wantFinalArgs: []string{
+				"<<EOF 3<<IN1 awk -f -\nBEGIN { print }\nEOF\nrow1\nIN1",
+			},
+			wantDisplayArgs: []string{"<<EOF", "3<<IN1", "awk", "-f", "-"},
 		},
 		{
-			name:           "entrypoint without shebang synthesizes sh shebang and set -e",
-			withEntrypoint: true,
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "echo via-entrypoint\n",
-			},
-			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script"},
-			wantDisplayArgs: []string{"<<EOF"},
-			wantScriptMount: "#!/bin/sh\nset -e\necho via-entrypoint\n",
+			name:            "FD-prefixed single heredoc reconstitutes via complex branch",
+			args:            []string{"3<<IN1"},
+			heredocs:        []RunHeredoc{{Name: "IN1", Content: "data\n"}},
+			wantFinalArgs:   []string{"3<<IN1\ndata\nIN1"},
+			wantDisplayArgs: []string{"3<<IN1"},
 		},
 		{
-			name:           "entrypoint with existing set -e synthesizes sh shebang without duplicating set -e",
-			withEntrypoint: true,
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "set -ex\necho via-entrypoint\n",
-			},
-			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script"},
-			wantDisplayArgs: []string{"<<EOF"},
-			wantScriptMount: "#!/bin/sh\nset -ex\necho via-entrypoint\n",
-		},
-		{
-			name: "bare CRLF heredoc normalizes line endings on inline fast path",
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "true\r\n",
-			},
-			wantFinalArgs:   []string{"set -e\ntrue\n"},
-			wantDisplayArgs: []string{"<<EOF"},
-		},
-		{
-			name: "bare CRLF heredoc starting with set -e normalizes without duplicating set -e",
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "set -e\r\ntrue\r\n",
-			},
-			wantFinalArgs:   []string{"set -e\ntrue\n"},
-			wantDisplayArgs: []string{"<<EOF"},
-		},
-		{
-			name: "CRLF shebang heredoc normalizes interpreter and script lines",
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "#!/bin/sh\r\ntrue\r\n",
-			},
-			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script"},
-			wantDisplayArgs: []string{"<<EOF"},
-			wantScriptMount: "#!/bin/sh\ntrue\n",
+			name:            "complex heredoc exceeding 32 KiB falls back to mounted script",
+			args:            []string{"cat", "<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: bigBody}},
+			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
+			wantDisplayArgs: []string{"cat", "<<EOF"},
+			wantScriptMount: "cat <<EOF\n" + bigBody + "EOF",
 		},
 	}
 
@@ -540,10 +537,9 @@ func TestSetupHeredocRun(t *testing.T) {
 
 			c := &Converter{}
 			opts := ConvertRunOpts{
-				Args:                tt.args,
-				Heredoc:             tt.heredoc,
-				HeredocTrailingArgs: tt.trailingArgs,
-				WithEntrypoint:      tt.withEntrypoint,
+				Args:           tt.args,
+				Heredocs:       tt.heredocs,
+				WithEntrypoint: tt.withEntrypoint,
 			}
 
 			finalArgs, displayArgs, err := c.setupHeredocRun(&opts)
@@ -566,74 +562,62 @@ func TestSetupHeredocRun(t *testing.T) {
 func TestSetupHeredocRun_Locally(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 
+	bigBody := strings.Repeat("echo local\n", 3500)
+
 	tests := []struct {
-		heredoc            *earthfile.Heredoc
 		name               string
 		tmpSubdir          string
 		wantFileContent    string
 		args               []string
-		trailingArgs       []string
+		heredocs           []RunHeredoc
 		wantLeadingArgs    []string
-		wantTrailingArgs   []string
 		wantDisplayArgs    []string
 		withEntrypoint     bool
 		useCleanCollection bool
 		wantQuotedDiffers  bool
 	}{
 		{
-			name:         "nil CleanCollection quotes TMPDIR spaces and preserves leading and trailing args",
-			tmpSubdir:    "dir with spaces",
-			args:         []string{"python3"},
-			trailingArgs: []string{"--flag"},
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "print('local')\n",
-			},
+			name:               "nil CleanCollection quotes TMPDIR spaces for bare WithEntrypoint script",
+			tmpSubdir:          "dir with spaces",
+			args:               []string{"<<EOF"},
+			withEntrypoint:     true,
+			heredocs:           []RunHeredoc{{Name: "EOF", Content: "print('local')\n"}},
 			useCleanCollection: false,
-			wantLeadingArgs:    []string{"python3"},
-			wantTrailingArgs:   []string{"--flag"},
-			wantDisplayArgs:    []string{"python3", "<<EOF", "--flag"},
+			wantDisplayArgs:    []string{"<<EOF"},
 			wantFileContent:    "print('local')\n",
 			wantQuotedDiffers:  true,
 		},
 		{
-			name:           "non-nil CleanCollection synthesizes sh shebang and removes temp script on Close",
-			tmpSubdir:      "dir with spaces",
-			withEntrypoint: true,
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "echo cleaned\n",
-			},
+			name:               "non-nil CleanCollection removes temp script on Close",
+			tmpSubdir:          "dir with spaces",
+			args:               []string{"<<EOF"},
+			withEntrypoint:     true,
+			heredocs:           []RunHeredoc{{Name: "EOF", Content: "echo cleaned\n"}},
 			useCleanCollection: true,
 			wantDisplayArgs:    []string{"<<EOF"},
-			wantFileContent:    "#!/bin/sh\nset -e\necho cleaned\n",
+			wantFileContent:    "echo cleaned\n",
 			wantQuotedDiffers:  true,
 		},
 		{
-			name:               "standalone heredoc with trailing args in plain TMPDIR synthesizes shebang",
+			name:               "large bare shell heredoc writes script and runs via /bin/sh",
 			tmpSubdir:          "plain-tmp",
-			trailingArgs:       []string{"arg1"},
+			args:               []string{"<<EOF"},
 			useCleanCollection: true,
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "echo \"$1\"\n",
-			},
-			wantTrailingArgs:  []string{"arg1"},
-			wantDisplayArgs:   []string{"<<EOF", "arg1"},
-			wantFileContent:   "#!/bin/sh\nset -e\necho \"$1\"\n",
-			wantQuotedDiffers: false,
+			heredocs:           []RunHeredoc{{Name: "EOF", Content: bigBody}},
+			wantLeadingArgs:    []string{shellPath},
+			wantDisplayArgs:    []string{"<<EOF"},
+			wantFileContent:    bigBody,
+			wantQuotedDiffers:  false,
 		},
 		{
-			name:               "CRLF shebang heredoc writes LF-normalized script to temp file",
+			name:               "CRLF tab-chomped shebang heredoc writes LF-normalized chomped script",
 			tmpSubdir:          "crlf-tmp",
+			args:               []string{"<<-EOF"},
 			useCleanCollection: true,
-			heredoc: &earthfile.Heredoc{
-				Name:    "EOF",
-				Content: "#!/bin/sh\r\ntrue\r\n",
-			},
-			wantDisplayArgs:   []string{"<<EOF"},
-			wantFileContent:   "#!/bin/sh\ntrue\n",
-			wantQuotedDiffers: false,
+			heredocs:           []RunHeredoc{{Name: "EOF", Content: "\t#!/bin/sh\r\n\ttrue\r\n", Chomp: true}},
+			wantDisplayArgs:    []string{"<<-EOF"},
+			wantFileContent:    "#!/bin/sh\ntrue\n",
+			wantQuotedDiffers:  false,
 		},
 	}
 
@@ -652,11 +636,10 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 				opt: ConvertOpt{CleanCollection: cleanColl},
 			}
 			opts := ConvertRunOpts{
-				Args:                tt.args,
-				Heredoc:             tt.heredoc,
-				HeredocTrailingArgs: tt.trailingArgs,
-				Locally:             true,
-				WithEntrypoint:      tt.withEntrypoint,
+				Args:           tt.args,
+				Heredocs:       tt.heredocs,
+				Locally:        true,
+				WithEntrypoint: tt.withEntrypoint,
 			}
 
 			finalArgs, displayArgs, err := c.setupHeredocRun(&opts)
@@ -674,7 +657,7 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 
 			quotedPath := shellescape.Quote(tmpPath)
 			assert.Equal(t, tt.wantQuotedDiffers, quotedPath != tmpPath)
-			assert.Equal(t, slices.Concat(tt.wantLeadingArgs, []string{quotedPath}, tt.wantTrailingArgs), finalArgs)
+			assert.Equal(t, slices.Concat(tt.wantLeadingArgs, []string{quotedPath}), finalArgs)
 
 			info, err := os.Stat(tmpPath)
 			require.NoError(t, err)
@@ -698,7 +681,6 @@ func TestInternalRun_Heredoc(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		heredoc            *earthfile.Heredoc
 		name               string
 		buildArgKey        string
 		buildArgVal        string
@@ -706,42 +688,43 @@ func TestInternalRun_Heredoc(t *testing.T) {
 		wantExportContains string
 		entrypoint         []string
 		args               []string
-		trailingArgs       []string
+		heredocs           []RunHeredoc
 		withEntrypoint     bool
 		noCache            bool
 	}{
 		{
-			name:           "entrypoint slice backing array is not mutated and script runs under shell",
-			entrypoint:     []string{"/entrypoint.sh", "--base"},
+			name:           "entrypoint slice backing array is not mutated and raw script runs under entrypoint",
+			entrypoint:     []string{"python3", "-u"},
 			withEntrypoint: true,
-			heredoc: &earthfile.Heredoc{
+			args:           []string{"<<EOF"},
+			heredocs: []RunHeredoc{{
 				Name:    "EOF",
-				Content: "echo one\n",
-			},
-			wantCmdContains: "/entrypoint.sh --base /dev/pipes/earth-heredoc-script",
+				Content: "print(1)\n",
+			}},
+			wantCmdContains: "python3 -u /dev/pipes/earth-heredoc-script",
 		},
 		{
-			name:         "script-mode heredoc with no-cache exports build arg and passes UUID as shell $0",
-			buildArgKey:  "MY_VAR",
-			buildArgVal:  "hello world",
-			args:         []string{"python3"},
-			trailingArgs: []string{"arg1"},
-			noCache:      true,
-			heredoc: &earthfile.Heredoc{
+			name:        "complex script-mode heredoc with no-cache exports build arg and passes UUID as shell $0",
+			buildArgKey: "MY_VAR",
+			buildArgVal: "hello world",
+			args:        []string{"python3", "<<EOF", "arg1"},
+			noCache:     true,
+			heredocs: []RunHeredoc{{
 				Name:    "EOF",
 				Content: "import os\n",
-			},
+			}},
 			wantExportContains: "MY_VAR='hello world'",
-			wantCmdContains:    "python3 /dev/pipes/earth-heredoc-script arg1",
+			wantCmdContains:    "python3 <<EOF arg1\nimport os\nEOF",
 		},
 		{
 			name:        "shebang heredoc exports active build arg via shell wrapper",
 			buildArgKey: "APP_ENV",
 			buildArgVal: "prod",
-			heredoc: &earthfile.Heredoc{
+			args:        []string{"<<EOF"},
+			heredocs: []RunHeredoc{{
 				Name:    "EOF",
 				Content: "#!/usr/bin/env python3\nprint(1)\n",
-			},
+			}},
 			wantExportContains: "APP_ENV=prod",
 			wantCmdContains:    "/dev/pipes/earth-heredoc-script",
 		},
@@ -771,12 +754,11 @@ func TestInternalRun_Heredoc(t *testing.T) {
 			}
 
 			st, err := c.internalRun(t.Context(), ConvertRunOpts{
-				CommandName:         "RUN",
-				Args:                tt.args,
-				Heredoc:             tt.heredoc,
-				HeredocTrailingArgs: tt.trailingArgs,
-				WithEntrypoint:      tt.withEntrypoint,
-				NoCache:             tt.noCache,
+				CommandName:    "RUN",
+				Args:           tt.args,
+				Heredocs:       tt.heredocs,
+				WithEntrypoint: tt.withEntrypoint,
+				NoCache:        tt.noCache,
 			})
 			require.NoError(t, err)
 
@@ -815,18 +797,18 @@ func TestEndToEndHeredoc_CRLF(t *testing.T) {
 	tests := []struct {
 		name             string
 		earthfile        string
-		wantExecContains string
 		wantMkfileData   string
+		wantExecContains []string
 	}{
 		{
 			name:             "quoted bare RUN heredoc normalizes CRLF to LF",
 			earthfile:        "VERSION 0.8\r\nFROM scratch\r\nRUN <<'EOF'\r\ntrue\r\nEOF\r\n",
-			wantExecContains: "'set -e\ntrue\n'",
+			wantExecContains: []string{"'true\n'"},
 		},
 		{
-			name:             "unquoted expanded RUN heredoc normalizes CRLF to LF",
+			name:             "unquoted bare RUN heredoc exports ARG to shell and normalizes CRLF to LF",
 			earthfile:        "VERSION 0.8\r\nFROM scratch\r\nARG MSG=hello\r\nRUN <<EOF\r\necho $MSG\r\nEOF\r\n",
-			wantExecContains: "'set -e\necho hello\n'",
+			wantExecContains: []string{"MSG=hello", "'echo $MSG\n'"},
 		},
 		{
 			name:           "quoted COPY heredoc preserves raw CRLF bytes",
@@ -861,13 +843,17 @@ func TestEndToEndHeredoc_CRLF(t *testing.T) {
 
 			ops := marshalStateOps(t, c.mts.Final.MainState)
 
-			if tt.wantExecContains != "" {
+			if len(tt.wantExecContains) > 0 {
 				require.Len(t, ops.execs, 1)
 
 				execArgs := ops.execs[0].GetMeta().GetArgs()
 				require.Len(t, execArgs, 3)
 				assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
-				assert.Contains(t, execArgs[2], tt.wantExecContains)
+
+				for _, substr := range tt.wantExecContains {
+					assert.Contains(t, execArgs[2], substr)
+				}
+
 				assert.NotContains(t, execArgs[2], "\r")
 
 				return
@@ -891,39 +877,37 @@ func TestWithDockerRun_Heredoc(t *testing.T) {
 		useRegistry     bool
 	}{
 		{
-			name: "tar runner standalone heredoc forwards trailing args and normalizes CRLF",
+			name: "tar runner POSIX sh -s heredoc reconstitutes command and normalizes CRLF",
 			earthfile: "VERSION 0.8\r\nFROM scratch\r\nWITH DOCKER\r\n" +
-				"    RUN <<'EOF' arg1 \"two words\"\r\necho \"$1|$2\"\r\nEOF\r\nEND\r\n",
-			useRegistry:     false,
-			wantScriptMount: "#!/bin/sh\nset -e\necho \"$1|$2\"\n",
-			wantUserCmd:     "'/dev/pipes/earth-heredoc-script arg1 \"two words\"'",
-			wantCustomName:  "WITH DOCKER RUN  --privileged <<EOF arg1 \"two words\"",
+				"    RUN sh -s arg1 \"two words\" <<'EOF'\r\necho \"$1|$2\"\r\nEOF\r\nEND\r\n",
+			useRegistry:    false,
+			wantUserCmd:    "'sh -s arg1 \"two words\" <<'\"'\"'EOF'\"'\"'\necho \"$1|$2\"\nEOF'",
+			wantCustomName: "WITH DOCKER RUN  --privileged sh -s arg1 \"two words\" <<'EOF'",
 		},
 		{
 			name: "tar runner bare CRLF heredoc uses inline fast path",
 			earthfile: "VERSION 0.8\r\nFROM scratch\r\nWITH DOCKER\r\n" +
 				"    RUN <<'EOF'\r\ntrue\r\nEOF\r\nEND\r\n",
 			useRegistry:    false,
-			wantUserCmd:    "'set -e\ntrue\n'",
-			wantCustomName: "WITH DOCKER RUN  --privileged <<EOF",
+			wantUserCmd:    "'true\n'",
+			wantCustomName: "WITH DOCKER RUN  --privileged <<'EOF'",
 		},
 		{
-			name: "tar runner custom interpreter forwards trailing args and normalizes CRLF",
+			name: "tar runner bare shebang heredoc mounts script and normalizes CRLF",
 			earthfile: "VERSION 0.8\r\nFROM scratch\r\nWITH DOCKER\r\n" +
-				"    RUN python3 <<'EOF' arg1 \"two words\"\r\nimport sys\r\nprint(sys.argv)\r\nEOF\r\nEND\r\n",
+				"    RUN <<'EOF'\r\n#!/bin/sh\r\necho ok\r\nEOF\r\nEND\r\n",
 			useRegistry:     false,
-			wantScriptMount: "import sys\nprint(sys.argv)\n",
-			wantUserCmd:     "'python3 /dev/pipes/earth-heredoc-script arg1 \"two words\"'",
-			wantCustomName:  "WITH DOCKER RUN  --privileged python3 <<EOF arg1 \"two words\"",
+			wantScriptMount: "#!/bin/sh\necho ok\n",
+			wantUserCmd:     "'/dev/pipes/earth-heredoc-script'",
+			wantCustomName:  "WITH DOCKER RUN  --privileged <<'EOF'",
 		},
 		{
-			name: "registry runner standalone heredoc forwards trailing args and normalizes CRLF",
+			name: "registry runner POSIX sh -s heredoc reconstitutes command and normalizes CRLF",
 			earthfile: "VERSION 0.8\r\nFROM scratch\r\nWITH DOCKER\r\n" +
-				"    RUN <<'EOF' arg1 \"two words\"\r\necho \"$1|$2\"\r\nEOF\r\nEND\r\n",
-			useRegistry:     true,
-			wantScriptMount: "#!/bin/sh\nset -e\necho \"$1|$2\"\n",
-			wantUserCmd:     "'/dev/pipes/earth-heredoc-script arg1 \"two words\"'",
-			wantCustomName:  "WITH DOCKER RUN  --privileged <<EOF arg1 \"two words\"",
+				"    RUN sh -s arg1 \"two words\" <<'EOF'\r\necho \"$1|$2\"\r\nEOF\r\nEND\r\n",
+			useRegistry:    true,
+			wantUserCmd:    "'sh -s arg1 \"two words\" <<'\"'\"'EOF'\"'\"'\necho \"$1|$2\"\nEOF'",
+			wantCustomName: "WITH DOCKER RUN  --privileged sh -s arg1 \"two words\" <<'EOF'",
 		},
 	}
 
@@ -973,7 +957,9 @@ func TestWithDockerRun_Heredoc(t *testing.T) {
 
 			assert.True(
 				t,
-				hasCustomNameSuffix(ops.customNames, tt.wantCustomName),
+				slices.ContainsFunc(ops.customNames, func(cn string) bool {
+					return strings.HasSuffix(cn, tt.wantCustomName)
+				}),
 				"custom names %v did not contain %q",
 				ops.customNames,
 				tt.wantCustomName,
@@ -993,13 +979,13 @@ func TestWithDockerRun_HeredocLocally(t *testing.T) {
 		useLocalRegistry bool
 	}{
 		{
-			name:             "local tar runner writes LF script and forwards trailing args",
+			name:             "local tar runner writes LF shebang script and cleans up",
 			tmpSubdir:        "dir with spaces",
 			useRegistry:      false,
 			useLocalRegistry: false,
 		},
 		{
-			name:             "local registry runner writes LF script and forwards trailing args",
+			name:             "local registry runner writes LF shebang script and cleans up",
 			tmpSubdir:        "local-reg-tmp",
 			useRegistry:      true,
 			useLocalRegistry: true,
@@ -1015,7 +1001,7 @@ func TestWithDockerRun_HeredocLocally(t *testing.T) {
 			ef, err := earthfile.Parse(
 				"Earthfile",
 				"VERSION 0.8\r\nLOCALLY\r\nWITH DOCKER\r\n"+
-					"    RUN <<'EOF' arg1 \"two words\"\r\necho \"$1|$2\"\r\nEOF\r\nEND\r\n",
+					"    RUN <<-EOF\r\n\t#!/bin/sh\r\n\techo ok\r\nEOF\r\nEND\r\n",
 			)
 			require.NoError(t, err)
 
@@ -1053,7 +1039,7 @@ func TestWithDockerRun_HeredocLocally(t *testing.T) {
 
 			data, err := fs.ReadFile(os.DirFS(tmpDir), filepath.Base(tmpPath))
 			require.NoError(t, err)
-			assert.Equal(t, "#!/bin/sh\nset -e\necho \"$1|$2\"\n", string(data))
+			assert.Equal(t, "#!/bin/sh\necho ok\n", string(data))
 
 			ops := marshalStateOps(t, c.mts.Final.MainState)
 			require.Len(t, ops.execs, 1)
@@ -1063,16 +1049,18 @@ func TestWithDockerRun_HeredocLocally(t *testing.T) {
 			assert.Equal(t, []string{localhost.RunOnLocalHostMagicStr, shellPath, "-c"}, execArgs[:3])
 
 			quotedPath := shellescape.Quote(tmpPath)
-			wantLocalCmd := "'" + escapeShellSingleQuotes(quotedPath) + " arg1 \"two words\"'"
+			wantLocalCmd := "'" + escapeShellSingleQuotes(quotedPath) + "'"
 			assert.Contains(t, execArgs[3], wantLocalCmd)
 			assert.NotContains(t, execArgs[3], "\r")
 
 			assert.True(
 				t,
-				hasCustomNameSuffix(ops.customNames, "WITH DOCKER RUN  <<EOF arg1 \"two words\""),
+				slices.ContainsFunc(ops.customNames, func(cn string) bool {
+					return strings.HasSuffix(cn, "WITH DOCKER RUN  <<-EOF")
+				}),
 				"custom names %v did not contain %q",
 				ops.customNames,
-				"WITH DOCKER RUN  <<EOF arg1 \"two words\"",
+				"WITH DOCKER RUN  <<-EOF",
 			)
 
 			assert.Empty(t, c.opt.CleanCollection.Close())

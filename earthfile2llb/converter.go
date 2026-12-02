@@ -793,10 +793,19 @@ func (c *Converter) CopyClassical(
 	return nil
 }
 
+const maxInlineHeredocBytes = 32 * 1024
+
 // HeredocFile represents an inline heredoc file to be copied.
 type HeredocFile struct {
 	Name    string
 	Content string
+}
+
+// RunHeredoc represents a heredoc document attached to a RUN command.
+type RunHeredoc struct {
+	Name    string
+	Content string
+	Chomp   bool
 }
 
 // normalizeHeredocFilePath validates and normalizes a COPY heredoc delimiter name
@@ -902,11 +911,10 @@ type ConvertRunOpts struct {
 	// Internal.
 	shellWrap            shellWrapFun
 	OIDCInfo             *oidcutil.AWSOIDCInfo
-	Heredoc              *earthfile.Heredoc
 	CommandName          string
 	InteractiveSaveFiles []debuggercommon.SaveFilesSettings
 	Args                 []string
-	HeredocTrailingArgs  []string
+	Heredocs             []RunHeredoc
 	Mounts               []string
 	Secrets              []string
 	// Internal.
@@ -2752,7 +2760,7 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 	finalArgs := opts.Args
 	displayArgs := opts.Args
 
-	if opts.Heredoc != nil {
+	if len(opts.Heredocs) > 0 {
 		var err error
 
 		finalArgs, displayArgs, err = c.setupHeredocRun(&opts)
@@ -3734,64 +3742,118 @@ func strIf(condition bool, str string) string {
 func (c *Converter) setupHeredocRun(opts *ConvertRunOpts) ([]string, []string, error) {
 	opts.WithShell = true
 
-	h := opts.Heredoc
-	content := strings.ReplaceAll(h.Content, "\r\n", "\n")
+	isBare := false
 
-	if !opts.WithEntrypoint && len(opts.Args) == 0 && len(opts.HeredocTrailingArgs) == 0 &&
-		!strings.HasPrefix(content, "#!") {
-		if !strings.HasPrefix(strings.TrimSpace(content), "set -e") {
-			content = "set -e\n" + content
+	if len(opts.Heredocs) == 1 && len(opts.Args) == 1 {
+		decl, ok := earthfile.ParseHeredocDecl(opts.Args[0])
+		isBare = ok && decl.FileDescriptor == 0
+	}
+
+	if isBare {
+		return c.setupBareHeredocRun(opts)
+	}
+
+	var sb strings.Builder
+	sb.WriteString(strings.Join(opts.Args, " "))
+
+	for _, h := range opts.Heredocs {
+		body := strings.ReplaceAll(h.Content, "\r\n", "\n")
+
+		sb.WriteByte('\n')
+		sb.WriteString(body)
+
+		if body != "" && !strings.HasSuffix(body, "\n") {
+			sb.WriteByte('\n')
 		}
 
-		return []string{content}, []string{"<<" + h.Name}, nil
+		sb.WriteString(h.Name)
 	}
 
-	if len(opts.Args) == 0 && !strings.HasPrefix(content, "#!") {
-		if strings.HasPrefix(strings.TrimSpace(content), "set -e") {
-			content = "#!/bin/sh\n" + content
-		} else {
-			content = "#!/bin/sh\nset -e\n" + content
-		}
+	full := sb.String()
+	if len(full) <= maxInlineHeredocBytes {
+		return []string{full}, opts.Args, nil
 	}
 
-	if opts.Locally {
-		return c.setupLocalHeredocScript(opts, content, h.Name)
+	scriptPath, err := c.mountHeredocScript(opts, full)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	finalArgs, displayArgs := setupContainerHeredocScript(opts, content, h.Name)
-
-	return finalArgs, displayArgs, nil
+	return []string{shellPath, shellescape.Quote(scriptPath)}, opts.Args, nil
 }
 
-func (c *Converter) setupLocalHeredocScript(opts *ConvertRunOpts, content, name string) ([]string, []string, error) {
+func (c *Converter) setupBareHeredocRun(opts *ConvertRunOpts) ([]string, []string, error) {
+	h := opts.Heredocs[0]
+
+	content := strings.ReplaceAll(h.Content, "\r\n", "\n")
+	if h.Chomp {
+		content = earthfile.ChompHeredocContent(content)
+	}
+
+	if strings.HasPrefix(content, "#!") || opts.WithEntrypoint {
+		scriptPath, err := c.mountHeredocScript(opts, content)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		return []string{shellescape.Quote(scriptPath)}, opts.Args, nil
+	}
+
+	if len(content) <= maxInlineHeredocBytes {
+		return []string{content}, opts.Args, nil
+	}
+
+	scriptPath, err := c.mountHeredocScript(opts, content)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return []string{shellPath, shellescape.Quote(scriptPath)}, opts.Args, nil
+}
+
+func (c *Converter) mountHeredocScript(opts *ConvertRunOpts, content string) (string, error) {
+	if opts.Locally {
+		return c.setupLocalHeredocScript(content)
+	}
+
+	return setupContainerHeredocScript(opts, content), nil
+}
+
+func (c *Converter) setupLocalHeredocScript(content string) (string, error) {
 	tmpFile, err := os.CreateTemp("", "earth-heredoc-script-*")
 	if err != nil {
-		return nil, nil, fmt.Errorf("create temp heredoc script: %w", err)
+		return "", fmt.Errorf("create temp heredoc script: %w", err)
 	}
 
 	tmpPath := tmpFile.Name()
+	ok := false
+
+	defer func() {
+		if !ok {
+			_ = os.Remove(tmpPath)
+		}
+	}()
 
 	_, err = tmpFile.WriteString(content)
 	if err != nil {
 		_ = tmpFile.Close()
-		_ = os.Remove(tmpPath)
 
-		return nil, nil, fmt.Errorf("write temp heredoc script: %w", err)
+		return "", fmt.Errorf("write temp heredoc script: %w", err)
+	}
+
+	err = tmpFile.Chmod(0o700)
+	if err != nil {
+		_ = tmpFile.Close()
+
+		return "", fmt.Errorf("chmod temp heredoc script: %w", err)
 	}
 
 	err = tmpFile.Close()
 	if err != nil {
-		_ = os.Remove(tmpPath)
-
-		return nil, nil, fmt.Errorf("close temp heredoc script: %w", err)
+		return "", fmt.Errorf("close temp heredoc script: %w", err)
 	}
 
-	err = os.Chmod(tmpPath, 0o700) // #nosec G302
-	if err != nil {
-		_ = os.Remove(tmpPath)
-
-		return nil, nil, fmt.Errorf("chmod temp heredoc script: %w", err)
-	}
+	ok = true
 
 	if c.opt.CleanCollection != nil {
 		c.opt.CleanCollection.Add(func() error {
@@ -3799,12 +3861,10 @@ func (c *Converter) setupLocalHeredocScript(opts *ConvertRunOpts, content, name 
 		})
 	}
 
-	finalArgs, displayArgs := buildHeredocScriptArgs(opts.Args, opts.HeredocTrailingArgs, tmpPath, name)
-
-	return finalArgs, displayArgs, nil
+	return tmpPath, nil
 }
 
-func setupContainerHeredocScript(opts *ConvertRunOpts, content, name string) ([]string, []string) {
+func setupContainerHeredocScript(opts *ConvertRunOpts, content string) string {
 	scriptName := "earth-heredoc-script"
 	mountState := pllb.Scratch().File(
 		pllb.Mkfile(scriptName, 0o755, []byte(content)),
@@ -3813,14 +3873,5 @@ func setupContainerHeredocScript(opts *ConvertRunOpts, content, name string) ([]
 	mount := pllb.AddMount("/dev/pipes", mountState, llb.Readonly)
 	opts.extraRunOpts = append(opts.extraRunOpts, mount)
 
-	return buildHeredocScriptArgs(opts.Args, opts.HeredocTrailingArgs, scriptPath, name)
-}
-
-func buildHeredocScriptArgs(
-	leadingArgs, trailingArgs []string, scriptPath, heredocName string,
-) ([]string, []string) {
-	finalArgs := slices.Concat(leadingArgs, []string{shellescape.Quote(scriptPath)}, trailingArgs)
-	displayArgs := slices.Concat(leadingArgs, []string{"<<" + heredocName}, trailingArgs)
-
-	return finalArgs, displayArgs
+	return scriptPath
 }

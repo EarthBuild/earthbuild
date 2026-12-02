@@ -768,11 +768,6 @@ func (i *Interpreter) handleRun(ctx context.Context, cmd earthfile.Command) erro
 
 	withShell := !cmd.ExecMode
 
-	heredoc, args, trailingArgs, err := i.processRunHeredocs(ctx, cmd, args)
-	if err != nil {
-		return err
-	}
-
 	if opts.WithDocker {
 		opts.Privileged = true
 	}
@@ -831,6 +826,18 @@ func (i *Interpreter) handleRun(ctx context.Context, cmd earthfile.Command) erro
 		return i.errorf(cmd.SourceLocation, "RUN --raw-output requires the --raw-output feature flag")
 	}
 
+	var runHeredocs []RunHeredoc
+	if len(cmd.Heredocs) > 0 {
+		runHeredocs = make([]RunHeredoc, len(cmd.Heredocs))
+		for idx, h := range cmd.Heredocs {
+			runHeredocs[idx] = RunHeredoc{
+				Name:    h.Name,
+				Content: h.Content,
+				Chomp:   h.Chomp,
+			}
+		}
+	}
+
 	if i.withDocker == nil {
 		if opts.WithDocker {
 			return i.errorf(cmd.SourceLocation, "--with-docker is obsolete. Please use WITH DOCKER ... RUN ... END instead")
@@ -839,8 +846,7 @@ func (i *Interpreter) handleRun(ctx context.Context, cmd earthfile.Command) erro
 		opts := ConvertRunOpts{
 			CommandName:          string(cmd.Name),
 			Args:                 args,
-			Heredoc:              heredoc,
-			HeredocTrailingArgs:  trailingArgs,
+			Heredocs:             runHeredocs,
 			Locally:              i.local,
 			Mounts:               opts.Mounts,
 			Secrets:              opts.Secrets,
@@ -881,8 +887,7 @@ func (i *Interpreter) handleRun(ctx context.Context, cmd earthfile.Command) erro
 
 	i.withDocker.Mounts = opts.Mounts
 	i.withDocker.Secrets = opts.Secrets
-	i.withDocker.Heredoc = heredoc
-	i.withDocker.HeredocTrailingArgs = trailingArgs
+	i.withDocker.Heredocs = runHeredocs
 	i.withDocker.WithShell = withShell
 	i.withDocker.WithEntrypoint = opts.WithEntrypoint
 	i.withDocker.WithSSH = opts.WithSSH
@@ -2593,58 +2598,6 @@ func (i *Interpreter) wrapError(
 	}
 
 	return WrapError(cause, sl, targetID, i.stack(), format, args...)
-}
-
-func (i *Interpreter) processRunHeredocs(
-	ctx context.Context, cmd earthfile.Command, args []string,
-) (*earthfile.Heredoc, []string, []string, error) {
-	if len(cmd.Heredocs) == 0 {
-		return nil, args, nil, nil
-	}
-
-	if len(cmd.Heredocs) > 1 {
-		return nil, nil, nil, i.errorf(cmd.SourceLocation, "RUN only supports a single heredoc")
-	}
-
-	h := cmd.Heredocs[0]
-	h.Content = strings.ReplaceAll(h.Content, "\r\n", "\n")
-
-	if h.Chomp {
-		h.Content = earthfile.ChompHeredocContent(h.Content)
-	}
-
-	if h.Expand {
-		expanded, err := i.expandHeredoc(ctx, h.Content)
-		if err != nil {
-			return nil, nil, nil, i.wrapError(err, cmd.SourceLocation, "failed to expand heredoc: %s", h.Content)
-		}
-
-		h.Content = expanded
-	}
-
-	var (
-		leadingArgs  []string
-		trailingArgs []string
-		seenHeredoc  bool
-	)
-
-	for _, a := range args {
-		if !seenHeredoc {
-			if decl, ok := earthfile.ParseHeredocDecl(a); ok && decl.Name == h.Name {
-				seenHeredoc = true
-
-				continue
-			}
-
-			leadingArgs = append(leadingArgs, a)
-
-			continue
-		}
-
-		trailingArgs = append(trailingArgs, a)
-	}
-
-	return &h, leadingArgs, trailingArgs, nil
 }
 
 func (i *Interpreter) processCopyHeredoc(

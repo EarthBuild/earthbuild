@@ -1005,6 +1005,30 @@ func TestInternalRun_Heredoc(t *testing.T) {
 			wantCmdContains: "python3 -u /dev/pipes/earth-heredoc-script",
 		},
 		{
+			name:           "shell entrypoint quotes multi-word -c argument for heredoc run",
+			entrypoint:     []string{"/bin/sh", "-c", "exit 7"},
+			withEntrypoint: true,
+			args:           []string{"<<EOF"},
+			heredocs: []RunHeredoc{{
+				Name:    "EOF",
+				Content: "echo ignored\n",
+			}},
+			wantCmdContains: shellescape.Quote("/bin/sh -c 'exit 7' /dev/pipes/earth-heredoc-script"),
+		},
+		{
+			name:           "python entrypoint quotes script with spaces and semicolons for heredoc run",
+			entrypoint:     []string{"python3", "-c", "import sys; exec(open(sys.argv[1]).read())"},
+			withEntrypoint: true,
+			args:           []string{"<<EOF"},
+			heredocs: []RunHeredoc{{
+				Name:    "EOF",
+				Content: "print(1)\n",
+			}},
+			wantCmdContains: shellescape.Quote(
+				"python3 -c 'import sys; exec(open(sys.argv[1]).read())' /dev/pipes/earth-heredoc-script",
+			),
+		},
+		{
 			name:        "complex script-mode heredoc with no-cache exports build arg and passes UUID as shell $0",
 			buildArgKey: "MY_VAR",
 			buildArgVal: "hello world",

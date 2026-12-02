@@ -2968,7 +2968,17 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 			copy(args, c.mts.Final.MainImage.Config.Cmd)
 		}
 
-		finalArgs = slices.Concat(c.mts.Final.MainImage.Config.Entrypoint, finalArgs)
+		entrypoint := c.mts.Final.MainImage.Config.Entrypoint
+		if opts.WithShell && len(opts.Heredocs) > 0 {
+			quoted := make([]string, len(entrypoint))
+			for i, arg := range entrypoint {
+				quoted[i] = shellescape.Quote(arg)
+			}
+
+			entrypoint = quoted
+		}
+
+		finalArgs = slices.Concat(entrypoint, finalArgs)
 		// WithShell is already set correctly by the parser based on
 		// exec-form vs shell-form syntax. Don't override it here.
 	}

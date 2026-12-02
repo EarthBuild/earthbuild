@@ -1048,6 +1048,33 @@ func containsWildcards(name string) bool {
 	return false
 }
 
+func escapeIfExistsLocalSrc(src string) string {
+	src = strings.TrimPrefix(src, "./")
+	src = strings.TrimPrefix(src, "/")
+
+	if len(src) == 0 || containsWildcards(src) {
+		return src
+	}
+
+	r, size := utf8.DecodeRuneInString(src)
+	rest := src[size:]
+
+	if r == '\\' {
+		if len(rest) == 0 {
+			return src
+		}
+
+		r, size = utf8.DecodeRuneInString(rest)
+		rest = rest[size:]
+	}
+
+	if r == '\\' || r == ']' || r == '^' {
+		return fmt.Sprintf("[\\%c]%s", r, rest)
+	}
+
+	return fmt.Sprintf("[%c]%s", r, rest)
+}
+
 func (c *Converter) appendLocalCopyActions(
 	opts CopyHeredocOpts, destAdjusted string, baseCopyOpts []llb.CopyOption,
 ) (*pllb.FileAction, error) {
@@ -1062,17 +1089,7 @@ func (c *Converter) appendLocalCopyActions(
 
 	for _, src := range opts.LocalSrcs {
 		if opts.IfExists && len(src) != 0 {
-			src = strings.TrimPrefix(src, "./")
-			src = strings.TrimPrefix(src, "/")
-
-			if len(src) > 0 && !containsWildcards(src) {
-				r, size := utf8.DecodeRuneInString(src)
-				if r == '\\' || r == ']' || r == '^' {
-					src = fmt.Sprintf("[\\%c]%s", r, src[size:])
-				} else {
-					src = fmt.Sprintf("[%c]%s", r, src[size:])
-				}
-			}
+			src = escapeIfExistsLocalSrc(src)
 		}
 
 		copyOpts := []llb.CopyOption{

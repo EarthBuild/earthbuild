@@ -273,29 +273,30 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 	chmod600 := fs.FileMode(0o600)
 
 	tests := []struct {
-		chmod            *fs.FileMode
-		name             string
-		workdir          string
-		dest             string
-		imageUser        string
-		chown            string
-		wantUser         string
-		wantGroup        string
-		wantCustomName   string
-		wantMatchTarget  string
-		wantErr          string
-		files            []HeredocFile
-		localSrcs        []string
-		displaySrcs      []string
-		wantMkdirs       []string
-		wantMkfiles      []string
-		wantCopySrcs     []string
-		wantCopyDests    []string
-		wantLocalInclude []string
-		wantFileOpCount  int
-		ifExists         bool
-		useInclude       bool
-		nonScratchBase   bool
+		chmod              *fs.FileMode
+		name               string
+		workdir            string
+		dest               string
+		imageUser          string
+		chown              string
+		wantUser           string
+		wantGroup          string
+		wantCustomName     string
+		wantMatchTarget    string
+		wantNoMatchTargets []string
+		wantErr            string
+		files              []HeredocFile
+		localSrcs          []string
+		displaySrcs        []string
+		wantMkdirs         []string
+		wantMkfiles        []string
+		wantCopySrcs       []string
+		wantCopyDests      []string
+		wantLocalInclude   []string
+		wantFileOpCount    int
+		ifExists           bool
+		useInclude         bool
+		nonScratchBase     bool
 	}{
 		{
 			name:    "rejects empty files slice",
@@ -586,6 +587,109 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			wantMatchTarget: "^file.txt",
 			wantFileOpCount: 2,
 		},
+		{
+			name:               "if-exists unwraps escaped star wildcard in literal local src",
+			localSrcs:          []string{`\*foo`},
+			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
+			displaySrcs:        []string{`\*foo`, "<<EOF"},
+			dest:               "/dest/",
+			ifExists:           true,
+			wantMkfiles:        []string{"/EOF"},
+			wantCopySrcs:       []string{"/[*]foo", "/EOF"},
+			wantCopyDests:      []string{"/dest/", "/dest/"},
+			wantCustomName:     `COPY --if-exists \*foo <<EOF /dest/`,
+			wantMatchTarget:    "*foo",
+			wantNoMatchTargets: []string{"xfoo", `\xfoo`},
+			wantFileOpCount:    2,
+		},
+		{
+			name:               "if-exists unwraps escaped open bracket in literal local src",
+			localSrcs:          []string{`\[foo`},
+			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
+			displaySrcs:        []string{`\[foo`, "<<EOF"},
+			dest:               "/dest/",
+			ifExists:           true,
+			wantMkfiles:        []string{"/EOF"},
+			wantCopySrcs:       []string{"/[[]foo", "/EOF"},
+			wantCopyDests:      []string{"/dest/", "/dest/"},
+			wantCustomName:     `COPY --if-exists \[foo <<EOF /dest/`,
+			wantMatchTarget:    "[foo",
+			wantNoMatchTargets: []string{"afoo", `\[foo`},
+			wantFileOpCount:    2,
+		},
+		{
+			name:               "if-exists unwraps escaped backslash in literal local src",
+			localSrcs:          []string{`\\foo`},
+			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
+			displaySrcs:        []string{`\\foo`, "<<EOF"},
+			dest:               "/dest/",
+			ifExists:           true,
+			wantMkfiles:        []string{"/EOF"},
+			wantCopySrcs:       []string{`/[\\]foo`, "/EOF"},
+			wantCopyDests:      []string{"/dest/", "/dest/"},
+			wantCustomName:     `COPY --if-exists \\foo <<EOF /dest/`,
+			wantMatchTarget:    `\foo`,
+			wantNoMatchTargets: []string{"foo", `\\foo`},
+			wantFileOpCount:    2,
+		},
+		{
+			name:               "if-exists unwraps escaped caret in literal local src",
+			localSrcs:          []string{`\^foo`},
+			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
+			displaySrcs:        []string{`\^foo`, "<<EOF"},
+			dest:               "/dest/",
+			ifExists:           true,
+			wantMkfiles:        []string{"/EOF"},
+			wantCopySrcs:       []string{`/[\^]foo`, "/EOF"},
+			wantCopyDests:      []string{"/dest/", "/dest/"},
+			wantCustomName:     `COPY --if-exists \^foo <<EOF /dest/`,
+			wantMatchTarget:    "^foo",
+			wantNoMatchTargets: []string{"afoo", `\^foo`},
+			wantFileOpCount:    2,
+		},
+		{
+			name:               "if-exists unwraps escaped close bracket in literal local src",
+			localSrcs:          []string{`\]foo`},
+			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
+			displaySrcs:        []string{`\]foo`, "<<EOF"},
+			dest:               "/dest/",
+			ifExists:           true,
+			wantMkfiles:        []string{"/EOF"},
+			wantCopySrcs:       []string{`/[\]]foo`, "/EOF"},
+			wantCopyDests:      []string{"/dest/", "/dest/"},
+			wantCustomName:     `COPY --if-exists \]foo <<EOF /dest/`,
+			wantMatchTarget:    "]foo",
+			wantNoMatchTargets: []string{"afoo", `\]foo`},
+			wantFileOpCount:    2,
+		},
+		{
+			name:               "if-exists unwraps escaped letter in literal local src",
+			localSrcs:          []string{`\a`},
+			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
+			displaySrcs:        []string{`\a`, "<<EOF"},
+			dest:               "/dest/",
+			ifExists:           true,
+			wantMkfiles:        []string{"/EOF"},
+			wantCopySrcs:       []string{"/[a]", "/EOF"},
+			wantCopyDests:      []string{"/dest/", "/dest/"},
+			wantCustomName:     `COPY --if-exists \a <<EOF /dest/`,
+			wantMatchTarget:    "a",
+			wantNoMatchTargets: []string{"b", `\a`},
+			wantFileOpCount:    2,
+		},
+		{
+			name:            "if-exists leaves lone trailing backslash unchanged",
+			localSrcs:       []string{`\`},
+			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
+			displaySrcs:     []string{`\`, "<<EOF"},
+			dest:            "/dest/",
+			ifExists:        true,
+			wantMkfiles:     []string{"/EOF"},
+			wantCopySrcs:    []string{`/\`, "/EOF"},
+			wantCopyDests:   []string{"/dest/", "/dest/"},
+			wantCustomName:  `COPY --if-exists \ <<EOF /dest/`,
+			wantFileOpCount: 2,
+		},
 	}
 
 	for _, tt := range tests {
@@ -668,6 +772,14 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 				matched, matchErr := path.Match(strings.TrimPrefix(gotCopySrcs[0], "/"), tt.wantMatchTarget)
 				require.NoError(t, matchErr)
 				assert.True(t, matched)
+			}
+
+			for _, noMatch := range tt.wantNoMatchTargets {
+				require.NotEmpty(t, gotCopySrcs)
+
+				matched, matchErr := path.Match(strings.TrimPrefix(gotCopySrcs[0], "/"), noMatch)
+				require.NoError(t, matchErr)
+				assert.False(t, matched, "pattern %q should not match %q", gotCopySrcs[0], noMatch)
 			}
 
 			if tt.wantFileOpCount > 0 {

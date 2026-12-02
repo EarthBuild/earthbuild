@@ -208,14 +208,7 @@ func (c *Collection) SortedOverridingVariables() []string {
 	return c.overriding().Sorted()
 }
 
-// ExpandOld expands variables within the given word, it does not perform shelling-out.
-// It will eventually be removed when the ShellOutAnywhere feature is fully-adopted.
-//
-// TODO: remove ExpandOld once Earthfiles below VERSION 0.7 (which lack
-// ShellOutAnywhere) are no longer supported. Its only caller,
-// Converter.ExpandArgs, can then always use Expand.
-func (c *Collection) ExpandOld(word string) string {
-	shlex := dfShell.NewLex('\\')
+func (c *Collection) activeDFEnvs() dfShell.EnvGetter {
 	varMap := c.effective().Map(WithActive())
 
 	envs := make([]string, 0, len(varMap))
@@ -226,7 +219,19 @@ func (c *Collection) ExpandOld(word string) string {
 	slices.Sort(envs)
 
 	// EnvsFromSlice keeps the lexer's platform key matching (case-insensitive on Windows).
-	ret, _, err := shlex.ProcessWord(word, dfShell.EnvsFromSlice(envs))
+	return dfShell.EnvsFromSlice(envs)
+}
+
+// ExpandOld expands variables within the given word, it does not perform shelling-out.
+// It will eventually be removed when the ShellOutAnywhere feature is fully-adopted.
+//
+// TODO: remove ExpandOld once Earthfiles below VERSION 0.7 (which lack
+// ShellOutAnywhere) are no longer supported. Its only caller,
+// Converter.ExpandArgs, can then always use Expand.
+func (c *Collection) ExpandOld(word string) string {
+	shlex := dfShell.NewLex('\\')
+
+	ret, _, err := shlex.ProcessWord(word, c.activeDFEnvs())
 	if err != nil {
 		// No effect if there is an error.
 		return word
@@ -244,14 +249,18 @@ func (c *Collection) Expand(word string, shellOut shell.EvalShellOutFn) (string,
 	return shlex.ProcessWordWithMap(word, varMap, ShellOutEnvs)
 }
 
-// ExpandHeredoc expands variables within a heredoc body while preserving quotes verbatim.
-func (c *Collection) ExpandHeredoc(word string, shellOut shell.EvalShellOutFn) (string, error) {
-	shlex := shell.NewLex('\\')
+// ExpandHeredoc expands active variables in a COPY heredoc body using
+// Dockerfile heredoc rules (quotes preserved verbatim, no $(...) shell-outs).
+func (c *Collection) ExpandHeredoc(word string) (string, error) {
+	shlex := dfShell.NewLex('\\')
 	shlex.SkipProcessQuotes = true
-	shlex.ShellOut = shellOut
-	varMap := c.effective().Map(WithActive())
 
-	return shlex.ProcessWordWithMap(word, varMap, ShellOutEnvs)
+	ret, _, err := shlex.ProcessWord(word, c.activeDFEnvs())
+	if err != nil {
+		return "", err
+	}
+
+	return ret, nil
 }
 
 func (c *Collection) overridingOrDefault(

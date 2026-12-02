@@ -1107,25 +1107,9 @@ func (i *Interpreter) handleCopy(ctx context.Context, cmd earthfile.Command) err
 		return i.wrapError(err, cmd.SourceLocation, "failed to expand COPY chown: %v", opts.Chown)
 	}
 
-	var fileModeParsed *os.FileMode
-
-	if opts.Chmod != "" {
-		var expandedMode string
-
-		expandedMode, err = i.expandArgs(ctx, opts.Chmod, false, false)
-		if err != nil {
-			return i.wrapError(err, cmd.SourceLocation, "failed to expand COPY chmod: %v", opts.Platform)
-		}
-
-		var mask uint64
-
-		mask, err = strconv.ParseUint(expandedMode, 8, 32)
-		if err != nil {
-			return i.wrapError(err, cmd.SourceLocation, "failed to parse COPY chmod: %v", opts.Platform)
-		}
-
-		mode := os.FileMode(uint32(mask))
-		fileModeParsed = &mode
+	fileModeParsed, err := i.parseCopyChmod(ctx, cmd, opts.Chmod)
+	if err != nil {
+		return err
 	}
 
 	expandedPlatform, err := i.expandArgs(ctx, opts.Platform, false, false)
@@ -1142,63 +1126,20 @@ func (i *Interpreter) handleCopy(ctx context.Context, cmd earthfile.Command) err
 	allArtifacts := true
 
 	for index, src := range srcs {
-		var (
-			artifactSrc domain.Artifact
-			parseErr    error
-		)
+		var resolved resolvedCopySrc
 
-		//nolint:nestif // TODO(jhorsts): simplify
-		if flagutil.IsInParamsForm(src) {
-			var artifactStr string
-
-			// COPY (<src> <flag-args>) ...
-			artifactStr, srcFlagArgs[index], err = flagutil.ParseParams(src)
-			if err != nil {
-				return i.wrapError(err, cmd.SourceLocation, "parse params %s", src)
-			}
-
-			var expandedArtifact string
-
-			expandedArtifact, err = i.expandArgs(ctx, artifactStr, true, false)
-			if err != nil {
-				return i.wrapError(err, cmd.SourceLocation, "failed to expand COPY artifact %s", artifactStr)
-			}
-
-			artifactSrc, parseErr = domain.ParseArtifact(expandedArtifact)
-			if parseErr != nil {
-				// Must parse in the params case.
-				return i.wrapError(err, cmd.SourceLocation, "parse artifact")
-			}
-		} else {
-			var expandedSrc string
-
-			expandedSrc, err = i.expandArgs(ctx, src, true, false)
-			if err != nil {
-				return i.wrapError(err, cmd.SourceLocation, "failed to expand COPY src %s", src)
-			}
-
-			artifactSrc, parseErr = domain.ParseArtifact(expandedSrc)
+		resolved, err = i.resolveCopySrc(ctx, cmd, src)
+		if err != nil {
+			return err
 		}
 
-		// If it parses as an artifact, treat as artifact.
-		if parseErr == nil {
-			srcs[index] = artifactSrc.String()
-			srcArtifacts[index] = artifactSrc
+		if resolved.isArtifact {
+			srcs[index] = resolved.artifact.String()
+			srcArtifacts[index] = resolved.artifact
+			srcFlagArgs[index] = resolved.flagArgs
 			allClassical = false
 		} else {
-			var expandedSrc string
-
-			expandedSrc, err = i.expandArgs(ctx, src, false, false)
-			if err != nil {
-				return i.wrapError(err, cmd.SourceLocation, "failed to expand COPY src %s", src)
-			}
-
-			if i.converter.opt.LocalArtifactWhiteList.Exists(expandedSrc) {
-				return i.errorf(cmd.SourceLocation,
-					"unable to copy file %s, which has is outputted elsewhere by SAVE ARTIFACT AS LOCAL", expandedSrc)
-			}
-
-			srcs[index] = expandedSrc
+			srcs[index] = resolved.localPath
 			allArtifacts = false
 		}
 	}
@@ -1208,11 +1149,7 @@ func (i *Interpreter) handleCopy(ctx context.Context, cmd earthfile.Command) err
 			"combining artifacts and build context arguments in a single COPY command is not allowed: %v", srcs)
 	}
 
-	if slices.ContainsFunc(strings.Split(dest, "/"), func(s string) bool {
-		return s == "~" || strings.HasPrefix(s, "~")
-	}) {
-		i.log.Warnf(`destination path %q contains a "~" which does not expand to a home directory`, dest)
-	}
+	i.warnCopyTildeDest(dest)
 
 	if !allArtifacts {
 		if len(expandedBuildArgs) != 0 {
@@ -2573,18 +2510,11 @@ func (i *Interpreter) expandArgsSlice(ctx context.Context, words []string, async
 }
 
 func (i *Interpreter) stack() string {
-	if i.converter == nil || i.converter.varCollection == nil {
-		return ""
-	}
-
 	return i.converter.varCollection.StackString()
 }
 
 func (i *Interpreter) errorf(sl earthfile.SourceLocation, format string, args ...any) *InterpreterError {
-	var targetID string
-	if i.converter != nil && i.converter.mts != nil && i.converter.mts.Final != nil {
-		targetID = i.converter.mts.Final.ID
-	}
+	targetID := i.converter.mts.Final.ID
 
 	return Errorf(sl, targetID, i.stack(), format, args...)
 }
@@ -2592,12 +2522,98 @@ func (i *Interpreter) errorf(sl earthfile.SourceLocation, format string, args ..
 func (i *Interpreter) wrapError(
 	cause error, sl earthfile.SourceLocation, format string, args ...any,
 ) *InterpreterError {
-	var targetID string
-	if i.converter != nil && i.converter.mts != nil && i.converter.mts.Final != nil {
-		targetID = i.converter.mts.Final.ID
-	}
+	targetID := i.converter.mts.Final.ID
 
 	return WrapError(cause, sl, targetID, i.stack(), format, args...)
+}
+
+type resolvedCopySrc struct {
+	artifact   domain.Artifact
+	localPath  string
+	flagArgs   []string
+	isArtifact bool
+}
+
+func (i *Interpreter) resolveCopySrc(
+	ctx context.Context, cmd earthfile.Command, src string,
+) (resolvedCopySrc, error) {
+	if flagutil.IsInParamsForm(src) {
+		artifactStr, flagArgs, err := flagutil.ParseParams(src)
+		if err != nil {
+			return resolvedCopySrc{}, i.wrapError(err, cmd.SourceLocation, "parse params %s", src)
+		}
+
+		expandedArtifact, err := i.expandArgs(ctx, artifactStr, true, false)
+		if err != nil {
+			return resolvedCopySrc{}, i.wrapError(err, cmd.SourceLocation, "failed to expand COPY artifact %s", artifactStr)
+		}
+
+		artifactSrc, parseErr := domain.ParseArtifact(expandedArtifact)
+		if parseErr != nil {
+			return resolvedCopySrc{}, i.wrapError(parseErr, cmd.SourceLocation, "parse artifact")
+		}
+
+		return resolvedCopySrc{
+			artifact:   artifactSrc,
+			flagArgs:   flagArgs,
+			isArtifact: true,
+		}, nil
+	}
+
+	expandedSrc, err := i.expandArgs(ctx, src, true, false)
+	if err != nil {
+		return resolvedCopySrc{}, i.wrapError(err, cmd.SourceLocation, "failed to expand COPY src %s", src)
+	}
+
+	artifactSrc, parseErr := domain.ParseArtifact(expandedSrc)
+	if parseErr == nil {
+		return resolvedCopySrc{
+			artifact:   artifactSrc,
+			isArtifact: true,
+		}, nil
+	}
+
+	expandedSrc, err = i.expandArgs(ctx, src, false, false)
+	if err != nil {
+		return resolvedCopySrc{}, i.wrapError(err, cmd.SourceLocation, "failed to expand COPY src %s", src)
+	}
+
+	if i.converter.opt.LocalArtifactWhiteList.Exists(expandedSrc) {
+		return resolvedCopySrc{}, i.errorf(cmd.SourceLocation,
+			"unable to copy file %s, which has is outputted elsewhere by SAVE ARTIFACT AS LOCAL", expandedSrc)
+	}
+
+	return resolvedCopySrc{localPath: expandedSrc}, nil
+}
+
+func (i *Interpreter) parseCopyChmod(
+	ctx context.Context, cmd earthfile.Command, chmodFlag string,
+) (*os.FileMode, error) {
+	if chmodFlag == "" {
+		return nil, nil
+	}
+
+	expandedMode, err := i.expandArgs(ctx, chmodFlag, false, false)
+	if err != nil {
+		return nil, i.wrapError(err, cmd.SourceLocation, "failed to expand COPY chmod: %v", chmodFlag)
+	}
+
+	mask, err := strconv.ParseUint(expandedMode, 8, 32)
+	if err != nil {
+		return nil, i.wrapError(err, cmd.SourceLocation, "failed to parse COPY chmod: %v", chmodFlag)
+	}
+
+	mode := os.FileMode(uint32(mask))
+
+	return &mode, nil
+}
+
+func (i *Interpreter) warnCopyTildeDest(dest string) {
+	if slices.ContainsFunc(strings.Split(dest, "/"), func(s string) bool {
+		return s == "~" || strings.HasPrefix(s, "~")
+	}) {
+		i.log.Warnf(`destination path %q contains a "~" which does not expand to a home directory`, dest)
+	}
 }
 
 func (i *Interpreter) processCopyHeredoc(
@@ -2611,42 +2627,73 @@ func (i *Interpreter) processCopyHeredoc(
 		return i.errorf(cmd.SourceLocation, "COPY destination %q cannot be a heredoc; missing destination path", destArg)
 	}
 
-	if len(cmd.Heredocs) != len(srcs) {
-		return i.errorf(cmd.SourceLocation, "mixing heredocs with regular files or artifacts in COPY is not supported")
+	unsupportedFlags := []struct {
+		flag        string
+		unsupported bool
+	}{
+		{"--symlink-no-follow", opts.SymlinkNoFollow},
+		{"--build-arg", len(opts.BuildArgs) > 0},
+		{"--platform", opts.Platform != ""},
+		{"--allow-privileged", opts.AllowPrivileged},
+		{"--pass-args", opts.PassArgs},
 	}
-
-	for _, src := range srcs {
-		if _, ok := earthfile.ParseHeredocDecl(src); !ok {
-			return i.errorf(cmd.SourceLocation, "mixing heredocs with regular files or artifacts in COPY is not supported")
+	for _, f := range unsupportedFlags {
+		if f.unsupported {
+			return i.errorf(cmd.SourceLocation, "COPY %s is not supported with heredoc", f.flag)
 		}
 	}
 
-	if opts.IsDirCopy {
-		return i.errorf(cmd.SourceLocation, "COPY --dir is not supported with heredoc")
+	heredocFiles := make([]HeredocFile, 0, len(cmd.Heredocs))
+	localSrcs := make([]string, 0, len(srcs))
+	displaySrcs := make([]string, 0, len(srcs))
+	heredocIdx := 0
+
+	for _, src := range srcs {
+		decl, ok := earthfile.ParseHeredocDecl(src)
+		if !ok {
+			resolved, resolveErr := i.resolveCopySrc(ctx, cmd, src)
+			if resolveErr != nil {
+				return resolveErr
+			}
+
+			if resolved.isArtifact {
+				return i.errorf(cmd.SourceLocation, "combining artifacts and heredocs in a single COPY command is not allowed")
+			}
+
+			localSrcs = append(localSrcs, resolved.localPath)
+			displaySrcs = append(displaySrcs, resolved.localPath)
+
+			continue
+		}
+
+		file, err := i.buildCopyHeredocFile(cmd, decl, src, heredocIdx)
+		if err != nil {
+			return err
+		}
+
+		heredocIdx++
+
+		heredocFiles = append(heredocFiles, file)
+		displaySrcs = append(displaySrcs, "<<"+file.Name)
 	}
 
-	if opts.SymlinkNoFollow {
-		return i.errorf(cmd.SourceLocation, "COPY --symlink-no-follow is not supported with heredoc")
+	if heredocIdx != len(cmd.Heredocs) {
+		return i.errorf(
+			cmd.SourceLocation,
+			"COPY heredoc count (%d) does not match matched declarations (%d)",
+			len(cmd.Heredocs),
+			heredocIdx,
+		)
 	}
 
-	if len(opts.BuildArgs) > 0 {
-		return i.errorf(cmd.SourceLocation, "COPY --build-arg is not supported with heredoc")
-	}
+	if len(localSrcs) == 0 {
+		if opts.IsDirCopy {
+			return i.errorf(cmd.SourceLocation, "COPY --dir is not supported with heredoc")
+		}
 
-	if opts.Platform != "" {
-		return i.errorf(cmd.SourceLocation, "COPY --platform is not supported with heredoc")
-	}
-
-	if opts.KeepOwn {
-		return i.errorf(cmd.SourceLocation, "COPY --keep-own is not supported with heredoc")
-	}
-
-	if opts.AllowPrivileged {
-		return i.errorf(cmd.SourceLocation, "COPY --allow-privileged is not supported with heredoc")
-	}
-
-	if opts.PassArgs {
-		return i.errorf(cmd.SourceLocation, "COPY --pass-args is not supported with heredoc")
+		if opts.KeepOwn {
+			return i.errorf(cmd.SourceLocation, "COPY --keep-own is not supported with heredoc")
+		}
 	}
 
 	dest, err := i.expandArgs(ctx, destArg, false, false)
@@ -2659,55 +2706,25 @@ func (i *Interpreter) processCopyHeredoc(
 		return i.wrapError(err, cmd.SourceLocation, "failed to expand COPY chown: %v", opts.Chown)
 	}
 
-	var fileModeParsed *os.FileMode
-
-	if opts.Chmod != "" {
-		var expandedMode string
-
-		expandedMode, err = i.expandArgs(ctx, opts.Chmod, false, false)
-		if err != nil {
-			return i.wrapError(err, cmd.SourceLocation, "failed to expand COPY chmod: %v", opts.Chmod)
-		}
-
-		var mask uint64
-
-		mask, err = strconv.ParseUint(expandedMode, 8, 32)
-		if err != nil {
-			return i.wrapError(err, cmd.SourceLocation, "failed to parse COPY chmod: %v", opts.Chmod)
-		}
-
-		mode := os.FileMode(uint32(mask))
-		fileModeParsed = &mode
+	fileModeParsed, err := i.parseCopyChmod(ctx, cmd, opts.Chmod)
+	if err != nil {
+		return err
 	}
 
-	files := make([]HeredocFile, len(cmd.Heredocs))
+	i.warnCopyTildeDest(dest)
 
-	for idx, h := range cmd.Heredocs {
-		content := h.Content
-		if h.Chomp {
-			content = earthfile.ChompHeredocContent(content)
-		}
-
-		if h.Expand {
-			var expandErr error
-
-			content, expandErr = i.expandHeredoc(ctx, content)
-			if expandErr != nil {
-				return i.wrapError(expandErr, cmd.SourceLocation, "failed to expand heredoc %s", h.Name)
-			}
-		}
-
-		files[idx] = HeredocFile{
-			Name:    h.Name,
-			Content: content,
-		}
-	}
-
-	if i.converter == nil {
-		return nil
-	}
-
-	err = i.converter.CopyHeredoc(ctx, files, dest, expandedChown, fileModeParsed, opts.KeepTs, opts.IfExists)
+	err = i.converter.CopyHeredoc(ctx, CopyHeredocOpts{
+		Files:       heredocFiles,
+		LocalSrcs:   localSrcs,
+		DisplaySrcs: displaySrcs,
+		Dest:        dest,
+		Chown:       expandedChown,
+		Chmod:       fileModeParsed,
+		IsDir:       opts.IsDirCopy,
+		KeepTs:      opts.KeepTs,
+		KeepOwn:     opts.KeepOwn,
+		IfExists:    opts.IfExists,
+	})
 	if err != nil {
 		return i.wrapError(err, cmd.SourceLocation, "copy heredoc")
 	}
@@ -2715,25 +2732,35 @@ func (i *Interpreter) processCopyHeredoc(
 	return nil
 }
 
-func (i *Interpreter) expandHeredoc(ctx context.Context, content string) (string, error) {
-	if i.converter == nil {
-		return content, nil
+func (i *Interpreter) buildCopyHeredocFile(
+	cmd earthfile.Command, decl earthfile.HeredocDecl, src string, heredocIdx int,
+) (HeredocFile, error) {
+	if heredocIdx >= len(cmd.Heredocs) ||
+		cmd.Heredocs[heredocIdx].Name != decl.Name ||
+		cmd.Heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor {
+		return HeredocFile{}, i.errorf(cmd.SourceLocation, "heredoc declaration %q does not match parsed heredoc", src)
 	}
 
-	runOpts := ConvertRunOpts{
-		CommandName: "expandargs",
-		Args:        nil,
-		Locally:     i.local,
-		Transient:   !i.local,
-		WithShell:   true,
+	h := cmd.Heredocs[heredocIdx]
+
+	content := h.Content
+	if h.Chomp {
+		content = earthfile.ChompHeredocContent(content)
 	}
 
-	ret, err := i.converter.ExpandHeredoc(ctx, runOpts, escapeSlashPlus(content), true)
-	if err != nil {
-		return "", err
+	if h.Expand {
+		var expandErr error
+
+		content, expandErr = i.converter.ExpandHeredoc(content)
+		if expandErr != nil {
+			return HeredocFile{}, i.wrapError(expandErr, cmd.SourceLocation, "failed to expand heredoc %s", h.Name)
+		}
 	}
 
-	return unescapeSlashPlus(ret), nil
+	return HeredocFile{
+		Name:    h.Name,
+		Content: content,
+	}, nil
 }
 
 func (i *Interpreter) pushOnlyErr(sl earthfile.SourceLocation) error {

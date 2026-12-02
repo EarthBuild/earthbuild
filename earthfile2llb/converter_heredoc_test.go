@@ -2,6 +2,7 @@ package earthfile2llb
 
 import (
 	"context"
+	"encoding/json/v2"
 	"io"
 	"io/fs"
 	"os"
@@ -19,6 +20,8 @@ import (
 	"github.com/EarthBuild/earthbuild/logbus"
 	"github.com/EarthBuild/earthbuild/states"
 	"github.com/EarthBuild/earthbuild/states/image"
+	"github.com/EarthBuild/earthbuild/util/gatewaycrafter"
+	"github.com/EarthBuild/earthbuild/util/llbutil/llbfactory"
 	"github.com/EarthBuild/earthbuild/util/llbutil/pllb"
 	"github.com/EarthBuild/earthbuild/util/llbutil/secretprovider"
 	"github.com/EarthBuild/earthbuild/util/platutil"
@@ -101,16 +104,18 @@ func newTestConverter(t *testing.T) *Converter {
 		logbusTarget:    logbusTarget,
 		localWorkingDir: ".",
 		opt: ConvertOpt{
-			Logbus:              bus,
-			Log:                 logger,
-			LLBCaps:             &capSet,
-			Features:            ftrs,
-			GwClient:            noopGwClient{},
-			MultiImageSolver:    noopMultiImageSolver{},
-			CacheImports:        states.NewCacheImports(nil),
-			Parallelism:         semutil.NewWeighted(1),
-			CleanCollection:     cleanup.NewCollection(),
-			InternalSecretStore: secretprovider.NewMutableMapStore(nil),
+			Logbus:                 bus,
+			Log:                    logger,
+			LLBCaps:                &capSet,
+			Features:               ftrs,
+			GwClient:               noopGwClient{},
+			MultiImageSolver:       noopMultiImageSolver{},
+			CacheImports:           states.NewCacheImports(nil),
+			Parallelism:            semutil.NewWeighted(1),
+			CleanCollection:        cleanup.NewCollection(),
+			InternalSecretStore:    secretprovider.NewMutableMapStore(nil),
+			LocalStateCache:        NewSharedLocalStateCache(),
+			LocalArtifactWhiteList: gatewaycrafter.NewLocalArtifactWhiteList(),
 		},
 		mts:                 &states.MultiTarget{Final: sts},
 		varCollection:       varColl,
@@ -119,11 +124,13 @@ func newTestConverter(t *testing.T) *Converter {
 }
 
 type marshaledLLB struct {
-	mkdirs      []*solverpb.FileActionMkDir
-	mkfiles     []*solverpb.FileActionMkFile
-	copies      []*solverpb.FileActionCopy
-	execs       []*solverpb.ExecOp
-	customNames []string
+	mkdirs         []*solverpb.FileActionMkDir
+	mkfiles        []*solverpb.FileActionMkFile
+	copies         []*solverpb.FileActionCopy
+	execs          []*solverpb.ExecOp
+	localIncludes  [][]string
+	customNames    []string
+	fileOpVertices int
 }
 
 func marshalStateOps(t *testing.T, st pllb.State) marshaledLLB {
@@ -142,10 +149,20 @@ func marshalStateOps(t *testing.T, st pllb.State) marshaledLLB {
 			res.execs = append(res.execs, execOp)
 		}
 
+		if srcOp := op.GetSource(); srcOp != nil {
+			if patterns := srcOp.GetAttrs()[solverpb.AttrIncludePatterns]; patterns != "" {
+				var inc []string
+				require.NoError(t, json.Unmarshal([]byte(patterns), &inc))
+				res.localIncludes = append(res.localIncludes, inc)
+			}
+		}
+
 		fileOp := op.GetFile()
 		if fileOp == nil {
 			continue
 		}
+
+		res.fileOpVertices++
 
 		for _, act := range fileOp.GetActions() {
 			if mkdir := act.GetMkdir(); mkdir != nil {
@@ -185,16 +202,6 @@ func assertCopyOwner(t *testing.T, owner *solverpb.ChownOpt, wantUser, wantGroup
 
 	assert.Equal(t, &solverpb.UserOpt_ByID{ByID: 0}, owner.GetUser().GetUser())
 	assert.Equal(t, &solverpb.UserOpt_ByID{ByID: 0}, owner.GetGroup().GetUser())
-}
-
-func hasCustomNameSuffix(customNames []string, wantSuffix string) bool {
-	for _, cn := range customNames {
-		if strings.HasSuffix(cn, wantSuffix) {
-			return true
-		}
-	}
-
-	return false
 }
 
 func TestNormalizeHeredocFilePath(t *testing.T) {
@@ -246,21 +253,30 @@ func TestNormalizeHeredocFilePath(t *testing.T) {
 func TestCopyHeredoc_LLBOps(t *testing.T) {
 	t.Parallel()
 
+	chmod600 := fs.FileMode(0o600)
+
 	tests := []struct {
-		name           string
-		dest           string
-		imageUser      string
-		chown          string
-		wantCopyDest   string
-		wantUser       string
-		wantGroup      string
-		wantCustomName string
-		wantErr        string
-		files          []HeredocFile
-		wantMkdirs     []string
-		wantMkfiles    []string
-		wantCopySrcs   []string
-		ifExists       bool
+		chmod            *fs.FileMode
+		name             string
+		workdir          string
+		dest             string
+		imageUser        string
+		chown            string
+		wantUser         string
+		wantGroup        string
+		wantCustomName   string
+		wantErr          string
+		files            []HeredocFile
+		localSrcs        []string
+		displaySrcs      []string
+		wantMkdirs       []string
+		wantMkfiles      []string
+		wantCopySrcs     []string
+		wantCopyDests    []string
+		wantLocalInclude []string
+		wantFileOpCount  int
+		ifExists         bool
+		useInclude       bool
 	}{
 		{
 			name:    "rejects empty files slice",
@@ -275,88 +291,159 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			wantErr: "invalid heredoc file name",
 		},
 		{
-			name:           "copy heredoc into dot directory preserves delimiter filename",
-			files:          []HeredocFile{{Name: "EOF", Content: "hello\n"}},
-			dest:           ".",
-			wantMkfiles:    []string{"/EOF"},
-			wantCopySrcs:   []string{"/EOF"},
-			wantCopyDest:   "/",
-			wantCustomName: "COPY <<EOF .",
+			name: "rejects duplicate heredoc file path",
+			files: []HeredocFile{
+				{Name: "EOF", Content: "a\n"},
+				{Name: "EOF", Content: "b\n"},
+			},
+			dest:    "/etc/",
+			wantErr: `duplicate heredoc file path "/EOF"`,
 		},
 		{
-			name:           "copy heredoc to explicit destination file path",
-			files:          []HeredocFile{{Name: "EOF", Content: "hello\n"}},
-			dest:           "/etc/app.conf",
-			wantMkfiles:    []string{"/EOF"},
-			wantCopySrcs:   []string{"/EOF"},
-			wantCopyDest:   "/etc/app.conf",
-			wantCustomName: "COPY <<EOF /etc/app.conf",
+			name: "rejects normalized duplicate heredoc file path",
+			files: []HeredocFile{
+				{Name: "a", Content: "1\n"},
+				{Name: "/a", Content: "2\n"},
+			},
+			dest:    "/etc/",
+			wantErr: `duplicate heredoc file path "/a"`,
 		},
 		{
-			name: "multiple heredoc files copy into destination directory",
+			name: "rejects file before directory prefix conflict",
+			files: []HeredocFile{
+				{Name: "sub", Content: "1\n"},
+				{Name: "sub/a", Content: "2\n"},
+			},
+			dest:    "/etc/",
+			wantErr: `conflicting heredoc file and directory path "/sub"`,
+		},
+		{
+			name: "rejects directory prefix before file conflict",
+			files: []HeredocFile{
+				{Name: "sub/a", Content: "1\n"},
+				{Name: "sub", Content: "2\n"},
+			},
+			dest:    "/etc/",
+			wantErr: `conflicting heredoc file and directory path "/sub"`,
+		},
+		{
+			name:            "copy heredoc into dot directory preserves delimiter filename",
+			files:           []HeredocFile{{Name: "EOF", Content: "hello\n"}},
+			dest:            ".",
+			wantMkfiles:     []string{"/EOF"},
+			wantCopySrcs:    []string{"/EOF"},
+			wantCopyDests:   []string{"/"},
+			wantCustomName:  "COPY <<EOF .",
+			wantFileOpCount: 2,
+		},
+		{
+			name:            "copy heredoc to explicit destination file path",
+			files:           []HeredocFile{{Name: "EOF", Content: "hello\n"}},
+			dest:            "/etc/app.conf",
+			wantMkfiles:     []string{"/EOF"},
+			wantCopySrcs:    []string{"/EOF"},
+			wantCopyDests:   []string{"/etc/app.conf"},
+			wantCustomName:  "COPY <<EOF /etc/app.conf",
+			wantFileOpCount: 2,
+		},
+		{
+			name: "multiple heredoc files share one heredoc FileOp vertex",
 			files: []HeredocFile{
 				{Name: "a.conf", Content: "a=1\n"},
 				{Name: "b.conf", Content: "b=2\n"},
 			},
-			dest:           "/etc/conf.d",
-			wantMkfiles:    []string{"/a.conf", "/b.conf"},
-			wantCopySrcs:   []string{"/a.conf", "/b.conf"},
-			wantCopyDest:   "/etc/conf.d/",
-			wantCustomName: "COPY <<a.conf <<b.conf /etc/conf.d",
+			dest:            "/etc/conf.d",
+			wantMkfiles:     []string{"/a.conf", "/b.conf"},
+			wantCopySrcs:    []string{"/a.conf", "/b.conf"},
+			wantCopyDests:   []string{"/etc/conf.d/", "/etc/conf.d/"},
+			wantCustomName:  "COPY <<a.conf <<b.conf /etc/conf.d",
+			wantFileOpCount: 2,
 		},
 		{
-			name:           "inherits active USER ownership when chown is unset",
-			files:          []HeredocFile{{Name: "app.conf", Content: "k=v\n"}},
-			dest:           "/etc/",
-			imageUser:      "appuser:appgroup",
-			wantMkfiles:    []string{"/app.conf"},
-			wantCopySrcs:   []string{"/app.conf"},
-			wantCopyDest:   "/etc/",
-			wantUser:       "appuser",
-			wantGroup:      "appgroup",
-			wantCustomName: "COPY <<app.conf /etc/",
+			name:            "inherits active USER ownership when chown is unset",
+			files:           []HeredocFile{{Name: "app.conf", Content: "k=v\n"}},
+			dest:            "/etc/",
+			imageUser:       "appuser:appgroup",
+			wantMkfiles:     []string{"/app.conf"},
+			wantCopySrcs:    []string{"/app.conf"},
+			wantCopyDests:   []string{"/etc/"},
+			wantUser:        "appuser",
+			wantGroup:       "appgroup",
+			wantCustomName:  "COPY <<app.conf /etc/",
+			wantFileOpCount: 2,
 		},
 		{
-			name:           "explicit chown overrides active USER ownership",
-			files:          []HeredocFile{{Name: "app.conf", Content: "k=v\n"}},
-			dest:           "/etc/",
-			imageUser:      "appuser:appgroup",
-			chown:          "customuser:customgroup",
-			wantMkfiles:    []string{"/app.conf"},
-			wantCopySrcs:   []string{"/app.conf"},
-			wantCopyDest:   "/etc/",
-			wantUser:       "customuser",
-			wantGroup:      "customgroup",
-			wantCustomName: "COPY <<app.conf /etc/",
+			name:            "explicit chown overrides active USER ownership",
+			files:           []HeredocFile{{Name: "app.conf", Content: "k=v\n"}},
+			dest:            "/etc/",
+			imageUser:       "appuser:appgroup",
+			chown:           "customuser:customgroup",
+			wantMkfiles:     []string{"/app.conf"},
+			wantCopySrcs:    []string{"/app.conf"},
+			wantCopyDests:   []string{"/etc/"},
+			wantUser:        "customuser",
+			wantGroup:       "customgroup",
+			wantCustomName:  "COPY <<app.conf /etc/",
+			wantFileOpCount: 2,
 		},
 		{
-			name:           "if-exists with bracket and utf8 name disables wildcard globbing",
-			files:          []HeredocFile{{Name: "[init]-файл.conf", Content: "data\n"}},
-			dest:           "/etc/",
-			ifExists:       true,
-			wantMkfiles:    []string{"/[init]-файл.conf"},
-			wantCopySrcs:   []string{"/[init]-файл.conf"},
-			wantCopyDest:   "/etc/",
-			wantCustomName: "COPY --if-exists <<[init]-файл.conf /etc/",
+			name:            "if-exists with bracket and utf8 name disables wildcard globbing",
+			files:           []HeredocFile{{Name: "[init]-файл.conf", Content: "data\n"}},
+			dest:            "/etc/",
+			ifExists:        true,
+			wantMkfiles:     []string{"/[init]-файл.conf"},
+			wantCopySrcs:    []string{"/[init]-файл.conf"},
+			wantCopyDests:   []string{"/etc/"},
+			wantCustomName:  "COPY --if-exists <<[init]-файл.conf /etc/",
+			wantFileOpCount: 2,
 		},
 		{
-			name:           "nested delimiter path creates parent directory first",
-			files:          []HeredocFile{{Name: "sub/app.conf", Content: "nested\n"}},
-			dest:           "/etc/",
-			wantMkdirs:     []string{"/sub"},
-			wantMkfiles:    []string{"/sub/app.conf"},
-			wantCopySrcs:   []string{"/sub/app.conf"},
-			wantCopyDest:   "/etc/",
-			wantCustomName: "COPY <<sub/app.conf /etc/",
+			name:            "nested delimiter path preserves hierarchy with chmod 600",
+			files:           []HeredocFile{{Name: "sub/app.conf", Content: "nested\n"}},
+			dest:            "/etc/",
+			chmod:           &chmod600,
+			wantMkdirs:      []string{"/sub"},
+			wantMkfiles:     []string{"/sub/app.conf"},
+			wantCopySrcs:    []string{"/sub/app.conf"},
+			wantCopyDests:   []string{"/etc/sub/app.conf"},
+			wantCustomName:  "COPY <<sub/app.conf /etc/",
+			wantFileOpCount: 2,
 		},
 		{
-			name:           "copy heredoc preserves raw CRLF bytes",
-			files:          []HeredocFile{{Name: "app.conf", Content: "line1\r\nline2\r\n"}},
-			dest:           "/etc/app.conf",
-			wantMkfiles:    []string{"/app.conf"},
-			wantCopySrcs:   []string{"/app.conf"},
-			wantCopyDest:   "/etc/app.conf",
-			wantCustomName: "COPY <<app.conf /etc/app.conf",
+			name:            "nested delimiter path into dot directory preserves relative hierarchy under WORKDIR",
+			workdir:         "/app",
+			files:           []HeredocFile{{Name: "sub/app.conf", Content: "nested\n"}},
+			dest:            ".",
+			wantMkdirs:      []string{"/sub"},
+			wantMkfiles:     []string{"/sub/app.conf"},
+			wantCopySrcs:    []string{"/sub/app.conf"},
+			wantCopyDests:   []string{"/app/sub/app.conf"},
+			wantCustomName:  "COPY <<sub/app.conf .",
+			wantFileOpCount: 2,
+		},
+		{
+			name:             "mixed local file and heredoc with UseCopyIncludePatterns",
+			localSrcs:        []string{"local.txt"},
+			files:            []HeredocFile{{Name: "EOF", Content: "inline\n"}},
+			displaySrcs:      []string{"local.txt", "<<EOF"},
+			dest:             "/dest/",
+			useInclude:       true,
+			wantMkfiles:      []string{"/EOF"},
+			wantCopySrcs:     []string{"/local.txt", "/EOF"},
+			wantCopyDests:    []string{"/dest/", "/dest/"},
+			wantLocalInclude: []string{"local.txt"},
+			wantCustomName:   "COPY local.txt <<EOF /dest/",
+			wantFileOpCount:  2,
+		},
+		{
+			name:            "copy heredoc preserves raw CRLF bytes",
+			files:           []HeredocFile{{Name: "app.conf", Content: "line1\r\nline2\r\n"}},
+			dest:            "/etc/app.conf",
+			wantMkfiles:     []string{"/app.conf"},
+			wantCopySrcs:    []string{"/app.conf"},
+			wantCopyDests:   []string{"/etc/app.conf"},
+			wantCustomName:  "COPY <<app.conf /etc/app.conf",
+			wantFileOpCount: 2,
 		},
 	}
 
@@ -366,8 +453,25 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 
 			c := newTestConverter(t)
 			c.mts.Final.MainImage.Config.User = tt.imageUser
+			c.ftrs.UseCopyIncludePatterns = tt.useInclude
 
-			err := c.CopyHeredoc(t.Context(), tt.files, tt.dest, tt.chown, nil, false, tt.ifExists)
+			if tt.workdir != "" {
+				c.mts.Final.MainState = c.mts.Final.MainState.Dir(tt.workdir)
+			}
+
+			if len(tt.localSrcs) > 0 {
+				c.buildContextFactory = llbfactory.Local("context")
+			}
+
+			err := c.CopyHeredoc(t.Context(), CopyHeredocOpts{
+				Files:       tt.files,
+				LocalSrcs:   tt.localSrcs,
+				DisplaySrcs: tt.displaySrcs,
+				Dest:        tt.dest,
+				Chown:       tt.chown,
+				Chmod:       tt.chmod,
+				IfExists:    tt.ifExists,
+			})
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 
@@ -378,7 +482,7 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 
 			ops := marshalStateOps(t, c.mts.Final.MainState)
 
-			var gotMkdirs, gotMkfiles, gotCopySrcs []string
+			var gotMkdirs, gotMkfiles, gotCopySrcs, gotCopyDests []string
 
 			for _, mkdir := range ops.mkdirs {
 				gotMkdirs = append(gotMkdirs, mkdir.GetPath())
@@ -392,20 +496,40 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 				assert.Equal(t, []byte(tt.files[idx].Content), mkfile.GetData())
 			}
 
-			for _, cp := range ops.copies {
+			for idx, cp := range ops.copies {
 				gotCopySrcs = append(gotCopySrcs, cp.GetSrc())
-				assert.Equal(t, tt.wantCopyDest, cp.GetDest())
-				assert.False(t, cp.GetAllowWildcard())
-				assert.False(t, cp.GetAllowEmptyWildcard())
+				gotCopyDests = append(gotCopyDests, cp.GetDest())
+				isLocalCopy := idx < len(tt.localSrcs)
+				assert.Equal(t, isLocalCopy, cp.GetAllowWildcard())
+				assert.Equal(t, isLocalCopy && tt.ifExists, cp.GetAllowEmptyWildcard())
+				assert.True(t, cp.GetCreateDestPath())
+
+				if tt.chmod != nil {
+					assert.Equal(t, int64(*tt.chmod), int64(cp.GetMode()))
+				}
+
 				assertCopyOwner(t, cp.GetOwner(), tt.wantUser, tt.wantGroup)
 			}
 
 			assert.Equal(t, tt.wantMkdirs, gotMkdirs)
 			assert.Equal(t, tt.wantMkfiles, gotMkfiles)
 			assert.Equal(t, tt.wantCopySrcs, gotCopySrcs)
+			assert.Equal(t, tt.wantCopyDests, gotCopyDests)
+
+			if tt.wantFileOpCount > 0 {
+				assert.Equal(t, tt.wantFileOpCount, ops.fileOpVertices)
+			}
+
+			if len(tt.wantLocalInclude) > 0 {
+				require.Len(t, ops.localIncludes, 1)
+				assert.Equal(t, tt.wantLocalInclude, ops.localIncludes[0])
+			}
+
 			assert.True(
 				t,
-				hasCustomNameSuffix(ops.customNames, tt.wantCustomName),
+				slices.ContainsFunc(ops.customNames, func(cn string) bool {
+					return strings.HasSuffix(cn, tt.wantCustomName)
+				}),
 				"custom names %v did not contain %q",
 				ops.customNames,
 				tt.wantCustomName,

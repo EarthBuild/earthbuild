@@ -1,10 +1,13 @@
 package earthfile2llb
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/EarthBuild/earthbuild/earthfile2llb/cmdopts"
 	"github.com/EarthBuild/earthbuild/internal/earthfile"
+	"github.com/EarthBuild/earthbuild/util/llbutil/llbfactory"
 	"github.com/EarthBuild/earthbuild/variables"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -120,11 +123,13 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		wantErr  string
-		args     []string
-		heredocs []earthfile.Heredoc
-		local    bool
+		name           string
+		wantErr        string
+		wantCustomName string
+		args           []string
+		heredocs       []earthfile.Heredoc
+		wantCopies     int
+		local          bool
 	}{
 		{
 			name:    "locally heredoc rejected",
@@ -138,26 +143,50 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 			wantErr: "cannot be a heredoc; missing destination path",
 		},
 		{
-			name:    "mixed regular file then heredoc rejected",
-			args:    []string{"regular-file.txt", "<<EOF", "/dest/"},
-			wantErr: "mixing heredocs with regular files or artifacts in COPY is not supported",
+			name:           "mixed local file then heredoc succeeds",
+			args:           []string{"regular-file.txt", "<<EOF", "/dest/"},
+			wantCopies:     2,
+			wantCustomName: "COPY regular-file.txt <<EOF /dest/",
 		},
 		{
-			name: "mixed source rejected even when heredoc slice count matches srcs",
+			name:           "mixed heredoc then local file succeeds",
+			args:           []string{"<<EOF", "regular-file.txt", "/dest/"},
+			wantCopies:     2,
+			wantCustomName: "COPY <<EOF regular-file.txt /dest/",
+		},
+		{
+			name:           "mixed local dir with --dir and heredoc succeeds",
+			args:           []string{"--dir", "mydir", "<<EOF", "/dest/"},
+			wantCopies:     2,
+			wantCustomName: "COPY --dir mydir <<EOF /dest/",
+		},
+		{
+			name:           "mixed local file with --keep-own and heredoc succeeds",
+			args:           []string{"--keep-own", "regular-file.txt", "<<EOF", "/dest/"},
+			wantCopies:     2,
+			wantCustomName: "COPY regular-file.txt <<EOF /dest/",
+		},
+		{
+			name:    "mixed artifact and heredoc rejected",
+			args:    []string{"+target/artifact", "<<EOF", "/dest/"},
+			wantErr: "combining artifacts and heredocs in a single COPY command is not allowed",
+		},
+		{
+			name:    "mixed params-form artifact and heredoc rejected",
+			args:    []string{"(+target/artifact --ARG=1)", "<<EOF", "/dest/"},
+			wantErr: "combining artifacts and heredocs in a single COPY command is not allowed",
+		},
+		{
+			name: "mismatched heredoc slice count fails",
 			args: []string{"regular-file.txt", "<<EOF", "/dest/"},
 			heredocs: []earthfile.Heredoc{
 				{Name: "unused", Content: "x\n"},
 				{Name: "EOF", Content: "hello\n"},
 			},
-			wantErr: "mixing heredocs with regular files or artifacts in COPY is not supported",
+			wantErr: "heredoc declaration",
 		},
 		{
-			name:    "mixed sources rejected",
-			args:    []string{"<<EOF", "regular-file.txt", "/dest/"},
-			wantErr: "mixing heredocs with regular files or artifacts in COPY is not supported",
-		},
-		{
-			name:    "dir flag rejected",
+			name:    "dir flag rejected when no local sources",
 			args:    []string{"--dir", "<<EOF", "/dest/"},
 			wantErr: "COPY --dir is not supported with heredoc",
 		},
@@ -172,7 +201,7 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 			wantErr: "COPY --platform is not supported with heredoc",
 		},
 		{
-			name:    "keep-own rejected",
+			name:    "keep-own rejected when no local sources",
 			args:    []string{"--keep-own", "<<EOF", "/dest/"},
 			wantErr: "COPY --keep-own is not supported with heredoc",
 		},
@@ -204,7 +233,11 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 				}
 			}
 
-			i := &Interpreter{local: tt.local}
+			c := newTestConverter(t)
+			c.buildContextFactory = llbfactory.Local("context")
+			c.opt.LocalStateCache = NewSharedLocalStateCache()
+
+			i := &Interpreter{converter: c, local: tt.local}
 			cmd := earthfile.Command{
 				Name:     earthfile.CmdCopy,
 				Args:     tt.args,
@@ -212,8 +245,29 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 			}
 			err := i.handleCopy(t.Context(), cmd)
 
-			require.Error(t, err)
-			require.Contains(t, err.Error(), tt.wantErr)
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			ops := marshalStateOps(t, c.mts.Final.MainState)
+			assert.Len(t, ops.copies, tt.wantCopies)
+
+			if tt.wantCustomName != "" {
+				assert.True(
+					t,
+					slices.ContainsFunc(ops.customNames, func(cn string) bool {
+						return strings.HasSuffix(cn, tt.wantCustomName)
+					}),
+					"custom names %v did not contain %q",
+					ops.customNames,
+					tt.wantCustomName,
+				)
+			}
 		})
 	}
 }
@@ -252,6 +306,15 @@ func TestProcessCopyHeredoc_PreservesCRLF(t *testing.T) {
 			},
 			wantContent: "a=1\r\nb=2\r\n",
 		},
+		{
+			name: "unquoted dockerfile escapes and shell-outs preserved",
+			heredoc: earthfile.Heredoc{
+				Name:    "EOF",
+				Content: "\"$FOO\" $(CC) \\\\ \\$\n",
+				Expand:  true,
+			},
+			wantContent: "\"bar\" $(CC) \\ $\n",
+		},
 	}
 
 	for _, tt := range tests {
@@ -278,7 +341,7 @@ func TestProcessCopyHeredoc_PreservesCRLF(t *testing.T) {
 
 			ops := marshalStateOps(t, c.mts.Final.MainState)
 			require.Len(t, ops.mkfiles, 1)
-			require.Equal(t, []byte(tt.wantContent), ops.mkfiles[0].GetData())
+			assert.Equal(t, []byte(tt.wantContent), ops.mkfiles[0].GetData())
 		})
 	}
 }

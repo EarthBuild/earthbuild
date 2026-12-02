@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"al.essio.dev/pkg/shellescape"
@@ -1021,6 +1022,19 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 	return nil
 }
 
+func containsWildcards(name string) bool {
+	for i := 0; i < len(name); i++ {
+		switch name[i] {
+		case '\\':
+			i++
+		case '*', '?', '[':
+			return true
+		}
+	}
+
+	return false
+}
+
 func (c *Converter) appendLocalCopyActions(
 	opts CopyHeredocOpts, destAdjusted string, baseCopyOpts []llb.CopyOption,
 ) (*pllb.FileAction, error) {
@@ -1038,8 +1052,13 @@ func (c *Converter) appendLocalCopyActions(
 			src = strings.TrimPrefix(src, "./")
 			src = strings.TrimPrefix(src, "/")
 
-			if len(src) > 0 {
-				src = fmt.Sprintf("[%s]%s", string(src[0]), src[1:])
+			if len(src) > 0 && !containsWildcards(src) {
+				r, size := utf8.DecodeRuneInString(src)
+				if r == '\\' || r == ']' {
+					src = fmt.Sprintf("[\\%c]%s", r, src[size:])
+				} else {
+					src = fmt.Sprintf("[%c]%s", r, src[size:])
+				}
 			}
 		}
 

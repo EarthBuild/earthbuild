@@ -857,11 +857,6 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 		return errors.New("COPY --chmod is not supported in this version")
 	}
 
-	fileMode := fs.FileMode(0o644)
-	if opts.Chmod != nil {
-		fileMode = *opts.Chmod
-	}
-
 	seenFiles := make(map[string]struct{}, len(opts.Files))
 	seenDirs := make(map[string]struct{})
 	cleanPaths := make([]string, len(opts.Files))
@@ -905,9 +900,9 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 		}
 
 		if heredocFA == nil {
-			heredocFA = pllb.Mkfile(cleanPath, fileMode, []byte(f.Content))
+			heredocFA = pllb.Mkfile(cleanPath, 0o644, []byte(f.Content))
 		} else {
-			heredocFA = heredocFA.Mkfile(cleanPath, fileMode, []byte(f.Content))
+			heredocFA = heredocFA.Mkfile(cleanPath, 0o644, []byte(f.Content))
 		}
 	}
 
@@ -998,7 +993,10 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 	)
 
 	// Named USER ownership needs MainState's /etc/passwd; Merge on Scratch() only handles unset USER (0:0).
-	if c.ftrs.UseCopyLink && opts.Chown == "" && c.mts.Final.MainImage.Config.User == "" {
+	// Skip Merge when MainState is itself Scratch() (Output() == nil), because llb.Merge elides Scratch()
+	// and would discard constraintOpt on the returned FileOp.
+	if c.ftrs.UseCopyLink && opts.Chown == "" &&
+		c.mts.Final.MainImage.Config.User == "" && c.mts.Final.MainState.Output() != nil {
 		var cwd string
 
 		cwd, err = c.mts.Final.MainState.GetDir(ctx)
@@ -1007,7 +1005,7 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 		}
 
 		c.mts.Final.MainState = pllb.Merge(
-			[]pllb.State{c.mts.Final.MainState, pllb.Scratch().Dir(cwd).File(fa, constraintOpt)},
+			[]pllb.State{c.mts.Final.MainState, pllb.Scratch().Dir(cwd).File(fa)},
 			constraintOpt,
 		).Dir(cwd)
 	} else {

@@ -33,6 +33,7 @@ import (
 	gwclient "github.com/moby/buildkit/frontend/gateway/client"
 	"github.com/moby/buildkit/session/localhost"
 	solverpb "github.com/moby/buildkit/solver/pb"
+	"github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -124,13 +125,15 @@ func newTestConverter(t *testing.T) *Converter {
 }
 
 type marshaledLLB struct {
-	mkdirs         []*solverpb.FileActionMkDir
-	mkfiles        []*solverpb.FileActionMkFile
-	copies         []*solverpb.FileActionCopy
-	execs          []*solverpb.ExecOp
-	localIncludes  [][]string
-	customNames    []string
-	fileOpVertices int
+	mkdirs           []*solverpb.FileActionMkDir
+	mkfiles          []*solverpb.FileActionMkFile
+	copies           []*solverpb.FileActionCopy
+	execs            []*solverpb.ExecOp
+	localIncludes    [][]string
+	customNames      []string
+	mergeCustomNames []string
+	fileCustomNames  []string
+	fileOpVertices   int
 }
 
 func marshalStateOps(t *testing.T, st pllb.State) marshaledLLB {
@@ -145,8 +148,17 @@ func marshalStateOps(t *testing.T, st pllb.State) marshaledLLB {
 		var op solverpb.Op
 		require.NoError(t, op.Unmarshal(dt))
 
+		var customName string
+		if meta, ok := def.Metadata[digest.FromBytes(dt)]; ok {
+			customName = meta.Description["llb.customname"]
+		}
+
 		if execOp := op.GetExec(); execOp != nil {
 			res.execs = append(res.execs, execOp)
+		}
+
+		if op.GetMerge() != nil && customName != "" {
+			res.mergeCustomNames = append(res.mergeCustomNames, customName)
 		}
 
 		if srcOp := op.GetSource(); srcOp != nil {
@@ -160,6 +172,10 @@ func marshalStateOps(t *testing.T, st pllb.State) marshaledLLB {
 		fileOp := op.GetFile()
 		if fileOp == nil {
 			continue
+		}
+
+		if customName != "" {
+			res.fileCustomNames = append(res.fileCustomNames, customName)
 		}
 
 		res.fileOpVertices++
@@ -277,6 +293,7 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 		wantFileOpCount  int
 		ifExists         bool
 		useInclude       bool
+		nonScratchBase   bool
 	}{
 		{
 			name:    "rejects empty files slice",
@@ -445,6 +462,19 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			wantCustomName:  "COPY <<app.conf /etc/app.conf",
 			wantFileOpCount: 2,
 		},
+		{
+			name:            "non-scratch UseCopyLink attaches custom name only to MergeOp",
+			nonScratchBase:  true,
+			files:           []HeredocFile{{Name: "app.conf", Content: "k=v\n"}},
+			dest:            "/etc/app.conf",
+			chmod:           &chmod600,
+			wantMkdirs:      []string{"/base"},
+			wantMkfiles:     []string{"/app.conf"},
+			wantCopySrcs:    []string{"/app.conf"},
+			wantCopyDests:   []string{"/etc/app.conf"},
+			wantCustomName:  "COPY <<app.conf /etc/app.conf",
+			wantFileOpCount: 3,
+		},
 	}
 
 	for _, tt := range tests {
@@ -454,6 +484,10 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			c := newTestConverter(t)
 			c.mts.Final.MainImage.Config.User = tt.imageUser
 			c.ftrs.UseCopyIncludePatterns = tt.useInclude
+
+			if tt.nonScratchBase {
+				c.mts.Final.MainState = pllb.Scratch().File(pllb.Mkdir("/base", 0o755, llb.WithParents(true)))
+			}
 
 			if tt.workdir != "" {
 				c.mts.Final.MainState = c.mts.Final.MainState.Dir(tt.workdir)
@@ -494,6 +528,7 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 
 				require.Less(t, idx, len(tt.files))
 				assert.Equal(t, []byte(tt.files[idx].Content), mkfile.GetData())
+				assert.Equal(t, int32(0o644), mkfile.GetMode())
 			}
 
 			for idx, cp := range ops.copies {
@@ -525,15 +560,46 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 				assert.Equal(t, tt.wantLocalInclude, ops.localIncludes[0])
 			}
 
-			assert.True(
+			matchingCustomNames := 0
+
+			for _, cn := range ops.customNames {
+				if strings.HasSuffix(cn, tt.wantCustomName) {
+					matchingCustomNames++
+				}
+			}
+
+			assert.Equal(
 				t,
-				slices.ContainsFunc(ops.customNames, func(cn string) bool {
-					return strings.HasSuffix(cn, tt.wantCustomName)
-				}),
-				"custom names %v did not contain %q",
+				1,
+				matchingCustomNames,
+				"custom names %v should contain %q exactly once",
 				ops.customNames,
 				tt.wantCustomName,
 			)
+
+			if tt.nonScratchBase && tt.chown == "" && tt.imageUser == "" {
+				assert.True(
+					t,
+					slices.ContainsFunc(ops.mergeCustomNames, func(cn string) bool {
+						return strings.HasSuffix(cn, tt.wantCustomName)
+					}),
+					"merge custom names %v did not contain %q",
+					ops.mergeCustomNames,
+					tt.wantCustomName,
+				)
+				assert.Empty(t, ops.fileCustomNames)
+			} else {
+				assert.True(
+					t,
+					slices.ContainsFunc(ops.fileCustomNames, func(cn string) bool {
+						return strings.HasSuffix(cn, tt.wantCustomName)
+					}),
+					"file custom names %v did not contain %q",
+					ops.fileCustomNames,
+					tt.wantCustomName,
+				)
+				assert.Empty(t, ops.mergeCustomNames)
+			}
 		})
 	}
 }

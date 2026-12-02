@@ -48,7 +48,7 @@ build:
     RUN <<EOF
     set -e
     apk update
-    EOF
+EOF
 `,
 			check: func(r *require.Assertions, s Tree, err error) {
 				r.NoError(err)
@@ -101,7 +101,7 @@ VERSION 0.8
 build:
     COPY <<'EOF' /etc/app/config.json
     {"key": "value"}
-    EOF
+EOF
 `,
 			check: func(r *require.Assertions, s Tree, err error) {
 				r.NoError(err)
@@ -157,7 +157,7 @@ VERSION 0.8
 build:
     COPY /foo <<EOF
     content
-    EOF
+EOF
 `,
 			check: func(r *require.Assertions, _ Tree, err error) {
 				r.Error(err)
@@ -2742,7 +2742,7 @@ build:
   RUN <<EOF
     echo "hello"
     echo "world"
-  EOF
+EOF
 `,
 			wantCmdStart: 3,
 			wantCmdEnd:   6,
@@ -2844,7 +2844,7 @@ EOF
 			name: "COPY with filename delimiters, trailing comment, and terminator at EOF",
 			earthfile: "VERSION 0.8\nbuild:\n" +
 				"  COPY <<app.conf <<'sub/app.conf' <<'[init]' /etc/ # copy configs\n" +
-				"k=1\napp.conf\nk=2\nsub/app.conf\nk=3\n  [init]  ",
+				"k=1\napp.conf\nk=2\nsub/app.conf\nk=3\n[init]",
 			wantCmdName: CmdCopy,
 			wantArgs:    []string{"<<app.conf", "<<'sub/app.conf'", "<<'[init]'", "/etc/"},
 			wantHeredocs: []Heredoc{
@@ -2873,7 +2873,7 @@ EOF
 hello
 IN1
 	world
-  IN2
+	IN2
 `,
 			wantCmdName: CmdRun,
 			wantArgs:    []string{"<<EOF", "3<<IN1", "4<<-'IN2'", "awk", "-f", "-"},
@@ -2918,7 +2918,7 @@ third
 build:
   RUN <<-EOF
 	hello
-  EOF
+	EOF
 `,
 			wantCmdName: CmdRun,
 			wantArgs:    []string{"<<-EOF"},
@@ -2947,6 +2947,77 @@ build:
 			}
 
 			assert.Equal(t, tt.wantHeredocs, cmd.Heredocs)
+		})
+	}
+}
+
+func TestParse_HeredocTerminatorRules(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		earthfile   string
+		wantContent string
+		wantErr     string
+		wantChomp   bool
+		wantExpand  bool
+	}{
+		{
+			name:        "leading spaces and trailing whitespace do not terminate non-chomped heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<EOF\n  EOF\n    EOF\nEOF \nEOF\t\n\tEOF\nEOF\n",
+			wantContent: "  EOF\n    EOF\nEOF \nEOF\t\n\tEOF\n",
+			wantExpand:  true,
+		},
+		{
+			name:        "leading spaces and trailing whitespace do not terminate tab-chomped heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<-EOF\n  EOF\n\t  EOF\n\tEOF \n\tEOF\t\n\tEOF\n",
+			wantContent: "  EOF\n\t  EOF\n\tEOF \n\tEOF\t\n",
+			wantChomp:   true,
+			wantExpand:  true,
+		},
+		{
+			name:        "tab-chomped space-padded delimiter terminates cleanly",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<-' EOF '\nbody\n\t EOF \n",
+			wantContent: "body\n",
+			wantChomp:   true,
+			wantExpand:  false,
+		},
+		{
+			name:      "leading spaces fail to terminate <<EOF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF\n  EOF\n",
+			wantErr:   `unterminated heredoc "EOF"`,
+		},
+		{
+			name:      "leading spaces fail to terminate <<-EOF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<-EOF\n  EOF\n",
+			wantErr:   `unterminated heredoc "EOF"`,
+		},
+		{
+			name:      "leading tabs fail to terminate <<EOF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF\n\tEOF\n",
+			wantErr:   `unterminated heredoc "EOF"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tree, err := Parse("Earthfile", tt.earthfile)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Len(t, tree.Targets, 1)
+			require.Len(t, tree.Targets[0].Recipe, 1)
+			cmd := tree.Targets[0].Recipe[0].Command
+			require.NotNil(t, cmd)
+			require.Len(t, cmd.Heredocs, 1)
+			assert.Equal(t, tt.wantContent, cmd.Heredocs[0].Content)
+			assert.Equal(t, tt.wantChomp, cmd.Heredocs[0].Chomp)
+			assert.Equal(t, tt.wantExpand, cmd.Heredocs[0].Expand)
 		})
 	}
 }

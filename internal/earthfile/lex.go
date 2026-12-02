@@ -1685,9 +1685,12 @@ func lexHeredocBodies(l *lexer) stateFn {
 			return l.errorf("unterminated heredoc %q (opened at line %d)", decl.Name, decl.line)
 		}
 
-		trimmedLine := strings.TrimRight(lineText, "\r\n")
+		possibleTerminator := strings.TrimRight(lineText, "\r\n")
+		if decl.Chomp {
+			possibleTerminator = strings.TrimLeft(possibleTerminator, "\t")
+		}
 
-		if trimmedLine == decl.Name || strings.Trim(trimmedLine, " \t") == decl.Name {
+		if possibleTerminator == decl.Name {
 			content := l.input[startPos:lineStartPos]
 
 			if l.itemsEnd < len(l.itemsArr) {

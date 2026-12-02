@@ -249,14 +249,16 @@ heredoc-dquote-char = %x20-21 / %x23-3B / %x3D-5B / %x5D-7E / %x80-10FFFF
 heredoc-squote-char = %x20-26 / %x28-3B / %x3D-7E / %x80-10FFFF
 
 heredoc-body        = *heredoc-line heredoc-end
-                       ; Semantic constraint: heredoc-line matches any
-                       ; physical line whose raw or WSP-trimmed text does
-                       ; not equal the active heredoc delimiter; heredoc-end
-                       ; matches the active delimiter.
+                       ; Semantic constraint: *TAB is permitted on
+                       ; heredoc-end ONLY when heredoc-decl uses "<<-";
+                       ; otherwise heredoc-end must match <active-delimiter>
+                       ; at column 0 with no leading or trailing whitespace
+                       ; (WSP). Any line not matching heredoc-end under
+                       ; these rules is a heredoc-line.
 
 heredoc-line        = *( %x00-09 / %x0B-0C / %x0E-10FFFF ) [ CR ] LF
 
-heredoc-end         = *WSP <active-delimiter> *WSP EOL
+heredoc-end         = *TAB <active-delimiter> EOL
 
 run-option          = "--push"
                      / "--no-cache"

@@ -176,7 +176,7 @@ To avoid any ambiguity regarding whether an argument is a `RUN` flag option or p
 
 #### Heredoc scripts
 
-Heredoc syntax (`<<EOF ... EOF`, with optional spaces or tabs after `<<` or `<<-`, such as `<< EOF` or `<<- EOF`) allows embedding multi-line scripts directly into an Earthfile target without using line continuation backslashes (`\`) and command chaining (`&& \`). Closing terminator lines may be indented with ASCII spaces or tabs for both `<<EOF` and `<<-EOF`.
+Heredoc syntax (`<<EOF ... EOF`, with optional spaces or tabs after `<<` or `<<-`, such as `<< EOF` or `<<- EOF`) allows embedding multi-line scripts directly into an Earthfile target without using line continuation backslashes (`\`) and command chaining (`&& \`). Matching Dockerfile and POSIX heredoc rules, closing terminator lines must match the delimiter at column 0 for `<<EOF`, and may have leading tab (`\t`) characters only for `<<-EOF` (no leading spaces or trailing whitespace).
 
 Previously, running multiple commands in a single layer required chaining them with `&& \`:
 
@@ -196,7 +196,7 @@ build:
     echo "First line"
     echo "Second line"
     echo "Third line"
-    EOF
+EOF
 ```
 
 ##### Default shell execution
@@ -212,21 +212,21 @@ build:
     RUN python3 <<EOF
 import sys
 print(f"Running on Python {sys.version}")
-    EOF
+EOF
 
     RUN tee /etc/motd <<EOF >/dev/null
 Welcome to EarthBuild
-    EOF
+EOF
 
     RUN cat <<EOF1 > /tmp/a; cat <<EOF2 > /tmp/b
 first file
-    EOF1
+EOF1
 second file
-    EOF2
+EOF2
 
     RUN 3<<IN1 cat <&3 > /tmp/fd3
 from fd 3
-    IN1
+IN1
 ```
 
 Alternatively, you can provide a shebang line (`#!`) as the first line of a bare heredoc body:
@@ -237,7 +237,7 @@ build:
 #!/usr/bin/env python3
 import os
 print(os.uname())
-    EOF
+EOF
 ```
 
 ##### Leading tab stripping (`<<-EOF`)
@@ -269,12 +269,12 @@ build:
     RUN <<EOF
 LOCAL_VAR="from shell"
 echo "$MSG $LOCAL_VAR"
-    EOF
+EOF
 
     # Quoted delimiter suppresses expansion inside POSIX shell redirection
     RUN cat <<'EOF' > /etc/template
 $MSG
-    EOF
+EOF
 ```
 
 #### Options
@@ -634,7 +634,7 @@ build:
   "app": "earthbuild",
   "version": "1.0"
 }
-    EOF
+EOF
 ```
 
 ##### Single destination file
@@ -649,9 +649,9 @@ Multiple heredocs can be declared on a single `COPY` command, and inline heredoc
 build:
     COPY local.txt <<FILE1 <<FILE2 /etc/configs/
 contents of file 1
-    FILE1
+FILE1
 contents of file 2
-    FILE2
+FILE2
 ```
 
 ##### Leading tab stripping and variable expansion

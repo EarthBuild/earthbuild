@@ -156,7 +156,7 @@ This option is deprecated. Use `--<build-arg-key>=<build-arg-value>` instead.
 #### Synopsis
 
 - `RUN [options...] [--] <command>` (shell form)
-- `RUN [options...] [--] [interpreter] <<[-]EOF ... EOF` (heredoc form)
+- `RUN [options...] [--] [command...] <<[-]EOF ... EOF` (heredoc form)
 - `RUN [[options...], "<executable>", "<arg1>", "<arg2>", ...]` (exec form)
 
 #### Description
@@ -176,7 +176,7 @@ To avoid any ambiguity regarding whether an argument is a `RUN` flag option or p
 
 #### Heredoc scripts
 
-Heredoc syntax (`<<EOF ... EOF`) allows embedding multi-line scripts directly into an Earthfile target without using line continuation backslashes (`\`) and command chaining (`&& \`).
+Heredoc syntax (`<<EOF ... EOF`, with optional spaces or tabs after `<<` or `<<-`, such as `<< EOF` or `<<- EOF`) allows embedding multi-line scripts directly into an Earthfile target without using line continuation backslashes (`\`) and command chaining (`&& \`). Closing terminator lines may be indented with ASCII spaces or tabs for both `<<EOF` and `<<-EOF`.
 
 Previously, running multiple commands in a single layer required chaining them with `&& \`:
 
@@ -192,46 +192,62 @@ With heredoc syntax, the same script can be written cleanly as a multi-line bloc
 ```Earthfile
 build:
     RUN <<EOF
+    set -e
     echo "First line"
     echo "Second line"
     echo "Third line"
     EOF
 ```
 
-##### Default shell execution and `set -e`
+##### Default shell execution
 
-When no custom interpreter is specified and the script does not start with a shebang, the script is executed using the default shell (`/bin/sh -c`). If `set -e` is not already present at the start of the heredoc, EarthBuild prepends `set -e\n` automatically so that a failure in any step fails the build.
+When no custom command or shebang is given, the script is executed using the default shell (`/bin/sh -c`), matching regular `RUN` commands and Dockerfile `RUN <<EOF` semantics. Include `set -e` explicitly in your script if you want any failing command in the block to stop the build.
 
-##### Custom interpreters and shebangs
+##### Custom interpreters, shebangs, and `stdin` commands
 
-You can specify a custom interpreter directly on the `RUN` command line:
+You can pass a heredoc as standard input (`stdin`) to any command, use multiple heredocs, or redirect custom file descriptors (`3<<IN1`):
 
 ```Earthfile
 build:
     RUN python3 <<EOF
-    import sys
-    print(f"Running on Python {sys.version}")
+import sys
+print(f"Running on Python {sys.version}")
     EOF
+
+    RUN tee /etc/motd <<EOF >/dev/null
+Welcome to EarthBuild
+    EOF
+
+    RUN cat <<EOF1 > /tmp/a; cat <<EOF2 > /tmp/b
+first file
+    EOF1
+second file
+    EOF2
+
+    RUN 3<<IN1 cat <&3 > /tmp/fd3
+from fd 3
+    IN1
 ```
 
-Alternatively, you can provide a shebang line (`#!`) as the first line of the heredoc body:
+Alternatively, you can provide a shebang line (`#!`) as the first line of a bare heredoc body:
 
 ```Earthfile
 build:
     RUN <<EOF
-    #!/usr/bin/env python3
-    import os
-    print(os.uname())
+#!/usr/bin/env python3
+import os
+print(os.uname())
     EOF
 ```
 
-##### Tab chomping (`<<-EOF`)
+##### Leading tab stripping (`<<-EOF`)
 
-Following POSIX shell conventions, prefixing the delimiter with a hyphen (`<<-EOF`) strips leading tab (`\t`) characters from each line of the heredoc. This allows recipes to be cleanly indented without altering the script's internal indentation:
+Following POSIX shell conventions, prefixing the delimiter with a hyphen (`<<-EOF`) strips leading tab (`\t`) characters from each line of the heredoc, including a tab-indented shebang line. This allows recipes to be cleanly indented with tabs without altering the script's internal indentation:
 
 ```Earthfile
 build:
     RUN <<-EOF
+	#!/bin/sh
 	set -e
 	if [ -f /etc/os-release ]; then
 	    echo "Found OS release"
@@ -241,20 +257,23 @@ build:
 
 ##### Variable expansion
 
-* **Unquoted delimiter (`<<EOF`):** EarthBuild variables (`$ARG`, `$LET`, `$ENV`, and built-in variables) are expanded at build time. Quotation marks within the script content are preserved verbatim.
-* **Quoted delimiter (`<<'EOF'` or `<<"EOF"`):** Variable expansion is suppressed. Literal `$VAR` expressions remain intact, which is ideal for scripts that consume container runtime environment variables or templates.
+EarthBuild exports active `ARG`, `LET`, and `ENV` variables into the shell environment (just like single-line `RUN` commands) and passes the heredoc to the shell for runtime evaluation.
+
+* **Bare `RUN <<EOF` (and `RUN <<'EOF'`):** `/bin/sh` executes the script body directly, so shell variables, `$?`, `$(...)`, and exported EarthBuild variables are expanded at runtime by `/bin/sh`.
+* **Command with redirection (e.g., `RUN cat <<EOF` vs `RUN cat <<'EOF'`):** `/bin/sh` applies standard POSIX heredoc quoting rules: `<<EOF` expands variables in the redirected document, whereas quoting the delimiter (`<<'EOF'` or `<<"EOF"`) keeps `$VAR` expressions literal inside the redirected input.
 
 ```Earthfile
 build:
     ARG MSG="hello world"
-    # $MSG expands to "hello world"
+    # $MSG expands via the shell environment and shell locals work natively
     RUN <<EOF
-    echo "$MSG"
+LOCAL_VAR="from shell"
+echo "$MSG $LOCAL_VAR"
     EOF
 
-    # $MSG remains literally $MSG
-    RUN <<'EOF'
-    echo "$MSG"
+    # Quoted delimiter suppresses expansion inside POSIX shell redirection
+    RUN cat <<'EOF' > /etc/template
+$MSG
     EOF
 ```
 
@@ -536,7 +555,7 @@ The following is output:
 - `COPY [options...] <src-artifact>... <dest>` (artifact form)
 - `COPY [options...] (<src-artifact> --<build-arg-key>=<build-arg-value>...) <dest>` (artifact form with build args)
 - `COPY [options...] <<[-]EOF <dest>` (heredoc form)
-- `COPY [options...] <<[-]EOF1 <<[-]EOF2... <dest-dir>` (chained heredocs form)
+- `COPY [options...] [<src>...] <<[-]EOF... <dest-dir>` (chained or mixed heredocs form)
 
 #### Description
 
@@ -611,42 +630,42 @@ The heredoc form of `COPY` allows inline files or configuration files to be writ
 ```Earthfile
 build:
     COPY <<EOF /etc/app/config.json
-    {
-      "app": "earthbuild",
-      "version": "1.0"
-    }
+{
+  "app": "earthbuild",
+  "version": "1.0"
+}
     EOF
 ```
 
 ##### Single destination file
 
-When a single heredoc is specified and the destination does not end with a trailing `/`, the heredoc content is written directly to the destination path as a regular file.
+When a single heredoc is specified and the destination does not end with a trailing `/` and is not `.`, the heredoc content is written directly to the destination path as a regular file.
 
-##### Chained heredocs
+##### Chained and mixed heredocs
 
-Multiple heredocs can be declared on a single `COPY` command. Each file is named after its heredoc delimiter and copied into the destination directory (which must end with a trailing `/`):
+Multiple heredocs can be declared on a single `COPY` command, and inline heredocs can also be combined with local build-context files. Each heredoc file is named after its delimiter and copied into the destination directory (trailing `/` is recommended when copying multiple sources):
 
 ```Earthfile
 build:
-    COPY <<FILE1 <<FILE2 /etc/configs/
-    contents of file 1
+    COPY local.txt <<FILE1 <<FILE2 /etc/configs/
+contents of file 1
     FILE1
-    contents of file 2
+contents of file 2
     FILE2
 ```
 
-##### Tab chomping and variable expansion
+##### Leading tab stripping and variable expansion
 
-Heredocs in `COPY` support tab chomping (`<<-EOF`) and delimiter quoting (`<<'EOF'`) identically to `RUN`:
+Heredocs in `COPY` support leading tab stripping (`<<-EOF`), optional whitespace after `<<` or `<<-` (`<< EOF`, `<<- EOF`), and delimiter quoting (`<<'EOF'`):
 
 * `<<-EOF` strips leading tab (`\t`) characters from each line.
-* `<<EOF` expands EarthBuild variables (`$ARG`, `$LET`, `$ENV`, and built-in variables).
-* `<<'EOF'` or `<<"EOF"` suppresses variable expansion, writing literal variable expressions intact (useful for templates or configuration files that use `$VAR` syntax).
+* `<<EOF` (without quotes) expands active `EarthBuild` variables (`$ARG`, `$LET`, `$ENV`, and built-in variables) at build time using Dockerfile heredoc rules: quotes are kept verbatim, backslash escapes (`\\`, `\$`, `\` followed by newline) are interpreted, and `$(...)` expressions are kept literal without running shell commands.
+* `<<'EOF'` or `<<"EOF"` (quoted delimiter) suppresses variable expansion and escape processing, writing content verbatim (useful for templates or scripts that use `$VAR` syntax).
 
 ##### Constraints
 
 * Heredoc `COPY` is supported for container build targets (it is not supported in `LOCALLY` targets).
-* Heredoc sources cannot be mixed with regular files or artifact sources in the same `COPY` instruction.
+* Heredoc sources can be mixed with local build-context files, but cannot be combined with `+target/artifact` references in the same `COPY` instruction.
 * A heredoc cannot be used as the destination of a `COPY` instruction.
 
 #### Options

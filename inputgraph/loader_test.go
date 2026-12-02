@@ -819,6 +819,32 @@ eo'f
 			oldBody: "echo hi",
 			newBody: "echo bye",
 		},
+		{
+			name: "COPY POSIX single-quoted delimiter ending in backslash",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    COPY <<'a\' /dest
+hello
+a\
+`,
+			oldBody: "hello",
+			newBody: "updated",
+		},
+		{
+			name: "RUN subshell with POSIX single-quoted delimiter ending in backslash",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    RUN ( cat <<'EOF\' )
+hello
+EOF\
+`,
+			oldBody: "hello",
+			newBody: "updated",
+		},
 	}
 
 	for _, tt := range tests {

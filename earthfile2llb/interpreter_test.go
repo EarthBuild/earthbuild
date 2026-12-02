@@ -604,6 +604,18 @@ hello
 			wantData:       "hello\n",
 			wantCustomName: "COPY <<(a /dest",
 		},
+		{
+			name: "COPY POSIX single-quoted delimiter ending in backslash",
+			earthfile: `VERSION 0.8
+FROM scratch
+COPY <<'a\' /dest
+hello
+a\
+`,
+			wantMkfilePath: `/a\`,
+			wantData:       "hello\n",
+			wantCustomName: `COPY <<a\ /dest`,
+		},
 	}
 
 	for _, tt := range copyCases {
@@ -673,5 +685,38 @@ eo'f
 		require.Len(t, execArgs, 3)
 		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
 		assert.Contains(t, execArgs[2], "<<eo\\'\"'\"'f sh\necho hi\neo'\"'\"'f")
+	})
+
+	t.Run("RUN subshell with POSIX single-quoted delimiter ending in backslash", func(t *testing.T) {
+		t.Parallel()
+
+		const efSrc = `VERSION 0.8
+FROM scratch
+RUN ( cat <<'EOF\' )
+hello
+EOF\
+`
+
+		ef, err := earthfile.Parse("Earthfile", efSrc)
+		require.NoError(t, err)
+
+		c := newTestConverter(t)
+		interp := newInterpreter(
+			c,
+			domain.Target{LocalPath: ".", Target: earthfile.TargetBase},
+			true,
+			false,
+			c.opt.Log,
+			nil,
+		)
+		require.NoError(t, interp.Run(t.Context(), ef))
+
+		ops := marshalStateOps(t, c.mts.Final.MainState)
+		require.Len(t, ops.execs, 1)
+
+		execArgs := ops.execs[0].GetMeta().GetArgs()
+		require.Len(t, execArgs, 3)
+		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
+		assert.Contains(t, execArgs[2], "( cat <<'\"'\"'EOF\\'\"'\"' )\nhello\nEOF\\")
 	})
 }

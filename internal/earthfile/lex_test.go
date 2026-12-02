@@ -173,14 +173,14 @@ func TestLex(t *testing.T) {
 			},
 		},
 		{
-			name:  "run with tab chomping heredoc",
+			name:  "run with tab chomping heredoc preserves raw tabs in lexer",
 			input: "RUN <<-EOF\n\tset -e\n\techo test\n\tEOF\n",
 			want: []item{
 				makeItemRun(),
 				makeItemSpace(),
 				makeItemAtom("<<-EOF"),
 				makeItemNL(),
-				makeItemHeredoc("set -e\necho test\n"),
+				makeItemHeredoc("\tset -e\n\techo test\n"),
 				makeItemEOF(),
 			},
 		},
@@ -292,6 +292,95 @@ func TestLex(t *testing.T) {
 				makeItemEOF(),
 			},
 		},
+		{
+			name:  "run heredoc with spaces between << and delimiter and redirect",
+			input: "RUN <<  EOF  > foo\nhello\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<  EOF"),
+				makeItemSpace(2),
+				makeItemAtom(">"),
+				makeItemSpace(),
+				makeItemAtom("foo"),
+				makeItemNL(),
+				makeItemHeredoc("hello\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy heredoc with space after <<-",
+			input: "COPY <<- EOF /dest\n\thello\nEOF\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<- EOF"),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("\thello\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with space before negative delimiter",
+			input: "RUN << -EOF\nhello\n-EOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<< -EOF"),
+				makeItemNL(),
+				makeItemHeredoc("hello\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with fd prefix and quoted space delimiter",
+			input: "RUN 3<<- 'one two'\n\tbody\none two\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("3<<- 'one two'"),
+				makeItemNL(),
+				makeItemHeredoc("\tbody\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with attached line continuation",
+			input: "RUN <<EOF\\\n-ext\nbody\nEOF-ext\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF\\\n-ext"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "non-breaking space before delimiter does not terminate heredoc",
+			input: "RUN <<EOF\n\u00a0EOF\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemHeredoc("\u00a0EOF\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "non-RUN/COPY command does not trigger heredoc body",
+			input: "WORKDIR <<EOF\n",
+			want: []item{
+				{Typ: itemWorkdir, Val: string(CmdWorkdir)},
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -312,16 +401,12 @@ func TestLex(t *testing.T) {
 				}
 			}
 
-			if len(got) != len(tt.want) {
-				t.Fatalf("got %d items, want %d: got %v", len(got), len(tt.want), got)
-			}
+			require.Len(t, got, len(tt.want), "got %v", got)
 
 			for i, wantItem := range tt.want {
 				gotItem := got[i]
-				if gotItem.Typ != wantItem.Typ || gotItem.Val != wantItem.Val {
-					t.Errorf("item mismatch at index %d: got {Type:%d Val:%q}, want {Type:%d Val:%q}",
-						i, gotItem.Typ, gotItem.Val, wantItem.Typ, wantItem.Val)
-				}
+				assert.Equal(t, wantItem.Typ, gotItem.Typ, "item type mismatch at index %d", i)
+				assert.Equal(t, wantItem.Val, gotItem.Val, "item value mismatch at index %d", i)
 			}
 		})
 	}
@@ -435,6 +520,7 @@ func TestParseHeredocDecl(t *testing.T) {
 	tests := []struct {
 		src       string
 		wantName  string
+		wantFD    uint
 		wantChomp bool
 		wantExp   bool
 		wantOk    bool
@@ -444,24 +530,55 @@ func TestParseHeredocDecl(t *testing.T) {
 		{src: "<<'EOF'", wantName: "EOF", wantChomp: false, wantExp: false, wantOk: true},
 		{src: "<<\"EOF\"", wantName: "EOF", wantChomp: false, wantExp: false, wantOk: true},
 		{src: "<<-'EOF'", wantName: "EOF", wantChomp: true, wantExp: false, wantOk: true},
+		{src: "<<-\"EOF\"", wantName: "EOF", wantChomp: true, wantExp: false, wantOk: true},
+		{src: "<< EOF", wantName: "EOF", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<- EOF", wantName: "EOF", wantChomp: true, wantExp: true, wantOk: true},
+		{src: "<< -EOF", wantName: "-EOF", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<- -EOF", wantName: "-EOF", wantChomp: true, wantExp: true, wantOk: true},
+		{src: "<<eo'f'", wantName: "eof", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<EO\"F\"", wantName: "EOF", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<eo\\'f", wantName: "eo'f", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<'e'o\\'f", wantName: "eo'f", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<'one two'", wantName: "one two", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "0<<EOF", wantName: "EOF", wantFD: 0, wantChomp: false, wantExp: true, wantOk: true},
+		{src: "3<<IN1", wantName: "IN1", wantFD: 3, wantChomp: false, wantExp: true, wantOk: true},
+		{src: "3<<-'IN1'", wantName: "IN1", wantFD: 3, wantChomp: true, wantExp: false, wantOk: true},
+		{src: "<<$EOF", wantName: "$EOF", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<\"a\\$b\"", wantName: "a$b", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<\"a\\\"b\"", wantName: "a\"b", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<\"a\\\\b\"", wantName: "a\\b", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<\"a\\xb\"", wantName: "a\\xb", wantChomp: false, wantExp: false, wantOk: true},
 		{src: "<<app.conf", wantName: "app.conf", wantChomp: false, wantExp: true, wantOk: true},
 		{src: "<<'sub/app.conf'", wantName: "sub/app.conf", wantChomp: false, wantExp: false, wantOk: true},
 		{src: "<<'[init]'", wantName: "[init]", wantChomp: false, wantExp: false, wantOk: true},
 		{src: "<<foo#bar", wantName: "foo#bar", wantChomp: false, wantExp: true, wantOk: true},
 		{src: "<<' EOF '", wantName: " EOF ", wantChomp: false, wantExp: false, wantOk: true},
-		{src: "0<<EOF", wantOk: false},
-		{src: "1<<2", wantOk: false},
+		{src: "1<<2", wantName: "2", wantFD: 1, wantChomp: false, wantExp: true, wantOk: true},
 		{src: "<<", wantOk: false},
 		{src: "<<-", wantOk: false},
+		{src: "<<   ", wantOk: false},
+		{src: "<<-   ", wantOk: false},
 		{src: "<<''", wantOk: false},
+		{src: "<<'EOF", wantOk: false},
+		{src: "<<\"EOF", wantOk: false},
+		{src: "<<EOF'", wantOk: false},
+		{src: "<<EOF\"", wantOk: false},
 		{src: "<<'EOF\"", wantOk: false},
+		{src: "<<EOF sh", wantOk: false},
+		{src: "<<a\\", wantOk: false},
+		{src: "<<\"a\\", wantOk: false},
+		{src: "999999999999999999999999999<<EOF", wantOk: false},
 		{src: "a<<EOF", wantOk: false},
 		{src: "regular_word", wantOk: false},
+		{src: "<<<EOF", wantOk: false},
+		{src: "<<a<b", wantOk: false},
 		{src: "<<<file", wantOk: false},
 		{src: "<<<\"x\"", wantOk: false},
 		{src: "'<<foo'", wantOk: false},
 		{src: "<<\"a\nb\"", wantOk: false},
 		{src: "<<\"a\rb\"", wantOk: false},
+		{src: "<<\"a\x00b\"", wantOk: false},
+		{src: "<<\"a\x7fb\"", wantOk: false},
 	}
 
 	for _, tt := range tests {
@@ -477,9 +594,10 @@ func TestParseHeredocDecl(t *testing.T) {
 			}
 
 			assert.Equal(t, HeredocDecl{
-				Name:   tt.wantName,
-				Chomp:  tt.wantChomp,
-				Expand: tt.wantExp,
+				Name:           tt.wantName,
+				FileDescriptor: tt.wantFD,
+				Chomp:          tt.wantChomp,
+				Expand:         tt.wantExp,
 			}, decl)
 		})
 	}

@@ -68,13 +68,13 @@ func TestProcessRunHeredocs(t *testing.T) {
 			name: "preserves non-heredoc args and strips matching heredoc decls",
 			cmd: earthfile.Command{
 				Name: earthfile.CmdRun,
-				Args: []string{"cat", "<<<\"here-string\"", "'<<quoted'", "0<<EOF", "<<EOF"},
+				Args: []string{"cat", "<<<\"here-string\"", "'<<quoted'", "a<<EOF", "<<EOF"},
 				Heredocs: []earthfile.Heredoc{
 					{Name: "EOF", Content: "hello\n"},
 				},
 			},
 			wantHeredoc:     &earthfile.Heredoc{Name: "EOF", Content: "hello\n"},
-			wantLeadingArgs: []string{"cat", "<<<\"here-string\"", "'<<quoted'", "0<<EOF"},
+			wantLeadingArgs: []string{"cat", "<<<\"here-string\"", "'<<quoted'", "a<<EOF"},
 		},
 		{
 			name: "splits interpreter leading args and script trailing args",

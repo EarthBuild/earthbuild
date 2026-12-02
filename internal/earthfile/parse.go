@@ -752,6 +752,7 @@ func (p *parser) validateAndAssignHeredocs(tok item, cmd *Command, heredocs []He
 
 	for idx := range heredocs {
 		heredocs[idx].Name = heredocDecls[idx].Name
+		heredocs[idx].FileDescriptor = heredocDecls[idx].FileDescriptor
 		heredocs[idx].Chomp = heredocDecls[idx].Chomp
 		heredocs[idx].Expand = heredocDecls[idx].Expand
 	}

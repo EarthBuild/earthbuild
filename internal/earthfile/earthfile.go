@@ -75,12 +75,16 @@ func (s Statement) Location() SourceLocation {
 }
 
 // Heredoc represents an inline multi-line document associated with a command.
+// Content stores the raw, unchomped heredoc body; consumers apply
+// ChompHeredocContent for COPY and bare RUN, while complex RUN reconstitutes
+// raw content so /bin/sh handles <<- natively.
 type Heredoc struct {
 	Name           string         `json:"name"`
 	Content        string         `json:"content"`
 	SourceLocation SourceLocation `json:"sourceLocation,omitzero"`
-	Chomp          bool           `json:"chomp,omitempty"`
-	Expand         bool           `json:"expand,omitempty"`
+	FileDescriptor uint           `json:"fileDescriptor,omitzero"`
+	Chomp          bool           `json:"chomp,omitzero"`
+	Expand         bool           `json:"expand,omitzero"`
 }
 
 // Command is the AST representation of an Earthfile command.

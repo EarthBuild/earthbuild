@@ -1,6 +1,7 @@
 package earthfile
 
 import (
+	"encoding/json/v2"
 	"os"
 	"testing"
 
@@ -66,7 +67,7 @@ build:
 			},
 		},
 		{
-			note: "it parses RUN commands with custom interpreter and tab-chomping heredoc",
+			note: "it parses RUN commands with custom interpreter and tab-chomping heredoc preserving raw tabs",
 			earthfile: `
 VERSION 0.8
 
@@ -87,7 +88,7 @@ build:
 				r.Equal([]string{"python3", "<<-EOF"}, run.Command.Args)
 				r.Len(run.Command.Heredocs, 1)
 				r.Equal("EOF", run.Command.Heredocs[0].Name)
-				r.Equal("import json\nprint(\"hello\")\n", run.Command.Heredocs[0].Content)
+				r.Equal("\timport json\n\tprint(\"hello\")\n", run.Command.Heredocs[0].Content)
 				r.True(run.Command.Heredocs[0].Chomp)
 				r.True(run.Command.Heredocs[0].Expand)
 			},
@@ -231,12 +232,12 @@ build:
 			},
 		},
 		{
-			note: "it parses RUN with shift operator without triggering heredocs",
+			note: "it parses RUN with arithmetic shift inside $((...)) or non-digit prefix without triggering heredocs",
 			earthfile: `
 VERSION 0.8
 
 build:
-    RUN echo 1<<2
+    RUN echo $((1<<2)) a<<2
 `,
 			check: func(r *require.Assertions, s Tree, err error) {
 				r.NoError(err)
@@ -245,7 +246,7 @@ build:
 				runCmd := s.Targets[0].Recipe[0].Command
 				r.NotNil(runCmd)
 				r.Equal(CmdRun, runCmd.Name)
-				r.Equal([]string{"echo", "1<<2"}, runCmd.Args)
+				r.Equal([]string{"echo", "$((1<<2))", "a<<2"}, runCmd.Args)
 				r.Empty(runCmd.Heredocs)
 			},
 		},
@@ -2862,6 +2863,69 @@ build:
 			wantArgs:     []string{"<<<file", "/dest"},
 			wantHeredocs: nil,
 		},
+		{
+			name: "RUN with multiple heredocs and FD redirects",
+			earthfile: `VERSION 0.8
+build:
+  RUN <<EOF 3<<IN1 4<<-'IN2' awk -f -
+BEGIN { print 1 }
+EOF
+hello
+IN1
+	world
+  IN2
+`,
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<EOF", "3<<IN1", "4<<-'IN2'", "awk", "-f", "-"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "BEGIN { print 1 }\n", Expand: true},
+				{Name: "IN1", FileDescriptor: 3, Content: "hello\n", Expand: true},
+				{Name: "IN2", FileDescriptor: 4, Content: "\tworld\n", Chomp: true, Expand: false},
+			},
+		},
+		{
+			name: "RUN with whitespace after << and <<- and negative delimiter",
+			earthfile: `VERSION 0.8
+build:
+  RUN cat << EOF ; cat <<-  'END' ; cat << -NEG
+first
+EOF
+	second
+END
+third
+-NEG
+`,
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"cat", "<< EOF", ";", "cat", "<<-  'END'", ";", "cat", "<< -NEG"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "first\n", Expand: true},
+				{Name: "END", Content: "\tsecond\n", Chomp: true, Expand: false},
+				{Name: "-NEG", Content: "third\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with attached line continuation across heredoc delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<EOF\\\n-ext\nbody\nEOF-ext\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<EOF-ext"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF-ext", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name: "RUN heredoc works under VERSION 0.7",
+			earthfile: `VERSION 0.7
+build:
+  RUN <<-EOF
+	hello
+  EOF
+`,
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<-EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "\thello\n", Chomp: true, Expand: true},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -2885,4 +2949,28 @@ build:
 			assert.Equal(t, tt.wantHeredocs, cmd.Heredocs)
 		})
 	}
+}
+
+func TestHeredoc_JSONMarshalV2(t *testing.T) {
+	t.Parallel()
+
+	zeroH := Heredoc{Name: "EOF", Content: "hi\n"}
+	zeroBytes, err := json.Marshal(zeroH)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"name":"EOF","content":"hi\n"}`, string(zeroBytes))
+
+	fullH := Heredoc{
+		Name:           "IN1",
+		Content:        "\thi\n",
+		FileDescriptor: 3,
+		Chomp:          true,
+		Expand:         true,
+	}
+	fullBytes, err := json.Marshal(fullH)
+	require.NoError(t, err)
+	assert.JSONEq(
+		t,
+		`{"name":"IN1","content":"\thi\n","fileDescriptor":3,"chomp":true,"expand":true}`,
+		string(fullBytes),
+	)
 }

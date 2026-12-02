@@ -639,7 +639,7 @@ EOF
 
 ##### Single destination file
 
-When a single heredoc is specified and the destination does not end with a trailing `/` and is not `.`, the heredoc content is written directly to the destination path as a regular file.
+When a single heredoc is specified and the destination is not a directory path (does not end with `/`, `/.`, or `/..`, is not `.` or `..`, and does not expand to an empty string), the heredoc content is written directly to the destination path as a regular file.
 
 ##### Chained and mixed heredocs
 

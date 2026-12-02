@@ -202,6 +202,7 @@ test-with-docker-heredoc:
     WORKDIR /test
     WITH DOCKER
         RUN sh -s first-arg "second arg" <<'EOF'
+set -e
 docker info >/dev/null
 printf '%s|%s' "$1" "$2" > ./wd-heredoc.txt
 EOF

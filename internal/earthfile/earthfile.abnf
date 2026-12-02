@@ -244,12 +244,12 @@ heredoc-delim-char  = %x21 / %x23-26 / %x28-3B / %x3D-5B / %x5D-7E / %x80-10FFFF
                        ; visible ASCII + UTF-8 scalar values excluding
                        ; WSP, control chars, DQUOTE, SQUOTE, "<", "\"
 
-heredoc-unquoted-escape = "\" ( %x20-3B / %x3D-7E / %x80-10FFFF )
+heredoc-unquoted-escape = "\" ( %x09 / %x20-3B / %x3D-7E / %x80-10FFFF )
 
-heredoc-dquote-char = %x20-21 / %x23-3B / %x3D-5B / %x5D-7E / %x80-10FFFF
-                    / ( "\" ( %x20-3B / %x3D-7E / %x80-10FFFF ) )
+heredoc-dquote-char = %x09 / %x20-21 / %x23-3B / %x3D-5B / %x5D-7E / %x80-10FFFF
+                    / ( "\" ( %x09 / %x20-3B / %x3D-7E / %x80-10FFFF ) )
 
-heredoc-squote-char = %x20-26 / %x28-3B / %x3D-7E / %x80-10FFFF
+heredoc-squote-char = %x09 / %x20-26 / %x28-3B / %x3D-7E / %x80-10FFFF
 
 heredoc-body        = *heredoc-line heredoc-end
                        ; Semantic constraint: *TAB is permitted on

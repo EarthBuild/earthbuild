@@ -1577,7 +1577,7 @@ func ParseHeredocDecl(src string) (HeredocDecl, bool) {
 
 	for j := range len(rem) {
 		b := rem[j]
-		if b < 0x20 || b == 0x7f {
+		if (b < 0x20 && b != '\t') || b == 0x7f {
 			return HeredocDecl{}, false
 		}
 	}

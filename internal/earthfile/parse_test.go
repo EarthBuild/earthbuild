@@ -2969,6 +2969,33 @@ build:
 			wantArgs:     []string{"echo", "'a\\'b'"},
 			wantHeredocs: nil,
 		},
+		{
+			name:        "RUN heredoc with literal tab inside single-quoted delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'a\tb'\nbody\na\tb\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'a\tb'"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\tb", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY heredoc with literal tab inside double-quoted delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<\"a\tb\" /dest\nbody\na\tb\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<\"a\tb\"", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\tb", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN heredoc with backslash-escaped tab in unquoted delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<a\\\tb\nbody\na\tb\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<a\\\tb"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\tb", Content: "body\n", Expand: true},
+			},
+		},
 	}
 
 	for _, tt := range tests {

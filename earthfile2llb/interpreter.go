@@ -25,6 +25,7 @@ import (
 	"github.com/EarthBuild/earthbuild/util/oidcutil"
 	"github.com/EarthBuild/earthbuild/util/platutil"
 	"github.com/EarthBuild/earthbuild/util/shell"
+	"github.com/EarthBuild/earthbuild/util/stringutil"
 	"github.com/EarthBuild/earthbuild/variables"
 	"github.com/EarthBuild/earthbuild/variables/reserved"
 	"github.com/docker/go-connections/nat"
@@ -935,7 +936,12 @@ func (i *Interpreter) validateRunHeredocs(cmd earthfile.Command, args []string) 
 		return nil
 	}
 
-	if len(args) == 0 {
+	processed := stringutil.ProcessParamsAndQuotesWithAtomic(cmd.Args, func(arg string) bool {
+		_, ok := earthfile.ParseHeredocDecl(arg)
+		return ok
+	})
+
+	if len(args) == 0 || len(args) > len(processed) {
 		return i.errorf(
 			cmd.SourceLocation,
 			"RUN heredoc count (%d) does not match remaining declarations (0)",
@@ -943,9 +949,33 @@ func (i *Interpreter) validateRunHeredocs(cmd earthfile.Command, args []string) 
 		)
 	}
 
+	consumedProcessed := len(processed) - len(args)
+	rawStart := 0
+
+	for _, p := range processed[:consumedProcessed] {
+		matched := false
+
+		for k := 1; rawStart+k <= len(cmd.Args); k++ {
+			if strings.Join(cmd.Args[rawStart:rawStart+k], " ") == p {
+				rawStart += k
+				matched = true
+
+				break
+			}
+		}
+
+		if !matched {
+			return i.errorf(
+				cmd.SourceLocation,
+				"RUN heredoc count (%d) does not match remaining declarations (0)",
+				len(cmd.Heredocs),
+			)
+		}
+	}
+
 	heredocIdx := 0
 
-	for _, arg := range args {
+	for _, arg := range cmd.Args[rawStart:] {
 		decl, ok := earthfile.ParseHeredocDecl(arg)
 		if !ok {
 			continue

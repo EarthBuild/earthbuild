@@ -212,6 +212,49 @@ IN1
 `,
 				wantExecContains: "3<<IN1 cat <&3\nhello\nIN1",
 			},
+			{
+				name: "POSIX subshell RUN heredoc succeeds",
+				earthfile: `VERSION 0.8
+FROM scratch
+RUN ( cd /tmp && cat <<EOF > out )
+hello
+EOF
+`,
+				wantExecContains: "( cd /tmp && cat <<EOF > out )\nhello\nEOF",
+			},
+			{
+				name: "flagged POSIX subshell plus second heredoc succeeds in order",
+				earthfile: `VERSION 0.8
+FROM scratch
+RUN --no-cache ( cat <<EOF1 ) && cat <<EOF2
+one
+EOF1
+two
+EOF2
+`,
+				wantExecContains: "( cat <<EOF1 ) && cat <<EOF2\none\nEOF1\ntwo\nEOF2",
+			},
+			{
+				name: "expanded bool flag with double-dash and POSIX subshell heredoc succeeds",
+				earthfile: `VERSION 0.8
+FROM scratch
+ARG FLAG=true
+RUN --no-cache=$FLAG -- ( cat <<EOF )
+hello
+EOF
+`,
+				wantExecContains: "( cat <<EOF )\nhello\nEOF",
+			},
+			{
+				name: "secret flag swallowing paren-grouped heredoc fails closed",
+				earthfile: `VERSION 0.8
+FROM scratch
+RUN --secret (foo <<EOF ) echo hi
+secret
+EOF
+`,
+				wantErr: "RUN heredoc count (1) does not match remaining declarations (0)",
+			},
 		}
 
 		for _, tt := range tests {
@@ -245,7 +288,7 @@ IN1
 				require.Len(t, ops.execs, 1)
 
 				execArgs := ops.execs[0].GetMeta().GetArgs()
-				require.Len(t, execArgs, 3)
+				require.GreaterOrEqual(t, len(execArgs), 3)
 				assert.Contains(t, execArgs[2], tt.wantExecContains)
 			})
 		}

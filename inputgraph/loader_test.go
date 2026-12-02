@@ -702,7 +702,7 @@ IN1
 			name:   "changing FD prefix on RUN heredoc changes target hash",
 			before: targetFixture{earthfile: fdRunEarthfileBase},
 			after: targetFixture{
-				earthfile: strings.ReplaceAll(fdRunEarthfileBase, "3", "4"),
+				earthfile: strings.NewReplacer("3<<IN1", "4<<IN1", "<&3", "<&4").Replace(fdRunEarthfileBase),
 			},
 			wantSameHash: false,
 		},

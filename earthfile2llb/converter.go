@@ -2946,12 +2946,16 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 	}
 
 	finalArgs := opts.Args
-	displayArgs := opts.Args
 
 	if len(opts.Heredocs) > 0 {
+		var entrypoint []string
+		if opts.WithEntrypoint {
+			entrypoint = c.mts.Final.MainImage.Config.Entrypoint
+		}
+
 		var err error
 
-		finalArgs, displayArgs, err = c.setupHeredocRun(&opts)
+		finalArgs, err = c.setupHeredocRun(&opts, entrypoint)
 		if err != nil {
 			return pllb.State{}, err
 		}
@@ -2961,24 +2965,14 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 		opts.shellWrap = withShellAndEnvVars
 	}
 
-	if opts.WithEntrypoint {
+	if opts.WithEntrypoint && len(opts.Heredocs) == 0 {
 		if len(finalArgs) == 0 {
 			// No args provided. Use the image's CMD.
 			args := make([]string, len(c.mts.Final.MainImage.Config.Cmd))
 			copy(args, c.mts.Final.MainImage.Config.Cmd)
 		}
 
-		entrypoint := c.mts.Final.MainImage.Config.Entrypoint
-		if opts.WithShell && len(opts.Heredocs) > 0 {
-			quoted := make([]string, len(entrypoint))
-			for i, arg := range entrypoint {
-				quoted[i] = shellescape.Quote(arg)
-			}
-
-			entrypoint = quoted
-		}
-
-		finalArgs = slices.Concat(entrypoint, finalArgs)
+		finalArgs = slices.Concat(c.mts.Final.MainImage.Config.Entrypoint, finalArgs)
 		// WithShell is already set correctly by the parser based on
 		// exec-form vs shell-form syntax. Don't override it here.
 	}
@@ -3009,7 +3003,7 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 		strIf(opts.NoNetwork, "--network=none "),
 		strIf(opts.Interactive, "--interactive "),
 		strIf(opts.InteractiveKeep, "--interactive-keep "),
-		strings.Join(displayArgs, " "),
+		strings.Join(opts.Args, " "),
 	)
 
 	prefix, _, err := c.newVertexMeta(ctx, opts.Locally, isInteractive, false, opts.Secrets)
@@ -3937,8 +3931,16 @@ func strIf(condition bool, str string) string {
 	return ""
 }
 
-func (c *Converter) setupHeredocRun(opts *ConvertRunOpts) ([]string, []string, error) {
+func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) ([]string, error) {
 	opts.WithShell = true
+
+	var quotedEntrypoint []string
+	if opts.WithEntrypoint && len(entrypoint) > 0 {
+		quotedEntrypoint = make([]string, len(entrypoint))
+		for i, arg := range entrypoint {
+			quotedEntrypoint[i] = shellescape.Quote(arg)
+		}
+	}
 
 	isBare := false
 
@@ -3948,10 +3950,15 @@ func (c *Converter) setupHeredocRun(opts *ConvertRunOpts) ([]string, []string, e
 	}
 
 	if isBare {
-		return c.setupBareHeredocRun(opts)
+		return c.setupBareHeredocRun(opts, quotedEntrypoint)
 	}
 
 	var sb strings.Builder
+	if len(quotedEntrypoint) > 0 {
+		sb.WriteString(strings.Join(quotedEntrypoint, " "))
+		sb.WriteByte(' ')
+	}
+
 	sb.WriteString(strings.Join(opts.Args, " "))
 
 	for _, h := range opts.Heredocs {
@@ -3969,18 +3976,18 @@ func (c *Converter) setupHeredocRun(opts *ConvertRunOpts) ([]string, []string, e
 
 	full := sb.String()
 	if fitsInlineHeredoc(full) {
-		return []string{full}, opts.Args, nil
+		return []string{full}, nil
 	}
 
 	scriptPath, err := c.mountHeredocScript(opts, full)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	return []string{shellPath, shellescape.Quote(scriptPath)}, opts.Args, nil
+	return []string{shellPath, shellescape.Quote(scriptPath)}, nil
 }
 
-func (c *Converter) setupBareHeredocRun(opts *ConvertRunOpts) ([]string, []string, error) {
+func (c *Converter) setupBareHeredocRun(opts *ConvertRunOpts, quotedEntrypoint []string) ([]string, error) {
 	h := opts.Heredocs[0]
 
 	content := strings.ReplaceAll(h.Content, "\r\n", "\n")
@@ -3988,25 +3995,31 @@ func (c *Converter) setupBareHeredocRun(opts *ConvertRunOpts) ([]string, []strin
 		content = earthfile.ChompHeredocContent(content)
 	}
 
-	if strings.HasPrefix(content, "#!") || opts.WithEntrypoint {
+	hasEntrypoint := opts.WithEntrypoint && len(quotedEntrypoint) > 0
+	if strings.HasPrefix(content, "#!") || hasEntrypoint {
 		scriptPath, err := c.mountHeredocScript(opts, content)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 
-		return []string{shellescape.Quote(scriptPath)}, opts.Args, nil
+		quotedScriptPath := shellescape.Quote(scriptPath)
+		if hasEntrypoint {
+			return slices.Concat(quotedEntrypoint, []string{quotedScriptPath}), nil
+		}
+
+		return []string{quotedScriptPath}, nil
 	}
 
 	if fitsInlineHeredoc(content) {
-		return []string{content}, opts.Args, nil
+		return []string{content}, nil
 	}
 
 	scriptPath, err := c.mountHeredocScript(opts, content)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	return []string{shellPath, shellescape.Quote(scriptPath)}, opts.Args, nil
+	return []string{shellPath, shellescape.Quote(scriptPath)}, nil
 }
 
 func (c *Converter) mountHeredocScript(opts *ConvertRunOpts, content string) (string, error) {

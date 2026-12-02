@@ -690,24 +690,22 @@ func TestSetupHeredocRun(t *testing.T) {
 		name            string
 		wantScriptMount string
 		args            []string
+		entrypoint      []string
 		heredocs        []RunHeredoc
 		wantFinalArgs   []string
-		wantDisplayArgs []string
 		withEntrypoint  bool
 	}{
 		{
-			name:            "bare shell heredoc runs inline without auto set -e",
-			args:            []string{"<<EOF"},
-			heredocs:        []RunHeredoc{{Name: "EOF", Content: "echo hello\n"}},
-			wantFinalArgs:   []string{"echo hello\n"},
-			wantDisplayArgs: []string{"<<EOF"},
+			name:          "bare shell heredoc runs inline without auto set -e",
+			args:          []string{"<<EOF"},
+			heredocs:      []RunHeredoc{{Name: "EOF", Content: "echo hello\n"}},
+			wantFinalArgs: []string{"echo hello\n"},
 		},
 		{
 			name:            "bare shebang heredoc mounts script and keeps WithShell true",
 			args:            []string{"<<EOF"},
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: "#!/usr/bin/env python3\nprint('ok')\n"}},
 			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script"},
-			wantDisplayArgs: []string{"<<EOF"},
 			wantScriptMount: "#!/usr/bin/env python3\nprint('ok')\n",
 		},
 		{
@@ -719,31 +717,35 @@ func TestSetupHeredocRun(t *testing.T) {
 				Chomp:   true,
 			}},
 			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script"},
-			wantDisplayArgs: []string{"<<-EOF"},
 			wantScriptMount: "#!/bin/sh\necho chomped\n",
 		},
 		{
 			name:            "bare WithEntrypoint mounts raw script without injecting sh shebang or set -e",
 			args:            []string{"<<EOF"},
+			entrypoint:      []string{"python3", "-u"},
 			withEntrypoint:  true,
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: "print('entrypoint')\n"}},
-			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script"},
-			wantDisplayArgs: []string{"<<EOF"},
+			wantFinalArgs:   []string{"python3", "-u", "/dev/pipes/earth-heredoc-script"},
 			wantScriptMount: "print('entrypoint')\n",
 		},
 		{
-			name:            "bare CRLF heredoc normalizes line endings without injecting set -e",
-			args:            []string{"<<EOF"},
-			heredocs:        []RunHeredoc{{Name: "EOF", Content: "true\r\n"}},
-			wantFinalArgs:   []string{"true\n"},
-			wantDisplayArgs: []string{"<<EOF"},
+			name:           "bare WithEntrypoint with empty entrypoint and no shebang falls back to inline shell",
+			args:           []string{"<<EOF"},
+			withEntrypoint: true,
+			heredocs:       []RunHeredoc{{Name: "EOF", Content: "echo fallback\n"}},
+			wantFinalArgs:  []string{"echo fallback\n"},
+		},
+		{
+			name:          "bare CRLF heredoc normalizes line endings without injecting set -e",
+			args:          []string{"<<EOF"},
+			heredocs:      []RunHeredoc{{Name: "EOF", Content: "true\r\n"}},
+			wantFinalArgs: []string{"true\n"},
 		},
 		{
 			name:            "bare shell heredoc exceeding 32 KiB falls back to mounted script",
 			args:            []string{"<<EOF"},
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: bigBody}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
-			wantDisplayArgs: []string{"<<EOF"},
 			wantScriptMount: bigBody,
 		},
 		{
@@ -756,7 +758,23 @@ func TestSetupHeredocRun(t *testing.T) {
 			wantFinalArgs: []string{
 				"python3 -u <<EOF arg1 \"two words\"\nimport sys\nprint(sys.argv)\nEOF",
 			},
-			wantDisplayArgs: []string{"python3", "-u", "<<EOF", "arg1", "\"two words\""},
+		},
+		{
+			name:           "complex WithEntrypoint below 32 KiB prepends quoted entrypoint inline",
+			args:           []string{"-u", "<<EOF"},
+			entrypoint:     []string{"my tool", "--flag"},
+			withEntrypoint: true,
+			heredocs:       []RunHeredoc{{Name: "EOF", Content: "print('hi')\n"}},
+			wantFinalArgs:  []string{"'my tool' --flag -u <<EOF\nprint('hi')\nEOF"},
+		},
+		{
+			name:            "complex WithEntrypoint exceeding 32 KiB mounts quoted entrypoint script for /bin/sh",
+			args:            []string{"-u", "<<EOF"},
+			entrypoint:      []string{"my tool", "--flag"},
+			withEntrypoint:  true,
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: bigBody}},
+			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
+			wantScriptMount: "'my tool' --flag -u <<EOF\n" + bigBody + "EOF",
 		},
 		{
 			name: "complex multi-heredoc and FD-prefix command reconstitutes with CRLF normalized",
@@ -768,21 +786,18 @@ func TestSetupHeredocRun(t *testing.T) {
 			wantFinalArgs: []string{
 				"<<EOF 3<<IN1 awk -f -\nBEGIN { print }\nEOF\nrow1\nIN1",
 			},
-			wantDisplayArgs: []string{"<<EOF", "3<<IN1", "awk", "-f", "-"},
 		},
 		{
-			name:            "FD-prefixed single heredoc reconstitutes via complex branch",
-			args:            []string{"3<<IN1"},
-			heredocs:        []RunHeredoc{{Name: "IN1", Content: "data\n"}},
-			wantFinalArgs:   []string{"3<<IN1\ndata\nIN1"},
-			wantDisplayArgs: []string{"3<<IN1"},
+			name:          "FD-prefixed single heredoc reconstitutes via complex branch",
+			args:          []string{"3<<IN1"},
+			heredocs:      []RunHeredoc{{Name: "IN1", Content: "data\n"}},
+			wantFinalArgs: []string{"3<<IN1\ndata\nIN1"},
 		},
 		{
 			name:            "complex heredoc exceeding 32 KiB falls back to mounted script",
 			args:            []string{"cat", "<<EOF"},
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: bigBody}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
-			wantDisplayArgs: []string{"cat", "<<EOF"},
 			wantScriptMount: "cat <<EOF\n" + bigBody + "EOF",
 		},
 		{
@@ -790,7 +805,6 @@ func TestSetupHeredocRun(t *testing.T) {
 			args:            []string{"<<EOF"},
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: quoteDenseOverCap}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
-			wantDisplayArgs: []string{"<<EOF"},
 			wantScriptMount: quoteDenseOverCap,
 		},
 		{
@@ -798,36 +812,31 @@ func TestSetupHeredocRun(t *testing.T) {
 			args:            []string{"cat", "<<EOF"},
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: quoteDenseOverCap}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
-			wantDisplayArgs: []string{"cat", "<<EOF"},
 			wantScriptMount: "cat <<EOF\n" + quoteDenseOverCap + "\nEOF",
 		},
 		{
-			name:            "bare quote-dense heredoc within 32 KiB after shell escaping stays inline",
-			args:            []string{"<<EOF"},
-			heredocs:        []RunHeredoc{{Name: "EOF", Content: quoteDenseUnderCap}},
-			wantFinalArgs:   []string{quoteDenseUnderCap},
-			wantDisplayArgs: []string{"<<EOF"},
+			name:          "bare quote-dense heredoc within 32 KiB after shell escaping stays inline",
+			args:          []string{"<<EOF"},
+			heredocs:      []RunHeredoc{{Name: "EOF", Content: quoteDenseUnderCap}},
+			wantFinalArgs: []string{quoteDenseUnderCap},
 		},
 		{
-			name:            "complex quote-dense heredoc within 32 KiB after shell escaping stays inline",
-			args:            []string{"cat", "<<EOF"},
-			heredocs:        []RunHeredoc{{Name: "EOF", Content: quoteDenseUnderCap}},
-			wantFinalArgs:   []string{"cat <<EOF\n" + quoteDenseUnderCap + "\nEOF"},
-			wantDisplayArgs: []string{"cat", "<<EOF"},
+			name:          "complex quote-dense heredoc within 32 KiB after shell escaping stays inline",
+			args:          []string{"cat", "<<EOF"},
+			heredocs:      []RunHeredoc{{Name: "EOF", Content: quoteDenseUnderCap}},
+			wantFinalArgs: []string{"cat <<EOF\n" + quoteDenseUnderCap + "\nEOF"},
 		},
 		{
-			name:            "bare heredoc at exact 32 KiB post-escape boundary stays inline",
-			args:            []string{"<<EOF"},
-			heredocs:        []RunHeredoc{{Name: "EOF", Content: exactBoundaryInline}},
-			wantFinalArgs:   []string{exactBoundaryInline},
-			wantDisplayArgs: []string{"<<EOF"},
+			name:          "bare heredoc at exact 32 KiB post-escape boundary stays inline",
+			args:          []string{"<<EOF"},
+			heredocs:      []RunHeredoc{{Name: "EOF", Content: exactBoundaryInline}},
+			wantFinalArgs: []string{exactBoundaryInline},
 		},
 		{
 			name:            "bare heredoc 1 byte over 32 KiB post-escape boundary mounts script",
 			args:            []string{"<<EOF"},
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: exactBoundaryMounted}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
-			wantDisplayArgs: []string{"<<EOF"},
 			wantScriptMount: exactBoundaryMounted,
 		},
 	}
@@ -843,11 +852,10 @@ func TestSetupHeredocRun(t *testing.T) {
 				WithEntrypoint: tt.withEntrypoint,
 			}
 
-			finalArgs, displayArgs, err := c.setupHeredocRun(&opts)
+			finalArgs, err := c.setupHeredocRun(&opts, tt.entrypoint)
 			require.NoError(t, err)
 			assert.True(t, opts.WithShell)
 			assert.Equal(t, tt.wantFinalArgs, finalArgs)
-			assert.Equal(t, tt.wantDisplayArgs, displayArgs)
 
 			if tt.wantScriptMount == "" {
 				assert.Empty(t, opts.extraRunOpts)
@@ -870,9 +878,9 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 		tmpSubdir          string
 		wantFileContent    string
 		args               []string
+		entrypoint         []string
 		heredocs           []RunHeredoc
 		wantLeadingArgs    []string
-		wantDisplayArgs    []string
 		withEntrypoint     bool
 		useCleanCollection bool
 		wantQuotedDiffers  bool
@@ -881,10 +889,11 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 			name:               "nil CleanCollection quotes TMPDIR spaces for bare WithEntrypoint script",
 			tmpSubdir:          "dir with spaces",
 			args:               []string{"<<EOF"},
+			entrypoint:         []string{"python3"},
 			withEntrypoint:     true,
 			heredocs:           []RunHeredoc{{Name: "EOF", Content: "print('local')\n"}},
 			useCleanCollection: false,
-			wantDisplayArgs:    []string{"<<EOF"},
+			wantLeadingArgs:    []string{"python3"},
 			wantFileContent:    "print('local')\n",
 			wantQuotedDiffers:  true,
 		},
@@ -892,10 +901,11 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 			name:               "non-nil CleanCollection removes temp script on Close",
 			tmpSubdir:          "dir with spaces",
 			args:               []string{"<<EOF"},
+			entrypoint:         []string{"python3"},
 			withEntrypoint:     true,
 			heredocs:           []RunHeredoc{{Name: "EOF", Content: "echo cleaned\n"}},
 			useCleanCollection: true,
-			wantDisplayArgs:    []string{"<<EOF"},
+			wantLeadingArgs:    []string{"python3"},
 			wantFileContent:    "echo cleaned\n",
 			wantQuotedDiffers:  true,
 		},
@@ -906,7 +916,6 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 			useCleanCollection: true,
 			heredocs:           []RunHeredoc{{Name: "EOF", Content: bigBody}},
 			wantLeadingArgs:    []string{shellPath},
-			wantDisplayArgs:    []string{"<<EOF"},
 			wantFileContent:    bigBody,
 			wantQuotedDiffers:  false,
 		},
@@ -916,7 +925,6 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 			args:               []string{"<<-EOF"},
 			useCleanCollection: true,
 			heredocs:           []RunHeredoc{{Name: "EOF", Content: "\t#!/bin/sh\r\n\ttrue\r\n", Chomp: true}},
-			wantDisplayArgs:    []string{"<<-EOF"},
 			wantFileContent:    "#!/bin/sh\ntrue\n",
 			wantQuotedDiffers:  false,
 		},
@@ -943,10 +951,9 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 				WithEntrypoint: tt.withEntrypoint,
 			}
 
-			finalArgs, displayArgs, err := c.setupHeredocRun(&opts)
+			finalArgs, err := c.setupHeredocRun(&opts, tt.entrypoint)
 			require.NoError(t, err)
 			assert.True(t, opts.WithShell)
-			assert.Equal(t, tt.wantDisplayArgs, displayArgs)
 
 			matches, err := filepath.Glob(filepath.Join(tmpDir, "earth-heredoc-script-*"))
 			require.NoError(t, err)
@@ -981,17 +988,22 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 func TestInternalRun_Heredoc(t *testing.T) {
 	t.Parallel()
 
+	bigBody := strings.Repeat("echo line\n", 3500)
+
 	tests := []struct {
 		name               string
 		buildArgKey        string
 		buildArgVal        string
 		wantCmdContains    string
+		wantCmdNotContains string
 		wantExportContains string
+		wantScriptMount    string
 		entrypoint         []string
 		args               []string
 		heredocs           []RunHeredoc
 		withEntrypoint     bool
 		noCache            bool
+		wantNoScriptMount  bool
 	}{
 		{
 			name:           "entrypoint slice backing array is not mutated and raw script runs under entrypoint",
@@ -1027,6 +1039,44 @@ func TestInternalRun_Heredoc(t *testing.T) {
 			wantCmdContains: shellescape.Quote(
 				"python3 -c 'import sys; exec(open(sys.argv[1]).read())' /dev/pipes/earth-heredoc-script",
 			),
+		},
+		{
+			name:           "bare WithEntrypoint with empty entrypoint takes normal inline shell path",
+			withEntrypoint: true,
+			args:           []string{"<<EOF"},
+			heredocs: []RunHeredoc{{
+				Name:    "EOF",
+				Content: "echo inline\n",
+			}},
+			wantCmdContains:   "'echo inline\n'",
+			wantNoScriptMount: true,
+		},
+		{
+			name:           "complex WithEntrypoint below 32 KiB prepends quoted entrypoint inline",
+			entrypoint:     []string{"python3", "-c", "import sys; exec(sys.stdin.read())"},
+			withEntrypoint: true,
+			args:           []string{"arg1", "<<EOF"},
+			heredocs: []RunHeredoc{{
+				Name:    "EOF",
+				Content: "print(1)\n",
+			}},
+			wantCmdContains: shellescape.Quote(
+				"python3 -c 'import sys; exec(sys.stdin.read())' arg1 <<EOF\nprint(1)\nEOF",
+			),
+			wantNoScriptMount: true,
+		},
+		{
+			name:           "complex WithEntrypoint over 32 KiB mounts script and runs /bin/sh directly",
+			entrypoint:     []string{"my tool", "--flag"},
+			withEntrypoint: true,
+			args:           []string{"arg1", "<<EOF"},
+			heredocs: []RunHeredoc{{
+				Name:    "EOF",
+				Content: bigBody,
+			}},
+			wantCmdContains:    shellPath + " /dev/pipes/earth-heredoc-script",
+			wantCmdNotContains: "'my tool' --flag " + shellPath,
+			wantScriptMount:    "'my tool' --flag arg1 <<EOF\n" + bigBody + "EOF",
 		},
 		{
 			name:        "complex script-mode heredoc with no-cache exports build arg and passes UUID as shell $0",
@@ -1101,8 +1151,21 @@ func TestInternalRun_Heredoc(t *testing.T) {
 			assert.Equal(t, "-c", execArgs[1])
 			assert.Contains(t, execArgs[2], tt.wantCmdContains)
 
+			if tt.wantCmdNotContains != "" {
+				assert.NotContains(t, execArgs[2], tt.wantCmdNotContains)
+			}
+
 			if tt.wantExportContains != "" {
 				assert.Contains(t, execArgs[2], tt.wantExportContains)
+			}
+
+			if tt.wantNoScriptMount {
+				assert.Empty(t, ops.mkfiles)
+			}
+
+			if tt.wantScriptMount != "" {
+				require.Len(t, ops.mkfiles, 1)
+				assert.Equal(t, tt.wantScriptMount, string(ops.mkfiles[0].GetData()))
 			}
 
 			if tt.noCache {

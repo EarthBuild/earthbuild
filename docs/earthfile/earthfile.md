@@ -659,7 +659,7 @@ FILE2
 Heredocs in `COPY` support leading tab stripping (`<<-EOF`), optional whitespace after `<<` or `<<-` (`<< EOF`, `<<- EOF`), and delimiter quoting (`<<'EOF'`):
 
 * `<<-EOF` strips leading tab (`\t`) characters from each line.
-* `<<EOF` (without quotes) expands active `EarthBuild` variables (`$ARG`, `$LET`, `$ENV`, and built-in variables) at build time using Dockerfile heredoc rules: quotes are kept verbatim, backslash escapes (`\\`, `\$`, `\` followed by newline) are interpreted, and `$(...)` expressions are kept literal without running shell commands.
+* `<<EOF` (without quotes) expands active `EarthBuild` variables (`$ARG`, `$LET`, `$ENV`, and built-in variables) at build time using Dockerfile heredoc rules: quotes are kept verbatim, backslash escapes (`\\`, `\$`, and `\` before other characters) strip the leading `\` without line-joining, and `$(...)` expressions are kept literal without running shell commands.
 * `<<'EOF'` or `<<"EOF"` (quoted delimiter) suppresses variable expansion and escape processing, writing content verbatim (useful for templates or scripts that use `$VAR` syntax).
 
 ##### Constraints

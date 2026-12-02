@@ -198,9 +198,10 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		wantErr string
-		cmd     earthfile.Command
+		name      string
+		wantErr   string
+		localFile string
+		cmd       earthfile.Command
 	}{
 		{
 			name: "single heredoc source skips disk stat",
@@ -220,6 +221,28 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Heredocs: []earthfile.Heredoc{
 					{Name: "app.conf", Content: "key=v1\n"},
 					{Name: "init.sh", Content: "#!/bin/sh\n"},
+				},
+			},
+		},
+		{
+			name:      "mixed local file and heredoc hashes existing local file and skips heredoc decl",
+			localFile: "local.txt",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdCopy,
+				Args: []string{"local.txt", "<<EOF", "/dest/"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "inline\n"},
+				},
+			},
+		},
+		{
+			name:    "mixed missing local file and heredoc stats disk and returns error",
+			wantErr: "failed to stat file",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdCopy,
+				Args: []string{"missing.txt", "<<EOF", "/dest/"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "inline\n"},
 				},
 			},
 		},
@@ -269,8 +292,13 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			dir := t.TempDir()
+			if tt.localFile != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, tt.localFile), []byte("local\n"), 0o600))
+			}
+
 			target := domain.Target{
-				LocalPath: t.TempDir(),
+				LocalPath: dir,
 				Target:    "build",
 			}
 			l := &loader{
@@ -450,6 +478,18 @@ func TestHashCommand_HeredocInvariants(t *testing.T) {
 			},
 		},
 		{
+			name:      "RUN FileDescriptor mutation changes hash",
+			wantHash:  baseRunHash,
+			wantEqual: false,
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"<<EOF"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", FileDescriptor: 3, Content: "echo v1\n", Chomp: false, Expand: true},
+				},
+			},
+		},
+		{
 			name:      "COPY content mutation changes hash",
 			wantHash:  baseCopyHash,
 			wantEqual: false,
@@ -572,6 +612,24 @@ build:
     COPY <<<localfile /dest
 `
 
+	const mixedCopyEarthfile = `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    COPY local.txt <<EOF /dest/
+inline
+EOF
+`
+
+	const fdRunEarthfileBase = `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    RUN 3<<IN1 cat <&3
+hello
+IN1
+`
+
 	tests := []struct {
 		name         string
 		before       targetFixture
@@ -625,6 +683,26 @@ build:
 			after: targetFixture{
 				earthfile: localTripleAngleEarthfile,
 				files:     map[string]string{"<<<localfile": "updated-bytes\n"},
+			},
+			wantSameHash: false,
+		},
+		{
+			name: "modifying local file in mixed COPY changes target hash",
+			before: targetFixture{
+				earthfile: mixedCopyEarthfile,
+				files:     map[string]string{"local.txt": "v1\n"},
+			},
+			after: targetFixture{
+				earthfile: mixedCopyEarthfile,
+				files:     map[string]string{"local.txt": "v2\n"},
+			},
+			wantSameHash: false,
+		},
+		{
+			name:   "changing FD prefix on RUN heredoc changes target hash",
+			before: targetFixture{earthfile: fdRunEarthfileBase},
+			after: targetFixture{
+				earthfile: strings.ReplaceAll(fdRunEarthfileBase, "3", "4"),
 			},
 			wantSameHash: false,
 		},

@@ -1,6 +1,9 @@
 package inputgraph
 
 import (
+	"math"
+	"strconv"
+
 	"github.com/EarthBuild/earthbuild/internal/earthfile"
 )
 
@@ -45,6 +48,13 @@ func (l *loader) hashCommand(c earthfile.Command) {
 		for _, h := range c.Heredocs {
 			l.hasher.HashString(h.Name)
 			l.hasher.HashString(h.Content)
+
+			if h.FileDescriptor <= math.MaxInt {
+				l.hasher.HashInt(int(h.FileDescriptor))
+			} else {
+				l.hasher.HashString(strconv.FormatUint(uint64(h.FileDescriptor), 10))
+			}
+
 			l.hasher.HashBool(h.Chomp)
 			l.hasher.HashBool(h.Expand)
 		}

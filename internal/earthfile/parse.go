@@ -700,28 +700,30 @@ func (p *parser) parseCommand() (Command, error) {
 		}
 	}
 
-	var heredocs []Heredoc
+	if CanContainHeredoc(cmd.Name) {
+		var heredocs []Heredoc
 
-	for p.peek().Typ == itemHeredoc {
-		hTok := p.next()
-		hLoc := tokenLocation(p.lex.name, hTok)
-		hLoc.EndLine = hTok.Line + strings.Count(hTok.Val, "\n")
-		heredocs = append(heredocs, Heredoc{
-			SourceLocation: hLoc,
-			Content:        hTok.Val,
-		})
-		endLoc = hLoc
-	}
+		for p.peek().Typ == itemHeredoc {
+			hTok := p.next()
+			hLoc := tokenLocation(p.lex.name, hTok)
+			hLoc.EndLine = hTok.Line + strings.Count(hTok.Val, "\n")
+			heredocs = append(heredocs, Heredoc{
+				SourceLocation: hLoc,
+				Content:        hTok.Val,
+			})
+			endLoc = hLoc
+		}
 
-	if errTok := p.peek(); errTok.Typ == itemError {
-		p.next()
-		return cmd, p.errorf(errTok, "%s", errTok.Val)
-	}
+		if errTok := p.peek(); errTok.Typ == itemError {
+			p.next()
+			return cmd, p.errorf(errTok, "%s", errTok.Val)
+		}
 
-	if len(heredocs) > 0 {
-		err := p.validateAndAssignHeredocs(tok, &cmd, heredocs)
-		if err != nil {
-			return cmd, err
+		if len(heredocs) > 0 {
+			err := p.validateAndAssignHeredocs(tok, &cmd, heredocs)
+			if err != nil {
+				return cmd, err
+			}
 		}
 	}
 

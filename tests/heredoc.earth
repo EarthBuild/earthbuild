@@ -9,11 +9,17 @@ all:
     BUILD +test-run-heredoc-custom-interpreter
     BUILD +test-run-heredoc-shebang
     BUILD +test-run-heredoc-tab-chomp
+    BUILD +test-run-heredoc-tab-chomp-shebang
+    BUILD +test-run-heredoc-space-after-op
+    BUILD +test-run-heredoc-multi
+    BUILD +test-run-heredoc-stdin
     BUILD +test-run-heredoc-expansion
     BUILD +test-copy-heredoc
+    BUILD +test-copy-heredoc-expansion
     BUILD +test-copy-heredoc-quoted
     BUILD +test-copy-heredoc-tab-chomp
     BUILD +test-copy-chained-heredocs
+    BUILD +test-copy-mixed-heredoc
     BUILD +test-copy-heredoc-chmod-chown
     BUILD +test-run-heredoc-flags
     BUILD +test-with-docker-heredoc
@@ -46,17 +52,73 @@ test-run-heredoc-tab-chomp:
 EOF
     RUN test "$(cat ./chomped.txt)" = "chomped run"
 
+test-run-heredoc-tab-chomp-shebang:
+    RUN <<-EOF
+	#!/bin/sh
+	set -e
+	echo "chomped shebang" > ./chomped-shebang.txt
+EOF
+    RUN test "$(cat ./chomped-shebang.txt)" = "chomped shebang"
+
+test-run-heredoc-space-after-op:
+    RUN << EOF
+echo "space after op" > ./space-op.txt
+EOF
+    RUN <<- EOF
+	echo "space after chomp" > ./space-chomp.txt
+EOF
+    RUN test "$(cat ./space-op.txt)" = "space after op"
+    RUN test "$(cat ./space-chomp.txt)" = "space after chomp"
+
+test-run-heredoc-multi:
+    RUN cat <<EOF1 > ./multi1.txt; cat <<EOF2 > ./multi2.txt
+first
+EOF1
+second
+EOF2
+    RUN 3<<IN1 cat <&3 > ./fd3.txt
+fd three
+IN1
+    RUN test "$(cat ./multi1.txt)" = "first"
+    RUN test "$(cat ./multi2.txt)" = "second"
+    RUN test "$(cat ./fd3.txt)" = "fd three"
+
+test-run-heredoc-stdin:
+    RUN tee ./tee.txt <<EOF >/dev/null
+stdin via tee
+EOF
+    RUN test "$(cat ./tee.txt)" = "stdin via tee"
+
 test-run-heredoc-expansion:
     ARG MSG="expanded message"
     RUN <<EOF
-echo '$MSG' > ./expanded.txt
+set -e
+FOO=bar
+printf '%s' "$FOO" > ./local.txt
+false || true
+printf '%s' "$?" > ./status.txt
+printf 'created' > /tmp/created-in-script
+printf '%s' "$(cat /tmp/created-in-script)" > ./subshell.txt
+printf '%s' "$((1+2))" > ./arith.txt
+printf 'a\nb\n' > ./escape.txt
+printf '%s' "$MSG" > ./envmsg.txt
 EOF
-    RUN test "$(cat ./expanded.txt)" = "expanded message"
+    RUN test "$(cat ./local.txt)" = "bar"
+    RUN test "$(cat ./status.txt)" = "0"
+    RUN test "$(cat ./subshell.txt)" = "created"
+    RUN test "$(cat ./arith.txt)" = "3"
+    RUN test "$(cat ./escape.txt | tr '\n' ' ')" = "a b "
+    RUN test "$(cat ./envmsg.txt)" = "expanded message"
 
-    RUN <<'EOF'
-echo '$MSG' > ./quoted.txt
+    RUN cat <<EOF > ./cat-expanded.txt
+$MSG
 EOF
-    RUN test "$(cat ./quoted.txt)" = '$MSG'
+    RUN test "$(cat ./cat-expanded.txt)" = "expanded message"
+
+    RUN cat <<'EOF' > ./cat-quoted.txt
+$MSG
+EOF
+    RUN test "$(cat ./cat-quoted.txt)" = '$MSG'
 
 test-copy-heredoc:
     COPY <<EOF ./config.json
@@ -67,6 +129,23 @@ test-copy-heredoc:
 EOF
     RUN grep -q '"app": "earthbuild"' ./config.json
     RUN grep -q '"version": "1.0"' ./config.json
+
+test-copy-heredoc-expansion:
+    ARG VAR="expanded_val"
+    COPY <<EOF ./expanded-copy.txt
+"quotes preserved"
+'single quotes'
+$VAR
+$(CC)
+\\
+\$
+EOF
+    RUN grep -q '^"quotes preserved"$' ./expanded-copy.txt
+    RUN grep -q "^'single quotes'$" ./expanded-copy.txt
+    RUN grep -q '^expanded_val$' ./expanded-copy.txt
+    RUN grep -q '^\$(CC)$' ./expanded-copy.txt
+    RUN grep -q '^\\$' ./expanded-copy.txt
+    RUN grep -q '^\$$' ./expanded-copy.txt
 
 test-copy-heredoc-quoted:
     ARG VAR="should_not_expand"
@@ -95,6 +174,13 @@ FILE2
     RUN test "$(cat ./chained/FILE1)" = "content of file 1"
     RUN test "$(cat ./chained/FILE2)" = "content of file 2"
 
+test-copy-mixed-heredoc:
+    COPY local.txt <<EOF /mixed/
+from heredoc
+EOF
+    RUN test "$(cat /mixed/local.txt)" = "from local"
+    RUN test "$(cat /mixed/EOF)" = "from heredoc"
+
 test-copy-heredoc-chmod-chown:
     COPY --chmod 755 --chown 1000:1000 <<EOF ./script.sh
 #!/bin/sh
@@ -115,7 +201,7 @@ test-with-docker-heredoc:
     FROM earthbuild/dind:alpine-3.24-docker-29.9.2-r0
     WORKDIR /test
     WITH DOCKER
-        RUN <<'EOF' first-arg "second arg"
+        RUN sh -s first-arg "second arg" <<'EOF'
 docker info >/dev/null
 printf '%s|%s' "$1" "$2" > ./wd-heredoc.txt
 EOF

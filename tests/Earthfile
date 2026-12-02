@@ -1216,6 +1216,7 @@ for:
 
 heredoc:
     COPY heredoc.earth ./Earthfile
+    RUN printf 'from local\n' > ./local.txt
     RUN sed 's/$/\r/' ./Earthfile > ./heredoc-crlf.earth
     RUN printf '%s\r\n' \
         'VERSION 0.8' \
@@ -1243,11 +1244,7 @@ heredoc:
         'cp ./crlf-check.earth ./Earthfile' \
         'earth --config "$earth_config" +test-crlf' \
         > /tmp/test-heredoc-script && chmod +x /tmp/test-heredoc-script
-    ENV EARTH_EXEC_CMD="/tmp/test-heredoc-script"
-    RUN --privileged \
-        --entrypoint \
-        --mount=type=tmpfs,target=/tmp/earthbuild \
-        -- --allow-privileged
+    DO +RUN_EARTH --exec_cmd=/tmp/test-heredoc-script
 
 first-command:
     DO +RUN_EARTH --earthfile=first-command.earth --target=+all-positive

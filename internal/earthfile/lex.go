@@ -1690,7 +1690,7 @@ func lexHeredocBodies(l *lexer) stateFn {
 	l.pendingHeredocs = l.pendingHeredocs[1:]
 
 	if len(l.pendingHeredocs) == 0 {
-		l.pendingHeredocs = l.pendingHeredocs[:0]
+		l.pendingHeredocs = nil
 	}
 
 	startLine := l.line

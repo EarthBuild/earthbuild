@@ -4006,17 +4006,7 @@ func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) (
 		sb.WriteString(h.Name)
 	}
 
-	full := sb.String()
-	if fitsInlineHeredoc(full) {
-		return []string{full}, nil
-	}
-
-	scriptPath, err := c.mountHeredocScript(opts, full)
-	if err != nil {
-		return nil, err
-	}
-
-	return []string{shellPath, shellescape.Quote(scriptPath)}, nil
+	return c.runShellHeredoc(opts, sb.String())
 }
 
 func (c *Converter) setupBareHeredocRun(opts *ConvertRunOpts, quotedEntrypoint []string) ([]string, error) {
@@ -4027,7 +4017,7 @@ func (c *Converter) setupBareHeredocRun(opts *ConvertRunOpts, quotedEntrypoint [
 		content = earthfile.ChompHeredocContent(content)
 	}
 
-	hasEntrypoint := opts.WithEntrypoint && len(quotedEntrypoint) > 0
+	hasEntrypoint := len(quotedEntrypoint) > 0
 	if strings.HasPrefix(content, "#!") || hasEntrypoint {
 		scriptPath, err := c.mountHeredocScript(opts, content)
 		if err != nil {
@@ -4042,11 +4032,15 @@ func (c *Converter) setupBareHeredocRun(opts *ConvertRunOpts, quotedEntrypoint [
 		return []string{quotedScriptPath}, nil
 	}
 
-	if fitsInlineHeredoc(content) {
-		return []string{content}, nil
+	return c.runShellHeredoc(opts, content)
+}
+
+func (c *Converter) runShellHeredoc(opts *ConvertRunOpts, script string) ([]string, error) {
+	if fitsInlineHeredoc(script) {
+		return []string{script}, nil
 	}
 
-	scriptPath, err := c.mountHeredocScript(opts, content)
+	scriptPath, err := c.mountHeredocScript(opts, script)
 	if err != nil {
 		return nil, err
 	}

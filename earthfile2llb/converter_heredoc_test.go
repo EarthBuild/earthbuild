@@ -475,6 +475,29 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			wantCustomName:  "COPY <<app.conf /etc/app.conf",
 			wantFileOpCount: 3,
 		},
+		{
+			name:            "empty destination resolves flat heredoc relative to WORKDIR",
+			workdir:         "/app",
+			files:           []HeredocFile{{Name: "EOF", Content: "hello\n"}},
+			dest:            "",
+			wantMkfiles:     []string{"/EOF"},
+			wantCopySrcs:    []string{"/EOF"},
+			wantCopyDests:   []string{"/app/"},
+			wantCustomName:  "COPY <<EOF ",
+			wantFileOpCount: 2,
+		},
+		{
+			name:            "empty destination resolves nested heredoc relative to WORKDIR",
+			workdir:         "/app",
+			files:           []HeredocFile{{Name: "sub/app.conf", Content: "nested\n"}},
+			dest:            "",
+			wantMkdirs:      []string{"/sub"},
+			wantMkfiles:     []string{"/sub/app.conf"},
+			wantCopySrcs:    []string{"/sub/app.conf"},
+			wantCopyDests:   []string{"/app/sub/app.conf"},
+			wantCustomName:  "COPY <<sub/app.conf ",
+			wantFileOpCount: 2,
+		},
 	}
 
 	for _, tt := range tests {

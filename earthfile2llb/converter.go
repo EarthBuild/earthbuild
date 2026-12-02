@@ -912,7 +912,9 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 	destIsDir := opts.Dest == "" || opts.Dest == "." || strings.HasSuffix(opts.Dest, "/") || totalSrcs > 1
 
 	destAdjusted := opts.Dest
-	if destIsDir && !strings.HasSuffix(destAdjusted, "/") {
+	if destAdjusted == "" {
+		destAdjusted = "./"
+	} else if destIsDir && !strings.HasSuffix(destAdjusted, "/") {
 		destAdjusted += "/"
 	}
 

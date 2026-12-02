@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -281,6 +282,7 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 		wantUser         string
 		wantGroup        string
 		wantCustomName   string
+		wantMatchTarget  string
 		wantErr          string
 		files            []HeredocFile
 		localSrcs        []string
@@ -537,6 +539,20 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			wantCustomName:  "COPY --if-exists файл.txt <<EOF /dest/",
 			wantFileOpCount: 2,
 		},
+		{
+			name:            "if-exists escapes leading caret in literal local src",
+			localSrcs:       []string{"^file.txt"},
+			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
+			displaySrcs:     []string{"^file.txt", "<<EOF"},
+			dest:            "/dest/",
+			ifExists:        true,
+			wantMkfiles:     []string{"/EOF"},
+			wantCopySrcs:    []string{`/[\^]file.txt`, "/EOF"},
+			wantCopyDests:   []string{"/dest/", "/dest/"},
+			wantCustomName:  "COPY --if-exists ^file.txt <<EOF /dest/",
+			wantMatchTarget: "^file.txt",
+			wantFileOpCount: 2,
+		},
 	}
 
 	for _, tt := range tests {
@@ -612,6 +628,14 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			assert.Equal(t, tt.wantMkfiles, gotMkfiles)
 			assert.Equal(t, tt.wantCopySrcs, gotCopySrcs)
 			assert.Equal(t, tt.wantCopyDests, gotCopyDests)
+
+			if tt.wantMatchTarget != "" {
+				require.NotEmpty(t, gotCopySrcs)
+
+				matched, matchErr := path.Match(strings.TrimPrefix(gotCopySrcs[0], "/"), tt.wantMatchTarget)
+				require.NoError(t, matchErr)
+				assert.True(t, matched)
+			}
 
 			if tt.wantFileOpCount > 0 {
 				assert.Equal(t, tt.wantFileOpCount, ops.fileOpVertices)

@@ -1054,7 +1054,7 @@ func (c *Converter) appendLocalCopyActions(
 
 			if len(src) > 0 && !containsWildcards(src) {
 				r, size := utf8.DecodeRuneInString(src)
-				if r == '\\' || r == ']' {
+				if r == '\\' || r == ']' || r == '^' {
 					src = fmt.Sprintf("[\\%c]%s", r, src[size:])
 				} else {
 					src = fmt.Sprintf("[%c]%s", r, src[size:])

@@ -914,7 +914,13 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 	heredocState := pllb.Scratch().File(heredocFA)
 
 	totalSrcs := len(opts.LocalSrcs) + len(opts.Files)
-	destIsDir := opts.Dest == "" || opts.Dest == "." || strings.HasSuffix(opts.Dest, "/") || totalSrcs > 1
+	destIsDir := opts.Dest == "" ||
+		opts.Dest == "." ||
+		opts.Dest == ".." ||
+		strings.HasSuffix(opts.Dest, "/") ||
+		strings.HasSuffix(opts.Dest, "/.") ||
+		strings.HasSuffix(opts.Dest, "/..") ||
+		totalSrcs > 1
 
 	destAdjusted := opts.Dest
 	if destAdjusted == "" {

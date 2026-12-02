@@ -2997,6 +2997,16 @@ func TestParse_HeredocTerminatorRules(t *testing.T) {
 			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF\n\tEOF\n",
 			wantErr:   `unterminated heredoc "EOF"`,
 		},
+		{
+			name:      "two-heredoc RUN with second unterminated reports lexer error",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN cat <<EOF1 <<EOF2\none\nEOF1\ntwo\n",
+			wantErr:   `unterminated heredoc "EOF2" (opened at line 3)`,
+		},
+		{
+			name:      "two-heredoc COPY with second unterminated reports lexer error",
+			earthfile: "VERSION 0.8\nbuild:\n  COPY <<EOF1 <<EOF2 /dest/\none\nEOF1\ntwo\n",
+			wantErr:   `unterminated heredoc "EOF2" (opened at line 3)`,
+		},
 	}
 
 	for _, tt := range tests {

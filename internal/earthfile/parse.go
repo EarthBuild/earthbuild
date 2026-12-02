@@ -713,6 +713,11 @@ func (p *parser) parseCommand() (Command, error) {
 		endLoc = hLoc
 	}
 
+	if errTok := p.peek(); errTok.Typ == itemError {
+		p.next()
+		return cmd, p.errorf(errTok, "%s", errTok.Val)
+	}
+
 	if len(heredocs) > 0 {
 		err := p.validateAndAssignHeredocs(tok, &cmd, heredocs)
 		if err != nil {

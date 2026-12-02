@@ -700,15 +700,6 @@ func (p *parser) parseCommand() (Command, error) {
 		}
 	}
 
-	if cmd.Name != CmdRun && cmd.Name != CmdCopy &&
-		cmd.Name != CmdEnv && cmd.Name != CmdArg && cmd.Name != CmdSet && cmd.Name != CmdLet {
-		for _, arg := range cmd.Args {
-			if _, ok := ParseHeredocDecl(arg); ok {
-				return cmd, p.errorf(tok, "heredocs are only supported for RUN and COPY commands")
-			}
-		}
-	}
-
 	var heredocs []Heredoc
 
 	for p.peek().Typ == itemHeredoc {
@@ -723,7 +714,7 @@ func (p *parser) parseCommand() (Command, error) {
 	}
 
 	if len(heredocs) > 0 {
-		err := validateAndAssignHeredocs(tok, &cmd, heredocs, p)
+		err := p.validateAndAssignHeredocs(tok, &cmd, heredocs)
 		if err != nil {
 			return cmd, err
 		}
@@ -735,15 +726,7 @@ func (p *parser) parseCommand() (Command, error) {
 	return cmd, nil
 }
 
-func validateAndAssignHeredocs(tok item, cmd *Command, heredocs []Heredoc, p *parser) error {
-	if cmd.Name != CmdRun && cmd.Name != CmdCopy {
-		return p.errorf(tok, "heredocs are only supported for RUN and COPY commands")
-	}
-
-	if cmd.ExecMode {
-		return p.errorf(tok, "heredocs are not supported in exec form")
-	}
-
+func (p *parser) validateAndAssignHeredocs(tok item, cmd *Command, heredocs []Heredoc) error {
 	if cmd.Name == CmdCopy && len(cmd.Args) > 0 {
 		if _, ok := ParseHeredocDecl(cmd.Args[len(cmd.Args)-1]); ok {
 			return p.errorf(tok, "COPY cannot accept a heredoc as a destination")

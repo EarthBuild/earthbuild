@@ -164,18 +164,51 @@ build:
 			},
 		},
 		{
-			note: "it rejects heredoc on unsupported commands",
+			note: "it ignores heredoc-like syntax on non-RUN/COPY and exec-form commands",
 			earthfile: `
 VERSION 0.8
 
 build:
     WORKDIR <<EOF
-    content
-    EOF
+    CMD ["echo", "<<EOF"]
+    ENTRYPOINT ["app", "<<banner>>"]
+    VOLUME ["<<vol>>"]
+    LABEL msg=<<hello>>
+    RUN ["<<EOF"]
 `,
-			check: func(r *require.Assertions, _ Tree, err error) {
-				r.Error(err)
-				r.Contains(err.Error(), "heredocs are only supported for RUN and COPY commands")
+			check: func(r *require.Assertions, s Tree, err error) {
+				r.NoError(err)
+				r.Len(s.Targets, 1)
+				recipe := s.Targets[0].Recipe
+				r.Len(recipe, 6)
+
+				r.Equal(CmdWorkdir, recipe[0].Command.Name)
+				r.Equal([]string{"<<EOF"}, recipe[0].Command.Args)
+				r.Empty(recipe[0].Command.Heredocs)
+
+				r.Equal(CmdCmd, recipe[1].Command.Name)
+				r.True(recipe[1].Command.ExecMode)
+				r.Equal([]string{"echo", "<<EOF"}, recipe[1].Command.Args)
+				r.Empty(recipe[1].Command.Heredocs)
+
+				r.Equal(CmdEntrypoint, recipe[2].Command.Name)
+				r.True(recipe[2].Command.ExecMode)
+				r.Equal([]string{"app", "<<banner>>"}, recipe[2].Command.Args)
+				r.Empty(recipe[2].Command.Heredocs)
+
+				r.Equal(CmdVolume, recipe[3].Command.Name)
+				r.True(recipe[3].Command.ExecMode)
+				r.Equal([]string{"<<vol>>"}, recipe[3].Command.Args)
+				r.Empty(recipe[3].Command.Heredocs)
+
+				r.Equal(CmdLabel, recipe[4].Command.Name)
+				r.Equal([]string{"msg", "=", "<<hello>>"}, recipe[4].Command.Args)
+				r.Empty(recipe[4].Command.Heredocs)
+
+				r.Equal(CmdRun, recipe[5].Command.Name)
+				r.True(recipe[5].Command.ExecMode)
+				r.Equal([]string{"<<EOF"}, recipe[5].Command.Args)
+				r.Empty(recipe[5].Command.Heredocs)
 			},
 		},
 		{
@@ -2658,13 +2691,13 @@ func TestValidateAndAssignHeredocs(t *testing.T) {
 		heredocs []Heredoc
 	}{
 		{
-			name: "rejects exec form",
+			name: "rejects COPY heredoc destination",
 			cmd: &Command{
-				Name:     CmdRun,
-				ExecMode: true,
+				Name: CmdCopy,
+				Args: []string{"/foo", "<<EOF"},
 			},
-			heredocs: []Heredoc{{Name: "EOF", Content: "echo hello"}},
-			wantErr:  "heredocs are not supported in exec form",
+			heredocs: []Heredoc{{Content: "hello\n"}},
+			wantErr:  "COPY cannot accept a heredoc as a destination",
 		},
 		{
 			name: "rejects declaration count mismatch",
@@ -2685,7 +2718,7 @@ func TestValidateAndAssignHeredocs(t *testing.T) {
 			t.Parallel()
 
 			p := &parser{lex: &lexer{name: "Earthfile"}}
-			err := validateAndAssignHeredocs(item{}, tt.cmd, tt.heredocs, p)
+			err := p.validateAndAssignHeredocs(item{}, tt.cmd, tt.heredocs)
 			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}

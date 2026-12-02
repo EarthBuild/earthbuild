@@ -27,9 +27,14 @@ func ParseArgs(command string, data any, args []string) ([]string, error) {
 	return ParseArgsWithValueModifier(command, data, args, nil)
 }
 
+func isHeredocDecl(arg string) bool {
+	_, ok := earthfile.ParseHeredocDecl(arg)
+	return ok
+}
+
 // ParseArgsCleaned parses arguments properly handling quoting rules.
 func ParseArgsCleaned(cmdName string, opts any, args []string) ([]string, error) {
-	processed := stringutil.ProcessParamsAndQuotes(args)
+	processed := stringutil.ProcessParamsAndQuotesWithAtomic(args, isHeredocDecl)
 	return ParseArgs(cmdName, opts, processed)
 }
 
@@ -37,7 +42,7 @@ func ParseArgsCleaned(cmdName string, opts any, args []string) ([]string, error)
 func ParseArgsWithValueModifierCleaned(
 	cmdName string, opts any, args []string, argumentModFunc ArgumentModFunc,
 ) ([]string, error) {
-	processed := stringutil.ProcessParamsAndQuotes(args)
+	processed := stringutil.ProcessParamsAndQuotesWithAtomic(args, isHeredocDecl)
 	return ParseArgsWithValueModifier(cmdName, opts, processed, argumentModFunc)
 }
 

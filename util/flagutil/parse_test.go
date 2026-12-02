@@ -358,3 +358,53 @@ func TestParseArgArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestParseArgsCleaned_HeredocDelimiters(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{
+			name: "escaped single quote in unquoted delimiter",
+			args: []string{`<<eo\'f`, "/dest"},
+			want: []string{`<<eo\'f`, "/dest"},
+		},
+		{
+			name: "mixed quoted segment and escaped single quote",
+			args: []string{`<<'e'o\'f`, "/dest"},
+			want: []string{`<<'e'o\'f`, "/dest"},
+		},
+		{
+			name: "escaped double quote inside double-quoted delimiter",
+			args: []string{`<<"a\"b"`, "/dest"},
+			want: []string{`<<"a\"b"`, "/dest"},
+		},
+		{
+			name: "unescaped paren in heredoc delimiter",
+			args: []string{"<<(a", "/dest"},
+			want: []string{"<<(a", "/dest"},
+		},
+		{
+			name: "mid-token unescaped paren in heredoc delimiter",
+			args: []string{"<<foo(bar", "/dest"},
+			want: []string{"<<foo(bar", "/dest"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts struct {
+				Chmod string `long:"chmod"`
+			}
+
+			got, err := ParseArgsCleaned("COPY", &opts, tt.args)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

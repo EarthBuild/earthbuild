@@ -718,3 +718,118 @@ IN1
 		})
 	}
 }
+
+func TestHashTarget_HeredocEscapedAndParenDelimiters(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		earthfile string
+		oldBody   string
+		newBody   string
+	}{
+		{
+			name: "COPY escaped single quote delimiter",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    COPY <<eo\'f /dest
+hello
+eo'f
+`,
+			oldBody: "hello",
+			newBody: "updated",
+		},
+		{
+			name: "COPY mixed single quote and escaped quote delimiter",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    COPY <<'e'o\'f /dest
+hello
+eo'f
+`,
+			oldBody: "hello",
+			newBody: "updated",
+		},
+		{
+			name: "COPY escaped double quote inside double-quoted delimiter",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    COPY <<"a\"b" /dest
+hello
+a"b
+`,
+			oldBody: "hello",
+			newBody: "updated",
+		},
+		{
+			name: "COPY single-quoted space delimiter",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    COPY <<'one two' /dest
+hello
+one two
+`,
+			oldBody: "hello",
+			newBody: "updated",
+		},
+		{
+			name: "COPY single-quoted space-padded delimiter",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    COPY <<' EOF ' /dest
+hello
+ EOF 
+`,
+			oldBody: "hello",
+			newBody: "updated",
+		},
+		{
+			name: "COPY unescaped paren delimiter",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    COPY <<(a /dest
+hello
+(a
+`,
+			oldBody: "hello",
+			newBody: "updated",
+		},
+		{
+			name: "RUN escaped single quote delimiter with command",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    RUN <<eo\'f sh
+echo hi
+eo'f
+`,
+			oldBody: "echo hi",
+			newBody: "echo bye",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			beforeHash := writeAndHashTarget(t, targetFixture{earthfile: tt.earthfile})
+			afterHash := writeAndHashTarget(t, targetFixture{
+				earthfile: strings.Replace(tt.earthfile, tt.oldBody, tt.newBody, 1),
+			})
+			assert.NotEqual(t, beforeHash, afterHash)
+		})
+	}
+}

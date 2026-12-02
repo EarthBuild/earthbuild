@@ -7,6 +7,13 @@ import "strings"
 //
 // For example "hello ", "wor(", "ld)" becomes "hello ", "wor( ld)".
 func ProcessParamsAndQuotes(args []string) []string {
+	return ProcessParamsAndQuotesWithAtomic(args, nil)
+}
+
+// ProcessParamsAndQuotesWithAtomic behaves like ProcessParamsAndQuotes, except
+// when not inside an open quote or parenthesis, any arg for which isAtomic
+// returns true is appended verbatim without scanning its quotes or parens.
+func ProcessParamsAndQuotesWithAtomic(args []string, isAtomic func(string) bool) []string {
 	var (
 		openQuote rune
 		sb        strings.Builder
@@ -14,9 +21,26 @@ func ProcessParamsAndQuotes(args []string) []string {
 	)
 
 	for i, arg := range args {
+		if openQuote == 0 && isAtomic != nil && isAtomic(arg) {
+			merged = append(merged, arg)
+			continue
+		}
+
 		sb.WriteString(arg)
 
+		escaped := false
+
 		for _, ch := range arg {
+			if escaped {
+				escaped = false
+				continue
+			}
+
+			if openQuote != '\'' && ch == '\\' {
+				escaped = true
+				continue
+			}
+
 			if openQuote == 0 {
 				if ch == '"' || ch == '\'' || ch == '(' {
 					openQuote = ch

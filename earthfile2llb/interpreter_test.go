@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/EarthBuild/earthbuild/domain"
 	"github.com/EarthBuild/earthbuild/earthfile2llb/cmdopts"
 	"github.com/EarthBuild/earthbuild/internal/earthfile"
 	"github.com/EarthBuild/earthbuild/util/llbutil/llbfactory"
@@ -344,4 +345,158 @@ func TestProcessCopyHeredoc_PreservesCRLF(t *testing.T) {
 			assert.Equal(t, []byte(tt.wantContent), ops.mkfiles[0].GetData())
 		})
 	}
+}
+
+func TestInterpreter_HeredocEscapedAndParenDelimiters(t *testing.T) {
+	t.Parallel()
+
+	copyCases := []struct {
+		name           string
+		earthfile      string
+		wantMkfilePath string
+		wantData       string
+		wantCustomName string
+	}{
+		{
+			name: "COPY escaped single quote delimiter",
+			earthfile: `VERSION 0.8
+FROM scratch
+COPY <<eo\'f /dest
+hello
+eo'f
+`,
+			wantMkfilePath: "/eo'f",
+			wantData:       "hello\n",
+			wantCustomName: "COPY <<eo'f /dest",
+		},
+		{
+			name: "COPY mixed single quote and escaped quote delimiter",
+			earthfile: `VERSION 0.8
+FROM scratch
+COPY <<'e'o\'f /dest
+hello
+eo'f
+`,
+			wantMkfilePath: "/eo'f",
+			wantData:       "hello\n",
+			wantCustomName: "COPY <<eo'f /dest",
+		},
+		{
+			name: "COPY escaped double quote inside double-quoted delimiter",
+			earthfile: `VERSION 0.8
+FROM scratch
+COPY <<"a\"b" /dest
+hello
+a"b
+`,
+			wantMkfilePath: `/a"b`,
+			wantData:       "hello\n",
+			wantCustomName: `COPY <<a"b /dest`,
+		},
+		{
+			name: "COPY single-quoted space delimiter",
+			earthfile: `VERSION 0.8
+FROM scratch
+COPY <<'one two' /dest
+hello
+one two
+`,
+			wantMkfilePath: "/one two",
+			wantData:       "hello\n",
+			wantCustomName: "COPY <<one two /dest",
+		},
+		{
+			name: "COPY single-quoted space-padded delimiter",
+			earthfile: `VERSION 0.8
+FROM scratch
+COPY <<' EOF ' /dest
+hello
+ EOF 
+`,
+			wantMkfilePath: "/ EOF ",
+			wantData:       "hello\n",
+			wantCustomName: "COPY << EOF  /dest",
+		},
+		{
+			name: "COPY unescaped paren delimiter",
+			earthfile: `VERSION 0.8
+FROM scratch
+COPY <<(a /dest
+hello
+(a
+`,
+			wantMkfilePath: "/(a",
+			wantData:       "hello\n",
+			wantCustomName: "COPY <<(a /dest",
+		},
+	}
+
+	for _, tt := range copyCases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ef, err := earthfile.Parse("Earthfile", tt.earthfile)
+			require.NoError(t, err)
+
+			c := newTestConverter(t)
+			interp := newInterpreter(
+				c,
+				domain.Target{LocalPath: ".", Target: earthfile.TargetBase},
+				true,
+				false,
+				c.opt.Log,
+				nil,
+			)
+			require.NoError(t, interp.Run(t.Context(), ef))
+
+			ops := marshalStateOps(t, c.mts.Final.MainState)
+			require.Len(t, ops.mkfiles, 1)
+			assert.Equal(t, tt.wantMkfilePath, ops.mkfiles[0].GetPath())
+			assert.Equal(t, []byte(tt.wantData), ops.mkfiles[0].GetData())
+			require.Len(t, ops.copies, 1)
+			assert.Equal(t, "/dest", ops.copies[0].GetDest())
+			assert.True(
+				t,
+				slices.ContainsFunc(ops.customNames, func(cn string) bool {
+					return strings.HasSuffix(cn, tt.wantCustomName)
+				}),
+				"custom names %v did not contain %q",
+				ops.customNames,
+				tt.wantCustomName,
+			)
+		})
+	}
+
+	t.Run("RUN escaped single quote delimiter with command", func(t *testing.T) {
+		t.Parallel()
+
+		const efSrc = `VERSION 0.8
+FROM scratch
+RUN <<eo\'f sh
+echo hi
+eo'f
+`
+
+		ef, err := earthfile.Parse("Earthfile", efSrc)
+		require.NoError(t, err)
+
+		c := newTestConverter(t)
+		interp := newInterpreter(
+			c,
+			domain.Target{LocalPath: ".", Target: earthfile.TargetBase},
+			true,
+			false,
+			c.opt.Log,
+			nil,
+		)
+		require.NoError(t, interp.Run(t.Context(), ef))
+
+		ops := marshalStateOps(t, c.mts.Final.MainState)
+		require.Len(t, ops.execs, 1)
+
+		execArgs := ops.execs[0].GetMeta().GetArgs()
+		require.Len(t, execArgs, 3)
+		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
+		assert.Contains(t, execArgs[2], "<<eo\\'\"'\"'f sh\necho hi\neo'\"'\"'f")
+	})
 }

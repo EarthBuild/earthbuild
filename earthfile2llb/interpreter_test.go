@@ -118,6 +118,138 @@ func TestHandleRun_Heredocs(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("flag parsing swallowing heredoc declaration fails closed", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name             string
+			earthfile        string
+			wantErr          string
+			wantExecContains string
+		}{
+			{
+				name: "secret flag swallowing <<EOF fails closed",
+				earthfile: `VERSION 0.8
+FROM scratch
+RUN --secret <<EOF
+echo hi
+EOF
+`,
+				wantErr: "RUN heredoc count (1) does not match remaining declarations (0)",
+			},
+			{
+				name: "mount flag swallowing <<EOF before echo hi fails closed",
+				earthfile: `VERSION 0.8
+FROM scratch
+RUN --mount <<EOF echo hi
+echo hi
+EOF
+`,
+				wantErr: "RUN heredoc count (1) does not match remaining declarations (0)",
+			},
+			{
+				name: "secret flag swallowing first of two heredocs fails closed",
+				earthfile: `VERSION 0.8
+FROM scratch
+RUN --secret <<EOF1 cat <<EOF2
+one
+EOF1
+two
+EOF2
+`,
+				wantErr: `RUN heredoc declaration "<<EOF2" does not match parsed heredoc`,
+			},
+			{
+				name: "valid --secret FOO=+secrets/foo <<EOF succeeds",
+				earthfile: `VERSION 0.8
+FROM scratch
+RUN --secret FOO=+secrets/foo <<EOF
+echo hi
+EOF
+`,
+				wantExecContains: "echo hi\n",
+			},
+			{
+				name: "valid --mount type=cache,target=/cache <<EOF succeeds",
+				earthfile: `VERSION 0.8
+FROM scratch
+RUN --mount type=cache,target=/cache <<EOF
+echo hi
+EOF
+`,
+				wantExecContains: "echo hi\n",
+			},
+			{
+				name: "valid -- --no-cache <<EOF succeeds",
+				earthfile: `VERSION 0.8
+FROM scratch
+RUN -- --no-cache <<EOF
+echo hi
+EOF
+`,
+				wantExecContains: "--no-cache <<EOF\necho hi\nEOF",
+			},
+			{
+				name: "valid multi-heredoc shell redirection succeeds",
+				earthfile: `VERSION 0.8
+FROM scratch
+RUN cat <<EOF1 > a; cat <<EOF2 > b
+one
+EOF1
+two
+EOF2
+`,
+				wantExecContains: "cat <<EOF1 > a; cat <<EOF2 > b\none\nEOF1\ntwo\nEOF2",
+			},
+			{
+				name: "valid FD heredoc succeeds",
+				earthfile: `VERSION 0.8
+FROM scratch
+RUN 3<<IN1 cat <&3
+hello
+IN1
+`,
+				wantExecContains: "3<<IN1 cat <&3\nhello\nIN1",
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				ef, err := earthfile.Parse("Earthfile", tt.earthfile)
+				require.NoError(t, err)
+
+				c := newTestConverter(t)
+				interp := newInterpreter(
+					c,
+					domain.Target{LocalPath: ".", Target: earthfile.TargetBase},
+					true,
+					false,
+					c.opt.Log,
+					nil,
+				)
+
+				err = interp.Run(t.Context(), ef)
+				ops := marshalStateOps(t, c.mts.Final.MainState)
+
+				if tt.wantErr != "" {
+					require.ErrorContains(t, err, tt.wantErr)
+					assert.Empty(t, ops.execs)
+
+					return
+				}
+
+				require.NoError(t, err)
+				require.Len(t, ops.execs, 1)
+
+				execArgs := ops.execs[0].GetMeta().GetArgs()
+				require.Len(t, execArgs, 3)
+				assert.Contains(t, execArgs[2], tt.wantExecContains)
+			})
+		}
+	})
 }
 
 func TestHandleCopy_HeredocValidation(t *testing.T) {

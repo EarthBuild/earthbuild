@@ -766,6 +766,11 @@ func (i *Interpreter) handleRun(ctx context.Context, cmd earthfile.Command) erro
 		return i.wrapError(err, cmd.SourceLocation, "invalid RUN arguments %v", cmd.Args)
 	}
 
+	err = i.validateRunHeredocs(cmd, args)
+	if err != nil {
+		return err
+	}
+
 	withShell := !cmd.ExecMode
 
 	if opts.WithDocker {
@@ -921,6 +926,48 @@ func (i *Interpreter) handleRun(ctx context.Context, cmd earthfile.Command) erro
 	}
 
 	i.withDockerRan = true
+
+	return nil
+}
+
+func (i *Interpreter) validateRunHeredocs(cmd earthfile.Command, args []string) error {
+	if len(cmd.Heredocs) == 0 {
+		return nil
+	}
+
+	if len(args) == 0 {
+		return i.errorf(
+			cmd.SourceLocation,
+			"RUN heredoc count (%d) does not match remaining declarations (0)",
+			len(cmd.Heredocs),
+		)
+	}
+
+	heredocIdx := 0
+
+	for _, arg := range args {
+		decl, ok := earthfile.ParseHeredocDecl(arg)
+		if !ok {
+			continue
+		}
+
+		if heredocIdx >= len(cmd.Heredocs) ||
+			cmd.Heredocs[heredocIdx].Name != decl.Name ||
+			cmd.Heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor {
+			return i.errorf(cmd.SourceLocation, "RUN heredoc declaration %q does not match parsed heredoc", arg)
+		}
+
+		heredocIdx++
+	}
+
+	if heredocIdx != len(cmd.Heredocs) {
+		return i.errorf(
+			cmd.SourceLocation,
+			"RUN heredoc count (%d) does not match remaining declarations (%d)",
+			len(cmd.Heredocs),
+			heredocIdx,
+		)
+	}
 
 	return nil
 }

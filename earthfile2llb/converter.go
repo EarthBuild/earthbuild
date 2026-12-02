@@ -1049,8 +1049,10 @@ func containsWildcards(name string) bool {
 }
 
 func escapeIfExistsLocalSrc(src string) string {
-	src = strings.TrimPrefix(src, "./")
-	src = strings.TrimPrefix(src, "/")
+	for strings.HasPrefix(src, "./") || strings.HasPrefix(src, "/") {
+		src = strings.TrimPrefix(src, "./")
+		src = strings.TrimPrefix(src, "/")
+	}
 
 	if len(src) == 0 || containsWildcards(src) {
 		return src

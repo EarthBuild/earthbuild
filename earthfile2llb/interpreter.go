@@ -953,13 +953,27 @@ func (i *Interpreter) validateRunHeredocs(cmd earthfile.Command, args []string) 
 	rawStart := 0
 
 	for _, p := range processed[:consumedProcessed] {
+		rem := p
 		matched := false
 
-		for k := 1; rawStart+k <= len(cmd.Args); k++ {
-			if strings.Join(cmd.Args[rawStart:rawStart+k], " ") == p {
-				rawStart += k
+		for rawStart < len(cmd.Args) {
+			var ok bool
+
+			rem, ok = strings.CutPrefix(rem, cmd.Args[rawStart])
+			if !ok {
+				break
+			}
+
+			rawStart++
+
+			if rem == "" {
 				matched = true
 
+				break
+			}
+
+			rem, ok = strings.CutPrefix(rem, " ")
+			if !ok {
 				break
 			}
 		}

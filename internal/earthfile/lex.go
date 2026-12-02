@@ -280,7 +280,7 @@ func (l *lexer) emit(t itemType) {
 		l.itemsEnd++
 	}
 
-	if t == itemAtom && (l.currentCmd == CmdRun || l.currentCmd == CmdCopy) {
+	if t == itemAtom && CanContainHeredoc(l.currentCmd) {
 		if decl, ok := ParseHeredocDecl(replaceEscape(val)); ok {
 			l.pendingHeredocs = append(l.pendingHeredocs, pendingHeredoc{
 				HeredocDecl: decl,
@@ -772,7 +772,7 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 
 			return nil
 		case isSpace(r):
-			if (l.currentCmd == CmdRun || l.currentCmd == CmdCopy) &&
+			if CanContainHeredoc(l.currentCmd) &&
 				l.pos > l.start &&
 				isHeredocOperator(replaceEscape(l.input[l.start:l.pos])) {
 				idx := int(l.pos)

@@ -32,9 +32,17 @@ func isHeredocDecl(arg string) bool {
 	return ok
 }
 
+func atomicArgMatcher(cmdName string) func(string) bool {
+	if earthfile.CanContainHeredoc(earthfile.Cmd(cmdName)) {
+		return isHeredocDecl
+	}
+
+	return nil
+}
+
 // ParseArgsCleaned parses arguments properly handling quoting rules.
 func ParseArgsCleaned(cmdName string, opts any, args []string) ([]string, error) {
-	processed := stringutil.ProcessParamsAndQuotesWithAtomic(args, isHeredocDecl)
+	processed := stringutil.ProcessParamsAndQuotesWithAtomic(args, atomicArgMatcher(cmdName))
 	return ParseArgs(cmdName, opts, processed)
 }
 
@@ -42,7 +50,7 @@ func ParseArgsCleaned(cmdName string, opts any, args []string) ([]string, error)
 func ParseArgsWithValueModifierCleaned(
 	cmdName string, opts any, args []string, argumentModFunc ArgumentModFunc,
 ) ([]string, error) {
-	processed := stringutil.ProcessParamsAndQuotesWithAtomic(args, isHeredocDecl)
+	processed := stringutil.ProcessParamsAndQuotesWithAtomic(args, atomicArgMatcher(cmdName))
 	return ParseArgsWithValueModifier(cmdName, opts, processed, argumentModFunc)
 }
 

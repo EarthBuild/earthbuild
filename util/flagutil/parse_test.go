@@ -408,3 +408,55 @@ func TestParseArgsCleaned_HeredocDelimiters(t *testing.T) {
 		})
 	}
 }
+
+func TestParseArgsCleaned_HeredocCommandScope(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		cmdName string
+		args    []string
+		want    []string
+	}{
+		{
+			name:    "ARG merges <<(a b) as normal parens",
+			cmdName: "ARG",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a b)"},
+		},
+		{
+			name:    "IF merges <<(a b) as normal parens",
+			cmdName: "IF",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a b)"},
+		},
+		{
+			name:    "RUN keeps <<(a atomic",
+			cmdName: "RUN",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a", "b)"},
+		},
+		{
+			name:    "COPY keeps <<(a atomic",
+			cmdName: "COPY",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a", "b)"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts struct{}
+
+			gotCleaned, err := ParseArgsCleaned(tt.cmdName, &opts, tt.args)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, gotCleaned)
+
+			gotMod, err := ParseArgsWithValueModifierCleaned(tt.cmdName, &opts, tt.args, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, gotMod)
+		})
+	}
+}

@@ -106,6 +106,11 @@ func (c Command) Clone() Command {
 	return newCmd
 }
 
+// CanContainHeredoc reports whether cmd supports heredoc syntax.
+func CanContainHeredoc(cmd Cmd) bool {
+	return cmd == CmdRun || cmd == CmdCopy
+}
+
 // WithStatement is the AST representation of a "WITH" statement.
 type WithStatement struct {
 	Body           Block          `json:"body,omitempty"`

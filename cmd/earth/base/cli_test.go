@@ -53,3 +53,49 @@ func TestInitBuildkit(t *testing.T) {
 		require.ErrorContains(t, err, "requires existing CA certificate")
 	})
 }
+
+// TestInitBuildkitRefreshesSettingsFromConfig guards against stale buildkitd settings:
+// `earth prune --reset` re-runs InitBuildkit on the same CLI and restarts buildkitd with
+// whatever the settings hold, so a config change must be reflected on the next call.
+func TestInitBuildkitRefreshesSettingsFromConfig(t *testing.T) {
+	t.Parallel()
+
+	c := NewCLI(new(conslogging.ConsoleLogger))
+	c.Flags().BuildkitHost = "unix:///var/run/docker.sock"
+
+	c.SetCfg(&config.Config{
+		Global: config.GlobalConfig{
+			BuildkitMaxParallelism:     4,
+			BuildkitCacheSizeMb:        1000,
+			BuildkitCacheKeepDurationS: 3600,
+		},
+	})
+	require.NoError(t, c.InitBuildkit(new(cli.Command)))
+
+	first := c.Flags().BuildkitdSettings
+	assert.Equal(t, 4, first.MaxParallelism)
+	assert.Equal(t, 1000, first.CacheSizeMb)
+	assert.Equal(t, 3600, first.CacheKeepDuration)
+
+	// Simulate the user editing config.yml and re-running prune --reset.
+	c.SetCfg(&config.Config{
+		Global: config.GlobalConfig{
+			BuildkitMaxParallelism:     8,
+			BuildkitCacheSizeMb:        2000,
+			BuildkitCacheKeepDurationS: 7200,
+		},
+	})
+	require.NoError(t, c.InitBuildkit(new(cli.Command)))
+
+	second := c.Flags().BuildkitdSettings
+	assert.Equal(t, 8, second.MaxParallelism)
+	assert.Equal(t, 2000, second.CacheSizeMb)
+	assert.Equal(t, 7200, second.CacheKeepDuration)
+
+	// The settings hash drives whether the running container is replaced, so it must change too.
+	firstHash, err := first.Hash()
+	require.NoError(t, err)
+	secondHash, err := second.Hash()
+	require.NoError(t, err)
+	assert.NotEqual(t, firstHash, secondHash)
+}

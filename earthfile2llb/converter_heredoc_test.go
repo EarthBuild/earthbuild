@@ -642,6 +642,10 @@ func TestSetupHeredocRun(t *testing.T) {
 	t.Parallel()
 
 	bigBody := strings.Repeat("echo line\n", 3500)
+	quoteDenseOverCap := strings.Repeat("'", 7000)
+	quoteDenseUnderCap := strings.Repeat("'", 6000)
+	exactBoundaryInline := strings.Repeat("'", 6553) + "abc"
+	exactBoundaryMounted := strings.Repeat("'", 6553) + "abcd"
 
 	tests := []struct {
 		name            string
@@ -741,6 +745,51 @@ func TestSetupHeredocRun(t *testing.T) {
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
 			wantDisplayArgs: []string{"cat", "<<EOF"},
 			wantScriptMount: "cat <<EOF\n" + bigBody + "EOF",
+		},
+		{
+			name:            "bare quote-dense heredoc exceeding 32 KiB after shell escaping falls back to mounted script",
+			args:            []string{"<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: quoteDenseOverCap}},
+			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
+			wantDisplayArgs: []string{"<<EOF"},
+			wantScriptMount: quoteDenseOverCap,
+		},
+		{
+			name:            "complex quote-dense heredoc exceeding 32 KiB after shell escaping falls back to mounted script",
+			args:            []string{"cat", "<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: quoteDenseOverCap}},
+			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
+			wantDisplayArgs: []string{"cat", "<<EOF"},
+			wantScriptMount: "cat <<EOF\n" + quoteDenseOverCap + "\nEOF",
+		},
+		{
+			name:            "bare quote-dense heredoc within 32 KiB after shell escaping stays inline",
+			args:            []string{"<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: quoteDenseUnderCap}},
+			wantFinalArgs:   []string{quoteDenseUnderCap},
+			wantDisplayArgs: []string{"<<EOF"},
+		},
+		{
+			name:            "complex quote-dense heredoc within 32 KiB after shell escaping stays inline",
+			args:            []string{"cat", "<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: quoteDenseUnderCap}},
+			wantFinalArgs:   []string{"cat <<EOF\n" + quoteDenseUnderCap + "\nEOF"},
+			wantDisplayArgs: []string{"cat", "<<EOF"},
+		},
+		{
+			name:            "bare heredoc at exact 32 KiB post-escape boundary stays inline",
+			args:            []string{"<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: exactBoundaryInline}},
+			wantFinalArgs:   []string{exactBoundaryInline},
+			wantDisplayArgs: []string{"<<EOF"},
+		},
+		{
+			name:            "bare heredoc 1 byte over 32 KiB post-escape boundary mounts script",
+			args:            []string{"<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: exactBoundaryMounted}},
+			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
+			wantDisplayArgs: []string{"<<EOF"},
+			wantScriptMount: exactBoundaryMounted,
 		},
 	}
 

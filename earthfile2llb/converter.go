@@ -795,6 +795,10 @@ func (c *Converter) CopyClassical(
 
 const maxInlineHeredocBytes = 32 * 1024
 
+func fitsInlineHeredoc(script string) bool {
+	return len(script)+4*strings.Count(script, "'") <= maxInlineHeredocBytes
+}
+
 var defaultCopyTs = time.Date(2020, 4, 16, 12, 0, 0, 0, time.UTC)
 
 // HeredocFile represents an inline heredoc file to be copied.
@@ -3935,7 +3939,7 @@ func (c *Converter) setupHeredocRun(opts *ConvertRunOpts) ([]string, []string, e
 	}
 
 	full := sb.String()
-	if len(full) <= maxInlineHeredocBytes {
+	if fitsInlineHeredoc(full) {
 		return []string{full}, opts.Args, nil
 	}
 
@@ -3964,7 +3968,7 @@ func (c *Converter) setupBareHeredocRun(opts *ConvertRunOpts) ([]string, []strin
 		return []string{shellescape.Quote(scriptPath)}, opts.Args, nil
 	}
 
-	if len(content) <= maxInlineHeredocBytes {
+	if fitsInlineHeredoc(content) {
 		return []string{content}, opts.Args, nil
 	}
 

@@ -25,8 +25,24 @@ func TestPruneOptions(t *testing.T) {
 	for _, o := range opts {
 		o.SetPruneOption(&got)
 	}
-	// --size must land in MaxUsedSpace, not the ReservedSpace floor.
-	assert.Equal(t, client.PruneInfo{All: true, KeepDuration: time.Hour, MaxUsedSpace: 1 << 30}, got)
+	// --size sets both ReservedSpace (v0.16 keepBytes wire field) and MaxUsedSpace (v0.17).
+	want := client.PruneInfo{
+		All:           true,
+		KeepDuration:  time.Hour,
+		ReservedSpace: 1 << 30,
+		MaxUsedSpace:  1 << 30,
+	}
+	assert.Equal(t, want, got)
+
+	opts, err = (&Prune{keepDuration: flagutil.Duration(time.Hour)}).pruneOptions()
+	require.NoError(t, err)
+
+	var gotAgeOnly client.PruneInfo
+	for _, o := range opts {
+		o.SetPruneOption(&gotAgeOnly)
+	}
+
+	assert.Equal(t, client.PruneInfo{KeepDuration: time.Hour}, gotAgeOnly)
 
 	// int64 overflow would wrap negative and buildkit would then prune everything.
 	_, err = (&Prune{targetSize: math.MaxInt64 + 1}).pruneOptions()

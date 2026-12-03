@@ -164,8 +164,13 @@ func (a *Prune) pruneOptions() ([]client.PruneOption, error) {
 		if a.targetSize > math.MaxInt64 {
 			return nil, fmt.Errorf("invalid --size %s: exceeds the maximum of %d bytes", &a.targetSize, math.MaxInt64)
 		}
-		// buildkit v0.17 split keep-storage into reserved/max/free; --size is the max used space.
-		opts = append(opts, client.WithKeepOpt(time.Duration(a.keepDuration), 0, int64(a.targetSize), 0))
+
+		targetSize := int64(a.targetSize)
+		// BuildKit v0.17 renamed wire field 4 (keepBytes) to reservedSpace and added
+		// maxUsedSpace (field 5). Setting both ReservedSpace and MaxUsedSpace to
+		// targetSize (with MinFreeSpace 0) preserves --size on v0.16 daemons while
+		// yielding the exact same keepBytes on v0.17 daemons.
+		opts = append(opts, client.WithKeepOpt(time.Duration(a.keepDuration), targetSize, targetSize, 0))
 	}
 
 	return opts, nil

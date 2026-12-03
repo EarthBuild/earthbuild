@@ -14,6 +14,7 @@ import (
 	"github.com/EarthBuild/earthbuild/internal/earthfile"
 	"github.com/containerd/platforms"
 	"github.com/dustin/go-humanize"
+	controlapi "github.com/moby/buildkit/api/services/control"
 	"github.com/moby/buildkit/client"
 	"github.com/urfave/cli/v3"
 )
@@ -128,10 +129,45 @@ func (a *Debug) actionBuildkitSessionHistory(ctx context.Context, cmd *cli.Comma
 		return fmt.Errorf("get buildkit session history: %w", err)
 	}
 
-	byt, _ := json.Marshal(history, jsontext.WithIndent("  "))
+	byt, err := sessionHistoryJSON(history)
+	if err != nil {
+		return err
+	}
+
 	fmt.Println(string(byt))
 
 	return nil
+}
+
+// sessionHistoryJSON keeps times as RFC 3339 strings: marshalling the protobuf
+// type directly would emit timestamppb's raw {"seconds":...,"nanos":...}.
+func sessionHistoryJSON(history []*controlapi.SessionHistoryResponse_History) ([]byte, error) {
+	type entry struct {
+		Start     *time.Time `json:"start,omitzero"`
+		End       *time.Time `json:"end,omitzero"`
+		SessionID string     `json:"sessionID,omitempty"`
+	}
+
+	entries := make([]entry, 0, len(history))
+	for _, h := range history {
+		e := entry{SessionID: h.GetSessionID()}
+		if ts := h.GetStart(); ts != nil {
+			e.Start = new(ts.AsTime())
+		}
+
+		if ts := h.GetEnd(); ts != nil {
+			e.End = new(ts.AsTime())
+		}
+
+		entries = append(entries, e)
+	}
+
+	byt, err := json.Marshal(entries, jsontext.WithIndent("  "))
+	if err != nil {
+		return nil, fmt.Errorf("marshal buildkit session history: %w", err)
+	}
+
+	return byt, nil
 }
 
 func (a *Debug) actionBuildkitInfo(ctx context.Context, cmd *cli.Command) error {

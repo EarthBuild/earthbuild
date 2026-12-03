@@ -1,2 +1,2 @@
-Markdown==3.11.2
+Markdown==3.11.4
 psycopg2==2.9.13

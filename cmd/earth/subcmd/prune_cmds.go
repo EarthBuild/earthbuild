@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/EarthBuild/earthbuild/buildkitd"
@@ -99,22 +100,16 @@ func (a *Prune) action(ctx context.Context, cmd *cli.Command) error {
 		return nil
 	}
 
+	opts, err := a.pruneOptions()
+	if err != nil {
+		return err
+	}
+
 	bkClient, err := a.cli.GetBuildkitClient(ctx, cmd)
 	if err != nil {
 		return fmt.Errorf("prune new buildkitd client: %w", err)
 	}
 	defer bkClient.Close()
-
-	var opts []client.PruneOption
-
-	if a.all {
-		opts = append(opts, client.PruneAll)
-	}
-
-	if a.keepDuration > 0 || a.targetSize > 0 {
-		// buildkit v0.17 split keep-storage into reserved/max/free; --size is the max used space.
-		opts = append(opts, client.WithKeepOpt(time.Duration(a.keepDuration), 0, int64(a.targetSize), 0)) // #nosec G115
-	}
 
 	ch := make(chan client.UsageInfo, 1)
 	eg, ctx := errgroup.WithContext(ctx)
@@ -155,4 +150,28 @@ func (a *Prune) action(ctx context.Context, cmd *cli.Command) error {
 	a.cli.Log().Printf("Freed %s\n", humanize.Bytes(total))
 
 	return nil
+}
+
+func (a *Prune) pruneOptions() ([]client.PruneOption, error) {
+	var opts []client.PruneOption
+
+	if a.all {
+		opts = append(opts, client.PruneAll)
+	}
+
+	if a.keepDuration > 0 || a.targetSize > 0 {
+		// A wrapped-negative size makes buildkit's keepBytes 0, i.e. prune everything.
+		if a.targetSize > math.MaxInt64 {
+			return nil, fmt.Errorf("invalid --size %s: exceeds the maximum of %d bytes", &a.targetSize, math.MaxInt64)
+		}
+
+		targetSize := int64(a.targetSize)
+		// BuildKit v0.17 renamed wire field 4 (keepBytes) to reservedSpace and added
+		// maxUsedSpace (field 5). Setting both ReservedSpace and MaxUsedSpace to
+		// targetSize (with MinFreeSpace 0) preserves --size on v0.16 daemons while
+		// yielding the exact same keepBytes on v0.17 daemons.
+		opts = append(opts, client.WithKeepOpt(time.Duration(a.keepDuration), targetSize, targetSize, 0))
+	}
+
+	return opts, nil
 }

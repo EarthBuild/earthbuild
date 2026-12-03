@@ -126,11 +126,17 @@ if [ -z "$IP_TABLES" ]; then
 else
     echo "Manual iptables specified ($IP_TABLES), skipping autodetection."
 fi
-if [ ! -e "/sbin/$IP_TABLES" ]; then
-    echo "IP_TABLES is set to $IP_TABLES, but /sbin/$IP_TABLES does not exist"
+iptables_bin="$(command -v "$IP_TABLES" 2>/dev/null || true)"
+if [ -z "$iptables_bin" ] || [ ! -e "$iptables_bin" ]; then
+    echo "IP_TABLES is set to $IP_TABLES, but $IP_TABLES was not found in PATH"
     exit 1
 fi
-ln -sf "/sbin/$IP_TABLES" /sbin/iptables
+if [ "$iptables_bin" != "/usr/sbin/iptables" ]; then
+    ln -sf "$iptables_bin" /usr/sbin/iptables
+fi
+if [ "$iptables_bin" != "/sbin/iptables" ]; then
+    ln -sf "$iptables_bin" /sbin/iptables
+fi
 
 # clear any leftovers (that aren't explicitly cached) in the dind dir
 find /tmp/earthbuild/dind/ -maxdepth 1 -mindepth 1 | grep -v cache_ | xargs -r rm -rf

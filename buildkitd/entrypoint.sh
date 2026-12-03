@@ -126,16 +126,20 @@ if [ -z "$IP_TABLES" ]; then
 else
     echo "Manual iptables specified ($IP_TABLES), skipping autodetection."
 fi
-iptables_bin="$(command -v "$IP_TABLES" 2>/dev/null || true)"
-if [ -z "$iptables_bin" ] || [ ! -e "$iptables_bin" ]; then
+iptables_bin="$(command -v -- "$IP_TABLES" 2>/dev/null || true)"
+case "$iptables_bin" in
+    /*) iptables_target="$(readlink -f "$iptables_bin" 2>/dev/null || true)" ;;
+    *)  iptables_target="" ;;
+esac
+if [ -z "$iptables_target" ] || [ ! -f "$iptables_target" ] || [ ! -x "$iptables_target" ]; then
     echo "IP_TABLES is set to $IP_TABLES, but $IP_TABLES was not found in PATH"
     exit 1
 fi
-if [ "$iptables_bin" != "/usr/sbin/iptables" ]; then
-    ln -sf "$iptables_bin" /usr/sbin/iptables
+if [ "$(readlink -f /usr/sbin/iptables 2>/dev/null || true)" != "$iptables_target" ]; then
+    ln -sf "$iptables_target" /usr/sbin/iptables
 fi
-if [ "$iptables_bin" != "/sbin/iptables" ]; then
-    ln -sf "$iptables_bin" /sbin/iptables
+if [ "$(readlink -f /sbin/iptables 2>/dev/null || true)" != "$iptables_target" ]; then
+    ln -sf "$iptables_target" /sbin/iptables
 fi
 
 # clear any leftovers (that aren't explicitly cached) in the dind dir

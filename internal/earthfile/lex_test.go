@@ -823,6 +823,60 @@ func TestLex(t *testing.T) {
 				makeItemEOF(),
 			},
 		},
+		{
+			name:  "run heredoc double-quoted delimiter allows continuation with trailing space",
+			input: "RUN <<\"EO\\ \nF\"\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"EO\\ \nF\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter allows continuation with comment",
+			input: "RUN <<\"EO\\ # comment\nF\"\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"EO\\ # comment\nF\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter allows CRLF continuation",
+			input: "RUN <<\"EO\\\r\nF\"\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"EO\\\r\nF\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter rejects backslash followed by bare CR",
+			input: "RUN <<\"a\\\rb\"\nbody\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemError("unclosed double quote"),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter rejects dangling backslash at EOF",
+			input: "RUN <<\"a\\",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemError("unclosed double quote"),
+			},
+		},
 	}
 
 	for _, tt := range tests {

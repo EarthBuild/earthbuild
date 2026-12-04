@@ -3058,6 +3058,33 @@ build:
 				{Name: "Y", Content: "X\n", Expand: true},
 			},
 		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter continuation and trailing space",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"EO\\ \nF\"\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"EOF\""},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter continuation and comment",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"EO\\ # comment\nF\"\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"EOF\""},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter CRLF continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"EO\\\r\nF\"\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"EOF\""},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
 	}
 
 	for _, tt := range tests {

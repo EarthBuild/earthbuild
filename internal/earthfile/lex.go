@@ -1339,7 +1339,18 @@ func lexHeredocDoubleQuoteBody(l *lexer) error {
 		case '"':
 			return nil // done
 		case '\\':
-			lexConsumeEscape(l) // consume escaped char
+			if n := matchLineContinuationFrom(l.input, int(l.pos-1)); n > 0 {
+				for end := l.pos + pos(n-1); l.pos < end; {
+					l.next()
+				}
+
+				continue
+			}
+
+			nextR := l.next()
+			if nextR == eof || nextR == '\n' || nextR == '\r' {
+				return errors.New("unclosed double quote")
+			}
 		}
 	}
 }

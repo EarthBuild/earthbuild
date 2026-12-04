@@ -278,12 +278,11 @@ func (l *lexer) peek() rune {
 
 // emit passes an item back to the client.
 func (l *lexer) emit(t itemType) {
-	val := l.input[l.start:l.pos]
 	if l.itemsEnd < len(l.itemsArr) {
 		l.itemsArr[l.itemsEnd] = item{
 			Typ:  t,
 			pos:  l.start,
-			Val:  val,
+			Val:  l.input[l.start:l.pos],
 			Line: l.startLine,
 			Col:  l.startCol,
 		}

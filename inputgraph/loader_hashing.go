@@ -47,9 +47,7 @@ func (l *loader) hashCommand(c earthfile.Command) {
 		for _, h := range c.Heredocs {
 			l.hasher.HashString(h.Name)
 			l.hasher.HashString(h.Content)
-
 			l.hasher.HashString(strconv.FormatUint(uint64(h.FileDescriptor), 10))
-
 			l.hasher.HashBool(h.Chomp)
 			l.hasher.HashBool(h.Expand)
 		}

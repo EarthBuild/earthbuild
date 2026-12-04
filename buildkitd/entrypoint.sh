@@ -132,7 +132,7 @@ case "$iptables_bin" in
     *)  iptables_target="" ;;
 esac
 if [ -z "$iptables_target" ] || [ ! -f "$iptables_target" ] || [ ! -x "$iptables_target" ]; then
-    echo "IP_TABLES is set to $IP_TABLES, but $IP_TABLES was not found in PATH"
+    echo "IP_TABLES is set to $IP_TABLES, but it was not found in PATH or is not an executable file"
     exit 1
 fi
 if [ "$(readlink -f /usr/sbin/iptables 2>/dev/null || true)" != "$iptables_target" ]; then

@@ -834,7 +834,7 @@ type RunHeredoc struct {
 // normalizeHeredocFilePath validates and normalizes a COPY heredoc delimiter name
 // into a clean, rooted Scratch path (e.g. "app.conf" -> "/app.conf", "sub/a" -> "/sub/a").
 func normalizeHeredocFilePath(name string) (string, error) {
-	if name == "" || strings.HasSuffix(name, "/") {
+	if name == "" || strings.HasSuffix(name, "/") || strings.IndexByte(name, 0) >= 0 {
 		return "", fmt.Errorf("invalid heredoc file name %q", name)
 	}
 

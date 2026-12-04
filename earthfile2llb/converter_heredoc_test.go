@@ -247,6 +247,7 @@ func TestNormalizeHeredocFilePath(t *testing.T) {
 		{name: "middle dotdot segment", input: "a/../b", wantErr: true},
 		{name: "parent traversal", input: "../etc/passwd", wantErr: true},
 		{name: "empty middle segment", input: "a//b", wantErr: true},
+		{name: "embedded NUL byte", input: "a\x00b", wantErr: true},
 	}
 
 	for _, tt := range tests {

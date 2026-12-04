@@ -280,12 +280,14 @@ func (l *lexer) emit(t itemType) {
 		l.itemsEnd++
 	}
 
-	if t == itemAtom && CanContainHeredoc(l.currentCmd) {
-		if decl, ok := ParseHeredocDecl(replaceEscape(val)); ok {
-			l.pendingHeredocs = append(l.pendingHeredocs, pendingHeredoc{
-				HeredocDecl: decl,
-				line:        l.startLine,
-			})
+	if t == itemAtom {
+		if s, ok := l.heredocAtomCandidate(); ok {
+			if decl, ok := ParseHeredocDecl(s); ok {
+				l.pendingHeredocs = append(l.pendingHeredocs, pendingHeredoc{
+					HeredocDecl: decl,
+					line:        l.startLine,
+				})
+			}
 		}
 	}
 
@@ -772,9 +774,7 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 
 			return nil
 		case isSpace(r):
-			if CanContainHeredoc(l.currentCmd) &&
-				l.pos > l.start &&
-				isHeredocOperator(replaceEscape(l.input[l.start:l.pos])) {
+			if s, ok := l.heredocAtomCandidate(); ok && isHeredocOperator(s) {
 				idx := int(l.pos)
 				for idx < len(l.input) && (l.input[idx] == ' ' || l.input[idx] == '\t') {
 					idx++
@@ -1547,17 +1547,23 @@ type pendingHeredoc struct {
 	line int
 }
 
-func (l *lexer) inHeredocAtomPrefix() bool {
+func (l *lexer) heredocAtomCandidate() (string, bool) {
 	if !CanContainHeredoc(l.currentCmd) || l.pos-l.start < 2 {
-		return false
+		return "", false
 	}
 
 	b := l.input[l.start]
 	if b != '<' && b != '\\' && (b < '0' || b > '9') {
-		return false
+		return "", false
 	}
 
-	return hasHeredocPrefix(replaceEscape(l.input[l.start:l.pos]))
+	return replaceEscape(l.input[l.start:l.pos]), true
+}
+
+func (l *lexer) inHeredocAtomPrefix() bool {
+	s, ok := l.heredocAtomCandidate()
+
+	return ok && hasHeredocPrefix(s)
 }
 
 func parseHeredocPrefix(s string) (fd uint, rem string, ok bool) {

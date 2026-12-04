@@ -647,6 +647,75 @@ func TestLex(t *testing.T) {
 				makeItemEOF(),
 			},
 		},
+		{
+			name:  "long digit-prefixed non-heredoc atom with many quotes",
+			input: "RUN 0" + strings.Repeat("\"\"", 5000) + "\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("0" + strings.Repeat("\"\"", 5000)),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "long digit-prefixed non-heredoc atom with many dollar vars",
+			input: "RUN 1" + strings.Repeat("$a", 5000) + "\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("1" + strings.Repeat("$a", 5000)),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "long heredoc-prefixed atom with many empty quotes",
+			input: "RUN <<" + strings.Repeat("\"\"", 5000) + "EOF\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<" + strings.Repeat("\"\"", 5000) + "EOF"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "long heredoc-prefixed atom with many dollar-parens",
+			input: "RUN <<" + strings.Repeat("$(", 2000) + "EOF\nbody\n" + strings.Repeat("$(", 2000) + "EOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<" + strings.Repeat("$(", 2000) + "EOF"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "heredoc prefix transitions to non-heredoc when third < appears between quotes",
+			input: "RUN <<'a'<'b\\'c'\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'a'<'b\\'c'"),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "< inside line-continuation comment does not invalidate heredoc prefix",
+			input: "RUN <<'a'\\ # <comment\n'b\\'\nbody\nab\\\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'a'\\ # <comment\n'b\\'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
 	}
 
 	for _, tt := range tests {

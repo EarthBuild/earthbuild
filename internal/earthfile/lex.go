@@ -187,27 +187,37 @@ func (i item) String() string {
 // stateFn represents the state of the scanner as a function that returns the next state.
 type stateFn func(*lexer) stateFn
 
+type heredocPrefixState uint8
+
+const (
+	heredocPrefixUnknown heredocPrefixState = iota
+	heredocPrefixNo
+	heredocPrefixYes
+)
+
 // lexer holds the state of the scanner.
 type lexer struct {
-	input           string
-	name            string
-	currentCmd      Cmd
-	state           stateFn
-	pendingHeredocs []pendingHeredoc
-	itemsArr        [32]item
-	indentArr       [16]int
-	itemsStart      int
-	itemsEnd        int
-	indentLen       int
-	line            int
-	lastPos         pos
-	width           pos
-	start           pos
-	col             int
-	startLine       int
-	startCol        int
-	pos             pos
-	isStartOfLine   bool
+	input             string
+	name              string
+	currentCmd        Cmd
+	state             stateFn
+	pendingHeredocs   []pendingHeredoc
+	itemsArr          [32]item
+	indentArr         [16]int
+	itemsStart        int
+	itemsEnd          int
+	indentLen         int
+	line              int
+	lastPos           pos
+	width             pos
+	start             pos
+	col               int
+	startLine         int
+	startCol          int
+	pos               pos
+	heredocCheckedPos pos
+	heredocPrefix     heredocPrefixState
+	isStartOfLine     bool
 }
 
 // next returns the next rune in the input.
@@ -294,6 +304,8 @@ func (l *lexer) emit(t itemType) {
 	l.start = l.pos
 	l.startLine = l.line
 	l.startCol = l.col
+	l.heredocPrefix = heredocPrefixUnknown
+	l.heredocCheckedPos = 0
 
 	if t == itemNL || t == itemEOF {
 		l.isStartOfLine = true
@@ -308,6 +320,8 @@ func (l *lexer) ignore() {
 	l.start = l.pos
 	l.startLine = l.line
 	l.startCol = l.col
+	l.heredocPrefix = heredocPrefixUnknown
+	l.heredocCheckedPos = 0
 }
 
 // errorf returns an error token and terminates the scan by passing
@@ -905,11 +919,9 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 				return l.errorf("%v", err)
 			}
 		case r == '$':
-			inHeredoc := l.inHeredocAtomPrefix()
-
 			l.next()
 
-			if !inHeredoc && l.peek() == '(' {
+			if l.peek() == '(' && !l.inHeredocAtomPrefix() {
 				l.next()
 
 				err := lexShellOutBody(l)
@@ -1561,9 +1573,35 @@ func (l *lexer) heredocAtomCandidate() (string, bool) {
 }
 
 func (l *lexer) inHeredocAtomPrefix() bool {
-	s, ok := l.heredocAtomCandidate()
+	if l.heredocPrefix == heredocPrefixNo {
+		return false
+	}
 
-	return ok && hasHeredocPrefix(s)
+	if l.heredocPrefix == heredocPrefixYes {
+		seg := l.input[l.heredocCheckedPos:l.pos]
+		l.heredocCheckedPos = l.pos
+
+		if strings.IndexByte(seg, '<') >= 0 &&
+			(strings.IndexByte(seg, '\\') < 0 || strings.IndexByte(replaceEscape(seg), '<') >= 0) {
+			l.heredocPrefix = heredocPrefixNo
+
+			return false
+		}
+
+		return true
+	}
+
+	s, ok := l.heredocAtomCandidate()
+	if ok && hasHeredocPrefix(s) {
+		l.heredocPrefix = heredocPrefixYes
+		l.heredocCheckedPos = l.pos
+
+		return true
+	}
+
+	l.heredocPrefix = heredocPrefixNo
+
+	return false
 }
 
 func parseHeredocPrefix(s string) (fd uint, rem string, ok bool) {

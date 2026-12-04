@@ -226,15 +226,15 @@ run-heredoc-header  = "RUN" arg-sep *( run-option arg-sep ) [ "--" arg-sep ] *( 
 
 run-arg             = WORD / QUOTED-STRING
 
-heredoc-decl        = [ 1*DIGIT ] "<<" [ "-" ] *WSP heredoc-delim-spec
+heredoc-decl        = [ 1*DIGIT ] "<<" [ "-" ] *( WSP / line-continuation ) heredoc-delim-spec
                        ; Semantic constraints:
                        ; - Optional 1*DIGIT file descriptor must fit in an
                        ;   unsigned 32-bit integer (0..4294967295).
-                       ; - When 1*WSP is present, heredoc-delim-spec cannot
-                       ;   begin with "#" (whitespace followed by "#" starts
-                       ;   a comment).
+                       ; - When whitespace or continuation is present,
+                       ;   heredoc-delim-spec cannot begin with "#" (whitespace
+                       ;   followed by "#" starts a comment).
 
-heredoc-delim-spec  = 1*( heredoc-unquoted-seg / heredoc-dquote-seg / heredoc-squote-seg )
+heredoc-delim-spec  = 1*( heredoc-unquoted-seg / heredoc-dquote-seg / heredoc-squote-seg / line-continuation )
                        ; Semantic constraint: decoded delimiter must be non-empty.
 
 heredoc-unquoted-seg = 1*( heredoc-delim-char / heredoc-unquoted-escape )
@@ -253,6 +253,9 @@ heredoc-unquoted-escape = "\" ( %x09 / %x20-22 / %x24-3B / %x3D-7E / %x80-10FFFF
 
 heredoc-dquote-char = %x09 / %x20-21 / %x23-3B / %x3D-5B / %x5D-7E / %x80-10FFFF
                     / ( "\" ( %x09 / %x20-3B / %x3D-7E / %x80-10FFFF ) )
+                    / line-continuation
+                       ; Unescaped CR/LF, or "\" followed by bare CR or EOF,
+                       ; terminates as an unclosed double-quote error.
 
 heredoc-squote-char = %x09 / %x20-26 / %x28-3B / %x3D-7E / %x80-10FFFF
 

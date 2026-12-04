@@ -40,18 +40,37 @@ func atomicArgMatcher(cmdName string) func(string) bool {
 	return nil
 }
 
+// CleanArgs merges quoted and parenthesized tokens in args while keeping
+// heredoc declarations atomic for commands that support heredocs.
+func CleanArgs(cmdName string, args []string) []string {
+	return stringutil.ProcessParamsAndQuotesWithAtomic(args, atomicArgMatcher(cmdName))
+}
+
 // ParseArgsCleaned parses arguments properly handling quoting rules.
 func ParseArgsCleaned(cmdName string, opts any, args []string) ([]string, error) {
-	processed := stringutil.ProcessParamsAndQuotesWithAtomic(args, atomicArgMatcher(cmdName))
-	return ParseArgs(cmdName, opts, processed)
+	return ParseArgs(cmdName, opts, CleanArgs(cmdName, args))
 }
 
 // ParseArgsWithValueModifierCleaned parses args similarly, extracting a value modifier if applicable.
 func ParseArgsWithValueModifierCleaned(
 	cmdName string, opts any, args []string, argumentModFunc ArgumentModFunc,
 ) ([]string, error) {
-	processed := stringutil.ProcessParamsAndQuotesWithAtomic(args, atomicArgMatcher(cmdName))
-	return ParseArgsWithValueModifier(cmdName, opts, processed, argumentModFunc)
+	return ParseArgsWithValueModifier(cmdName, opts, CleanArgs(cmdName, args), argumentModFunc)
+}
+
+// ParseArgsCleanedSilent parses cleaned command arguments without printing flag
+// errors or help to stderr, treating dynamic boolean flag values (such as
+// --flag=$VAR) as flag-present for static AST inspection.
+func ParseArgsCleanedSilent(cmdName string, opts any, args []string) ([]string, error) {
+	return ParseArgsWithValueModifierAndOptions(
+		cmdName,
+		opts,
+		CleanArgs(cmdName, args),
+		func(_ string, _ *flags.Option, _ *string) (*string, error) {
+			return nil, nil
+		},
+		flags.PassDoubleDash|flags.PassAfterNonOption|flags.AllowBoolValues,
+	)
 }
 
 // ParseArgsWithValueModifier parses flags and args from a command string; it accepts an optional argumentModFunc

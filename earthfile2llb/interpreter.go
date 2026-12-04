@@ -24,7 +24,6 @@ import (
 	"github.com/EarthBuild/earthbuild/util/oidcutil"
 	"github.com/EarthBuild/earthbuild/util/platutil"
 	"github.com/EarthBuild/earthbuild/util/shell"
-	"github.com/EarthBuild/earthbuild/util/stringutil"
 	"github.com/EarthBuild/earthbuild/variables"
 	"github.com/EarthBuild/earthbuild/variables/reserved"
 	"github.com/docker/go-connections/nat"
@@ -935,10 +934,7 @@ func (i *Interpreter) validateRunHeredocs(cmd earthfile.Command, args []string) 
 		return nil
 	}
 
-	processed := stringutil.ProcessParamsAndQuotesWithAtomic(cmd.Args, func(arg string) bool {
-		_, ok := earthfile.ParseHeredocDecl(arg)
-		return ok
-	})
+	processed := flagutil.CleanArgs(string(earthfile.CmdRun), cmd.Args)
 
 	if len(args) == 0 || len(args) > len(processed) {
 		return i.errorf(

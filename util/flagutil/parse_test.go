@@ -460,3 +460,54 @@ func TestParseArgsCleaned_HeredocCommandScope(t *testing.T) {
 		})
 	}
 }
+
+func TestCleanArgs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		cmdName string
+		args    []string
+		want    []string
+	}{
+		{
+			name:    "RUN keeps heredoc declaration with unclosed paren atomic",
+			cmdName: "RUN",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a", "b)"},
+		},
+		{
+			name:    "COPY keeps heredoc declaration with unclosed paren atomic",
+			cmdName: "COPY",
+			args:    []string{"<<(a", "/dest"},
+			want:    []string{"<<(a", "/dest"},
+		},
+		{
+			name:    "non-heredoc command merges parens across args",
+			cmdName: "ARG",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a b)"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, CleanArgs(tt.cmdName, tt.args))
+		})
+	}
+}
+
+func TestParseArgsCleanedSilent(t *testing.T) {
+	t.Parallel()
+
+	var opts struct {
+		NoCache bool `long:"no-cache"`
+	}
+
+	args, err := ParseArgsCleanedSilent("RUN", &opts, []string{"--no-cache=$VAR", "<<EOF"})
+	require.NoError(t, err)
+	assert.True(t, opts.NoCache)
+	assert.Equal(t, []string{"<<EOF"}, args)
+}

@@ -3980,14 +3980,7 @@ func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) (
 		}
 	}
 
-	isBare := false
-
-	if len(opts.Heredocs) == 1 && len(opts.Args) == 1 {
-		decl, ok := earthfile.ParseHeredocDecl(opts.Args[0])
-		isBare = ok && decl.FileDescriptor == 0
-	}
-
-	if isBare {
+	if isBareRunHeredocArgs(opts.Args, len(opts.Heredocs)) {
 		return c.setupBareHeredocRun(opts, quotedEntrypoint)
 	}
 

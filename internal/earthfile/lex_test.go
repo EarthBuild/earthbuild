@@ -547,6 +547,30 @@ func TestLex(t *testing.T) {
 				makeItemEOF(),
 			},
 		},
+		{
+			name:  "overflowing fd before heredoc operator is not treated as heredoc",
+			input: "RUN 4294967296<< EOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("4294967296<<"),
+				makeItemSpace(),
+				makeItemAtom("EOF"),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "overflowing fd before single-quoted delimiter keeps legacy single quote lexing",
+			input: "RUN 4294967296<<'a\\'b'\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("4294967296<<'a\\'b'"),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
 	}
 
 	for _, tt := range tests {

@@ -882,8 +882,7 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 				return l.errorf("%v", err)
 			}
 		case r == '\'':
-			isHeredocQuote := CanContainHeredoc(l.currentCmd) &&
-				hasHeredocPrefix(replaceEscape(l.input[l.start:l.pos]))
+			isHeredocQuote := l.inHeredocAtomPrefix()
 
 			l.next()
 
@@ -1523,47 +1522,57 @@ type pendingHeredoc struct {
 	line int
 }
 
-func isHeredocOperator(s string) bool {
+func (l *lexer) inHeredocAtomPrefix() bool {
+	if !CanContainHeredoc(l.currentCmd) || l.pos-l.start < 2 {
+		return false
+	}
+
+	b := l.input[l.start]
+	if b != '<' && b != '\\' && (b < '0' || b > '9') {
+		return false
+	}
+
+	return hasHeredocPrefix(replaceEscape(l.input[l.start:l.pos]))
+}
+
+func parseHeredocPrefix(s string) (fd uint, rem string, ok bool) {
 	i := 0
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 		i++
 	}
 
-	rem := s[i:]
+	if i > 0 {
+		parsedFD, err := strconv.ParseUint(s[:i], 10, 32)
+		if err != nil {
+			return 0, "", false
+		}
 
-	return rem == "<<" || rem == "<<-"
+		fd = uint(parsedFD)
+	}
+
+	rem, ok = strings.CutPrefix(s[i:], "<<")
+	if !ok {
+		return 0, "", false
+	}
+
+	return fd, rem, true
+}
+
+func isHeredocOperator(s string) bool {
+	_, rem, ok := parseHeredocPrefix(s)
+
+	return ok && (rem == "" || rem == "-")
 }
 
 func hasHeredocPrefix(s string) bool {
-	i := 0
-	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-		i++
-	}
-
-	rem, ok := strings.CutPrefix(s[i:], "<<")
+	_, rem, ok := parseHeredocPrefix(s)
 
 	return ok && !strings.ContainsRune(rem, '<')
 }
 
 // ParseHeredocDecl parses a heredoc declaration token (e.g., "<<EOF", "<<-EOF", "<<'EOF'", "3<<IN1").
 func ParseHeredocDecl(src string) (HeredocDecl, bool) {
-	i := 0
-	for i < len(src) && src[i] >= '0' && src[i] <= '9' {
-		i++
-	}
-
-	var fd uint
-
-	if i > 0 {
-		parsedFD, err := strconv.ParseUint(src[:i], 10, 32)
-		if err != nil {
-			return HeredocDecl{}, false
-		}
-
-		fd = uint(parsedFD)
-	}
-
-	rem, ok := strings.CutPrefix(src[i:], "<<")
+	fd, rem, ok := parseHeredocPrefix(src)
 	if !ok {
 		return HeredocDecl{}, false
 	}

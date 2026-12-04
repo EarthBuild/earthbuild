@@ -1052,13 +1052,22 @@ func containsWildcards(name string) bool {
 	return false
 }
 
+func hasOddTrailingBackslashes(s string) bool {
+	count := 0
+	for i := len(s) - 1; i >= 0 && s[i] == '\\'; i-- {
+		count++
+	}
+
+	return count%2 == 1
+}
+
 func escapeIfExistsLocalSrc(src string) string {
 	for strings.HasPrefix(src, "./") || strings.HasPrefix(src, "/") {
 		src = strings.TrimPrefix(src, "./")
 		src = strings.TrimPrefix(src, "/")
 	}
 
-	if len(src) == 0 || src == "." || containsWildcards(src) {
+	if len(src) == 0 || src == "." || containsWildcards(src) || hasOddTrailingBackslashes(src) {
 		return src
 	}
 
@@ -1066,10 +1075,6 @@ func escapeIfExistsLocalSrc(src string) string {
 	rest := src[size:]
 
 	if r == '\\' {
-		if len(rest) == 0 {
-			return src
-		}
-
 		r, size = utf8.DecodeRuneInString(rest)
 		rest = rest[size:]
 

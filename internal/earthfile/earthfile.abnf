@@ -227,9 +227,12 @@ run-heredoc-header  = "RUN" arg-sep *( run-option arg-sep ) [ "--" arg-sep ] *( 
 run-arg             = WORD / QUOTED-STRING
 
 heredoc-decl        = [ 1*DIGIT ] "<<" [ "-" ] *WSP heredoc-delim-spec
-                       ; Semantic constraint: when 1*WSP is present,
-                       ; heredoc-delim-spec cannot begin with "#"
-                       ; (whitespace followed by "#" starts a comment).
+                       ; Semantic constraints:
+                       ; - Optional 1*DIGIT file descriptor must fit in an
+                       ;   unsigned 32-bit integer (0..4294967295).
+                       ; - When 1*WSP is present, heredoc-delim-spec cannot
+                       ;   begin with "#" (whitespace followed by "#" starts
+                       ;   a comment).
 
 heredoc-delim-spec  = 1*( heredoc-unquoted-seg / heredoc-dquote-seg / heredoc-squote-seg )
                        ; Semantic constraint: decoded delimiter must be non-empty.

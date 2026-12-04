@@ -775,6 +775,54 @@ func TestLex(t *testing.T) {
 				makeItemEOF(),
 			},
 		},
+		{
+			name:  "run heredoc rejects unclosed single quote at LF before matching quote on later line",
+			input: "RUN <<'EOF\n    # don't do this\n    RUN echo ok\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemError("unclosed single quote"),
+			},
+		},
+		{
+			name:  "run heredoc rejects unclosed double quote at LF before matching quote on later line",
+			input: "RUN <<\"EOF\n    # say \"hi\n    RUN echo ok\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemError("unclosed double quote"),
+			},
+		},
+		{
+			name:  "copy heredoc rejects unclosed single quote at LF",
+			input: "COPY <<'EOF\n' /dest\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemError("unclosed single quote"),
+			},
+		},
+		{
+			name:  "run heredoc rejects unclosed single quote at CR in CRLF",
+			input: "RUN <<'EOF\r\n# don't\r\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemError("unclosed single quote"),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter allows explicit backslash line continuation",
+			input: "RUN <<\"EO\\\nF\"\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"EO\\\nF\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
 	}
 
 	for _, tt := range tests {

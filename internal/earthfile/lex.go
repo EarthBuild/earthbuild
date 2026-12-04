@@ -1335,7 +1335,7 @@ func lexHeredocDoubleQuoteBody(l *lexer) error {
 	for {
 		r := l.next()
 		switch r {
-		case eof:
+		case eof, '\n', '\r':
 			return errors.New("unclosed double quote")
 		case '"':
 			return nil // done
@@ -1365,7 +1365,7 @@ func lexSingleQuoteBody(l *lexer) error {
 func lexPOSIXSingleQuoteBody(l *lexer) error {
 	for {
 		switch l.next() {
-		case eof:
+		case eof, '\n', '\r':
 			return errors.New("unclosed single quote")
 		case '\'':
 			return nil

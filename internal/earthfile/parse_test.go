@@ -3125,6 +3125,32 @@ func TestParse_HeredocTerminatorRules(t *testing.T) {
 			earthfile: "VERSION 0.8\nbuild:\n  RUN <<'a\\'b'\nbody\n",
 			wantErr:   "unclosed single quote",
 		},
+		{
+			name:      "run heredoc delimiter rejects unclosed single quote at LF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<'EOF\n    # don't do this\n    RUN echo ok\n",
+			wantErr:   "unclosed single quote",
+		},
+		{
+			name:      "run heredoc delimiter rejects unclosed double quote at LF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\"EOF\n    # say \"hi\n    RUN echo ok\n",
+			wantErr:   "unclosed double quote",
+		},
+		{
+			name:      "copy heredoc delimiter rejects unclosed single quote at LF",
+			earthfile: "VERSION 0.8\nbuild:\n  COPY <<'EOF\n' /dest\n",
+			wantErr:   "unclosed single quote",
+		},
+		{
+			name:      "run heredoc delimiter rejects unclosed single quote at CRLF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<'EOF\r\n# don't\r\n",
+			wantErr:   "unclosed single quote",
+		},
+		{
+			name:        "run heredoc double-quoted delimiter allows explicit backslash line continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"EO\\\nF\"\nbody\nEOF\n",
+			wantContent: "body\n",
+			wantExpand:  false,
+		},
 	}
 
 	for _, tt := range tests {

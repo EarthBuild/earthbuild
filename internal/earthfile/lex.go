@@ -875,9 +875,17 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 		case r == '\\':
 			lexConsumeEscapeOrContinuation(l)
 		case r == '"':
+			isHeredocQuote := l.inHeredocAtomPrefix()
+
 			l.next()
 
-			err := lexDoubleQuoteBody(l)
+			var err error
+			if isHeredocQuote {
+				err = lexHeredocDoubleQuoteBody(l)
+			} else {
+				err = lexDoubleQuoteBody(l)
+			}
+
 			if err != nil {
 				return l.errorf("%v", err)
 			}
@@ -897,9 +905,11 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 				return l.errorf("%v", err)
 			}
 		case r == '$':
+			inHeredoc := l.inHeredocAtomPrefix()
+
 			l.next()
 
-			if l.peek() == '(' {
+			if !inHeredoc && l.peek() == '(' {
 				l.next()
 
 				err := lexShellOutBody(l)
@@ -1304,6 +1314,21 @@ func lexDoubleQuoteBody(l *lexer) error {
 					return err
 				}
 			}
+		}
+	}
+}
+
+// lexHeredocDoubleQuoteBody parses double-quoted heredoc delimiters where "$(" is literal.
+func lexHeredocDoubleQuoteBody(l *lexer) error {
+	for {
+		r := l.next()
+		switch r {
+		case eof:
+			return errors.New("unclosed double quote")
+		case '"':
+			return nil // done
+		case '\\':
+			lexConsumeEscape(l) // consume escaped char
 		}
 	}
 }

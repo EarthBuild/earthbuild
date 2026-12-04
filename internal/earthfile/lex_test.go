@@ -571,6 +571,82 @@ func TestLex(t *testing.T) {
 				makeItemEOF(),
 			},
 		},
+		{
+			name:  "run heredoc with double-quoted $( delimiter treats $( literally",
+			input: "RUN <<\"$(EOF\"\nbody\n$(EOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"$(EOF\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy heredoc with double-quoted $( delimiter treats $( literally",
+			input: "COPY <<\"$(EOF\" /dest\nbody\n$(EOF\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<\"$(EOF\""),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with double-quoted $(') delimiter treats $( literally",
+			input: "RUN <<\"$(')\"\nbody\n$(')\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"$(')\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with unquoted $( delimiter treats $( literally",
+			input: "RUN <<$(EOF\nbody\n$(EOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<$(EOF"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "normal double-quoted shell-out still lexes shell substitution",
+			input: "RUN echo \"$(echo hi)\"\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("echo"),
+				makeItemSpace(),
+				makeItemAtom("\"$(echo hi)\""),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "normal double-quoted shell-out with nested double quotes",
+			input: "RUN echo \"$(echo \"hi\")\"\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("echo"),
+				makeItemSpace(),
+				makeItemAtom("\"$(echo \"hi\")\""),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
 	}
 
 	for _, tt := range tests {

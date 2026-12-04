@@ -2996,6 +2996,49 @@ build:
 				{Name: "a\tb", Content: "body\n", Expand: true},
 			},
 		},
+		{
+			name:        "RUN heredoc with double-quoted $( delimiter treats $( literally",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"$(EOF\"\nbody\n$(EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"$(EOF\""},
+			wantHeredocs: []Heredoc{
+				{Name: "$(EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY heredoc with double-quoted $( delimiter treats $( literally",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<\"$(EOF\" /dest\nbody\n$(EOF\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<\"$(EOF\"", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "$(EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN heredoc with double-quoted $(') delimiter treats $( literally",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"$(')\"\nbody\n$(')\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"$(')\""},
+			wantHeredocs: []Heredoc{
+				{Name: "$(')", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN heredoc with unquoted $( delimiter treats $( literally",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<$(EOF\nbody\n$(EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<$(EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "$(EOF", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:         "normal RUN double-quoted shell-out keeps shell substitution",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo \"$(echo hi)\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "\"$(echo hi)\""},
+			wantHeredocs: nil,
+		},
 	}
 
 	for _, tt := range tests {

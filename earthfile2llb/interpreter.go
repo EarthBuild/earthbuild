@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -2700,10 +2699,11 @@ func (i *Interpreter) parseCopyChmod(
 }
 
 func (i *Interpreter) warnCopyTildeDest(dest string) {
-	if slices.ContainsFunc(strings.Split(dest, "/"), func(s string) bool {
-		return s == "~" || strings.HasPrefix(s, "~")
-	}) {
-		i.log.Warnf(`destination path %q contains a "~" which does not expand to a home directory`, dest)
+	for seg := range strings.SplitSeq(dest, "/") {
+		if strings.HasPrefix(seg, "~") {
+			i.log.Warnf(`destination path %q contains a "~" which does not expand to a home directory`, dest)
+			return
+		}
 	}
 }
 

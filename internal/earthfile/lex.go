@@ -1735,20 +1735,14 @@ func lexHeredocBodies(l *lexer) stateFn {
 		lineStartPos := l.pos
 
 		for {
-			r := l.peek()
-			if r == eof {
-				break
-			}
-
-			l.next()
-
-			if r == '\n' {
+			r := l.next()
+			if r == eof || r == '\n' {
 				break
 			}
 		}
 
 		lineText := l.input[lineStartPos:l.pos]
-		if len(lineText) == 0 && l.peek() == eof {
+		if len(lineText) == 0 {
 			return l.errorf("unterminated heredoc %q (opened at line %d)", decl.Name, decl.line)
 		}
 

@@ -95,11 +95,16 @@ if [ -z "$IP_TABLES" ]; then
     else
         echo "Could not find an ip_tables module; falling back to heuristics."
 
-        legacylines=$(iptables-legacy -t nat -S --wait | wc -l)
-        legacycode=$?
+        # Capture each command's own exit status. In a pipeline into wc, $? is
+        # wc's status, which is always 0. The "|| code=$?" also keeps set -e
+        # from aborting the script when a command fails.
+        legacycode=0
+        legacyout=$(iptables-legacy -t nat -S --wait) || legacycode=$?
+        legacylines=$(printf '%s' "$legacyout" | grep -c . || true)
 
-        nflines=$(iptables-nft -t nat -S --wait | wc -l)
-        nfcode=$?
+        nfcode=0
+        nfout=$(iptables-nft -t nat -S --wait) || nfcode=$?
+        nflines=$(printf '%s' "$nfout" | grep -c . || true)
 
         if [ $legacycode -eq 0 ] && [ $nfcode -ne 0 ]; then
             echo "Detected iptables-legacy by exit code ($legacycode, $nfcode)"
@@ -132,7 +137,7 @@ case "$iptables_bin" in
     *)  iptables_target="" ;;
 esac
 if [ -z "$iptables_target" ] || [ ! -f "$iptables_target" ] || [ ! -x "$iptables_target" ]; then
-    echo "IP_TABLES is set to $IP_TABLES, but $IP_TABLES was not found in PATH"
+    echo "IP_TABLES is set to $IP_TABLES, but it was not found in PATH or is not an executable file"
     exit 1
 fi
 if [ "$(readlink -f /usr/sbin/iptables 2>/dev/null || true)" != "$iptables_target" ]; then

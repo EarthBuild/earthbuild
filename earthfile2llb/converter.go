@@ -1061,13 +1061,30 @@ func hasOddTrailingBackslashes(s string) bool {
 	return count%2 == 1
 }
 
+func hasOddSegmentBackslashes(s string) bool {
+	// Leading "\/" is handled by escapeIfExistsLocalSrc ("\/rest" -> "[\\]/rest"),
+	// so inspect the remainder after it; all other segments (including a lone "\")
+	// must not end in an odd number of backslashes.
+	if rest, ok := strings.CutPrefix(s, `\/`); ok {
+		s = rest
+	}
+
+	for seg := range strings.SplitSeq(s, "/") {
+		if hasOddTrailingBackslashes(seg) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func escapeIfExistsLocalSrc(src string) string {
 	for strings.HasPrefix(src, "./") || strings.HasPrefix(src, "/") {
 		src = strings.TrimPrefix(src, "./")
 		src = strings.TrimPrefix(src, "/")
 	}
 
-	if len(src) == 0 || src == "." || containsWildcards(src) || hasOddTrailingBackslashes(src) {
+	if len(src) == 0 || src == "." || src == ".." || containsWildcards(src) || hasOddSegmentBackslashes(src) {
 		return src
 	}
 

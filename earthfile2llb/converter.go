@@ -1057,7 +1057,7 @@ func escapeIfExistsLocalSrc(src string) string {
 		src = strings.TrimPrefix(src, "/")
 	}
 
-	if len(src) == 0 || containsWildcards(src) {
+	if len(src) == 0 || src == "." || containsWildcards(src) {
 		return src
 	}
 

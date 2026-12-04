@@ -2984,14 +2984,9 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 	finalArgs := opts.Args
 
 	if len(opts.Heredocs) > 0 {
-		var entrypoint []string
-		if opts.WithEntrypoint {
-			entrypoint = c.mts.Final.MainImage.Config.Entrypoint
-		}
-
 		var err error
 
-		finalArgs, err = c.setupHeredocRun(&opts, entrypoint)
+		finalArgs, err = c.setupHeredocRun(&opts, c.mts.Final.MainImage.Config.Entrypoint)
 		if err != nil {
 			return pllb.State{}, err
 		}

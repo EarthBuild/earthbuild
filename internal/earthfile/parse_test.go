@@ -3039,6 +3039,25 @@ build:
 			wantArgs:     []string{"echo", "\"$(echo hi)\""},
 			wantHeredocs: nil,
 		},
+		{
+			name:        "RUN heredoc with keyword COPY delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<COPY\necho hi\nCOPY\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<COPY"},
+			wantHeredocs: []Heredoc{
+				{Name: "COPY", Content: "echo hi\n", Expand: true},
+			},
+		},
+		{
+			name:        "COPY with swapped/crossed multi-heredoc delimiters preserves declaration order",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<X <<Y /dest/\nY\nX\nX\nY\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<X", "<<Y", "/dest/"},
+			wantHeredocs: []Heredoc{
+				{Name: "X", Content: "Y\n", Expand: true},
+				{Name: "Y", Content: "X\n", Expand: true},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -3442,6 +3461,42 @@ func TestParse_HeredocNestedBlocks(t *testing.T) {
 								Command: &Command{
 									Name: CmdRun,
 									Args: []string{"echo", "after-heredoc-in-func"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "IF block with keyword END heredoc delimiter closes on block END",
+			earthfile: "VERSION 0.8\n" +
+				"build:\n" +
+				"  IF [ \"$A\" = \"1\" ]\n" +
+				"    RUN <<END\n" +
+				"echo hi\n" +
+				"END\n" +
+				"  END\n",
+			want: Tree{
+				Version: &Version{Args: []string{"0.8"}},
+				Targets: []Target{
+					{
+						Name: "build",
+						Recipe: Block{
+							{
+								If: &IfStatement{
+									Expression: []string{"[", "\"$A\"", "=", "\"1\"", "]"},
+									IfBody: Block{
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<END"},
+												Heredocs: []Heredoc{
+													{Name: "END", Content: "echo hi\n", Expand: true},
+												},
+											},
+										},
+									},
 								},
 							},
 						},

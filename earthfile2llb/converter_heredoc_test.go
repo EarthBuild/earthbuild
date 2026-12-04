@@ -1171,6 +1171,12 @@ func TestSetupHeredocRun(t *testing.T) {
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
 			wantScriptMount: "echo a\x00b\n",
 		},
+		{
+			name:          "piped quoted heredoc preserves complex POSIX lowering and body verbatim",
+			args:          []string{"<<'EOF'", "|", "python"},
+			heredocs:      []RunHeredoc{{Name: "EOF", Content: "print(\"hi\")\n"}},
+			wantFinalArgs: []string{"<<'EOF' | python\nprint(\"hi\")\nEOF"},
+		},
 	}
 
 	for _, tt := range tests {

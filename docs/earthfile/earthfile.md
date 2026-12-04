@@ -229,6 +229,8 @@ from fd 3
 IN1
 ```
 
+Note that whitespace is required between a heredoc delimiter and following shell operators (`;`, `|`, `&&`, `>`, `)`): an attached operator such as `<<EOF;` is parsed as part of the delimiter name (matching Dockerfile/BuildKit behavior).
+
 Alternatively, you can provide a shebang line (`#!`) as the first line of a bare heredoc body:
 
 ```Earthfile
@@ -667,6 +669,7 @@ Heredocs in `COPY` support leading tab stripping (`<<-EOF`), optional whitespace
 * Heredoc `COPY` is supported for container build targets (it is not supported in `LOCALLY` targets).
 * Heredoc sources can be mixed with local build-context files, but cannot be combined with `+target/artifact` references in the same `COPY` instruction.
 * A heredoc cannot be used as the destination of a `COPY` instruction.
+* `--dir` and `--keep-own` require at least one local build-context source alongside heredocs; artifact-only flags (`--symlink-no-follow`, `--build-arg`, `--platform`, `--allow-privileged`, `--pass-args`) are not supported with heredocs.
 
 #### Options
 

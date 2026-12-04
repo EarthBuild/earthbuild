@@ -6,7 +6,7 @@ import (
 
 	"github.com/EarthBuild/earthbuild/internal/telemetry/semconv"
 	"go.opentelemetry.io/otel/attribute"
-	otelsemconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	otelsemconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 // BuildkitdEnv returns the OpenTelemetry environment variables the buildkitd

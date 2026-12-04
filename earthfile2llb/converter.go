@@ -941,6 +941,10 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 		baseCopyOpts = append(baseCopyOpts, llb.WithCreatedTime(defaultCopyTs))
 	}
 
+	if opts.Chmod != nil {
+		baseCopyOpts = append(baseCopyOpts, llb.ChmodOpt{Mode: *opts.Chmod})
+	}
+
 	var fa *pllb.FileAction
 
 	if len(opts.LocalSrcs) > 0 {
@@ -963,7 +967,6 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 
 		copyOpts := []llb.CopyOption{
 			&llb.CopyInfo{
-				Mode:                opts.Chmod,
 				FollowSymlinks:      true,
 				CopyDirContentsOnly: true,
 				AttemptUnpack:       false,
@@ -1096,7 +1099,6 @@ func (c *Converter) appendLocalCopyActions(
 
 		copyOpts := []llb.CopyOption{
 			&llb.CopyInfo{
-				Mode:                opts.Chmod,
 				FollowSymlinks:      true,
 				CopyDirContentsOnly: !opts.IsDir,
 				AttemptUnpack:       false,

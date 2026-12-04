@@ -1122,6 +1122,13 @@ func TestSetupHeredocRun(t *testing.T) {
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
 			wantScriptMount: exactBoundaryMounted,
 		},
+		{
+			name:            "bare heredoc containing embedded NUL byte mounts script",
+			args:            []string{"<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: "echo a\x00b\n"}},
+			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
+			wantScriptMount: "echo a\x00b\n",
+		},
 	}
 
 	for _, tt := range tests {

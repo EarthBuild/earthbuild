@@ -797,7 +797,9 @@ func (c *Converter) CopyClassical(
 const maxInlineHeredocBytes = 32 * 1024
 
 func fitsInlineHeredoc(script string) bool {
-	return len(script)+4*strings.Count(script, "'") <= maxInlineHeredocBytes
+	return len(script) <= maxInlineHeredocBytes &&
+		strings.IndexByte(script, 0) < 0 &&
+		len(script)+4*strings.Count(script, "'") <= maxInlineHeredocBytes
 }
 
 var defaultCopyTs = time.Date(2020, 4, 16, 12, 0, 0, 0, time.UTC)

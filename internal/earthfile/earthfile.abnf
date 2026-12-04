@@ -244,7 +244,9 @@ heredoc-delim-char  = %x21 / %x23-26 / %x28-3B / %x3D-5B / %x5D-7E / %x80-10FFFF
                        ; visible ASCII + UTF-8 scalar values excluding
                        ; WSP, control chars, DQUOTE, SQUOTE, "<", "\"
 
-heredoc-unquoted-escape = "\" ( %x09 / %x20-3B / %x3D-7E / %x80-10FFFF )
+heredoc-unquoted-escape = "\" ( %x09 / %x20-22 / %x24-3B / %x3D-7E / %x80-10FFFF )
+                       ; Unquoted "\" followed by *WSP and "#" or EOL is
+                       ; lexed as a line-continuation rather than an escape.
 
 heredoc-dquote-char = %x09 / %x20-21 / %x23-3B / %x3D-5B / %x5D-7E / %x80-10FFFF
                     / ( "\" ( %x09 / %x20-3B / %x3D-7E / %x80-10FFFF ) )

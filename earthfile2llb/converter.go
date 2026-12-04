@@ -1070,6 +1070,10 @@ func escapeIfExistsLocalSrc(src string) string {
 
 		r, size = utf8.DecodeRuneInString(rest)
 		rest = rest[size:]
+
+		if r == '/' {
+			return "[\\\\]/" + rest
+		}
 	}
 
 	if r == '\\' || r == ']' || r == '^' {

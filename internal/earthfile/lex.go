@@ -1555,7 +1555,7 @@ func ParseHeredocDecl(src string) (HeredocDecl, bool) {
 	var fd uint
 
 	if i > 0 {
-		parsedFD, err := strconv.ParseUint(src[:i], 10, 0)
+		parsedFD, err := strconv.ParseUint(src[:i], 10, 32)
 		if err != nil {
 			return HeredocDecl{}, false
 		}

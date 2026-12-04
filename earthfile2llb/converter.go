@@ -950,13 +950,29 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 	if len(opts.LocalSrcs) > 0 {
 		var localErr error
 
-		fa, localErr = c.appendLocalCopyActions(opts, destAdjusted, baseCopyOpts)
+		fa, localErr = c.buildLocalCopyActions(opts, destAdjusted, baseCopyOpts)
 		if localErr != nil {
 			return localErr
 		}
 	}
 
 	heredocOwner := c.copyOwner(false, opts.Chown)
+	heredocCopyOpts := make([]llb.CopyOption, 0, 2+len(baseCopyOpts))
+	heredocCopyOpts = append(heredocCopyOpts, &llb.CopyInfo{
+		FollowSymlinks:      true,
+		CopyDirContentsOnly: true,
+		AttemptUnpack:       false,
+		CreateDestPath:      true,
+		// Heredoc delimiters are literal inline filenames that always exist in heredocState.
+		AllowWildcard:      false,
+		AllowEmptyWildcard: false,
+	})
+
+	if heredocOwner != "" {
+		heredocCopyOpts = append(heredocCopyOpts, llb.WithUser(heredocOwner))
+	}
+
+	heredocCopyOpts = append(heredocCopyOpts, baseCopyOpts...)
 
 	for _, cleanPath := range cleanPaths {
 		targetDest := destAdjusted
@@ -965,27 +981,10 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 			targetDest = path.Join(destAdjusted, strings.TrimPrefix(cleanPath, "/"))
 		}
 
-		copyOpts := []llb.CopyOption{
-			&llb.CopyInfo{
-				FollowSymlinks:      true,
-				CopyDirContentsOnly: true,
-				AttemptUnpack:       false,
-				CreateDestPath:      true,
-				// Heredoc delimiters are literal inline filenames that always exist in heredocState.
-				AllowWildcard:      false,
-				AllowEmptyWildcard: false,
-			},
-		}
-		if heredocOwner != "" {
-			copyOpts = append(copyOpts, llb.WithUser(heredocOwner))
-		}
-
-		copyOpts = append(copyOpts, baseCopyOpts...)
-
 		if fa == nil {
-			fa = pllb.Copy(heredocState, cleanPath, targetDest, copyOpts...)
+			fa = pllb.Copy(heredocState, cleanPath, targetDest, heredocCopyOpts...)
 		} else {
-			fa = fa.Copy(heredocState, cleanPath, targetDest, copyOpts...)
+			fa = fa.Copy(heredocState, cleanPath, targetDest, heredocCopyOpts...)
 		}
 	}
 
@@ -1080,7 +1079,7 @@ func escapeIfExistsLocalSrc(src string) string {
 	return fmt.Sprintf("[%c]%s", r, rest)
 }
 
-func (c *Converter) appendLocalCopyActions(
+func (c *Converter) buildLocalCopyActions(
 	opts CopyHeredocOpts, destAdjusted string, baseCopyOpts []llb.CopyOption,
 ) (*pllb.FileAction, error) {
 	if c.buildContextFactory == nil {
@@ -1089,6 +1088,21 @@ func (c *Converter) appendLocalCopyActions(
 
 	localState := c.resolveLocalCopyState(opts.LocalSrcs)
 	localOwner := c.copyOwner(opts.KeepOwn, opts.Chown)
+	localCopyOpts := make([]llb.CopyOption, 0, 2+len(baseCopyOpts))
+	localCopyOpts = append(localCopyOpts, &llb.CopyInfo{
+		FollowSymlinks:      true,
+		CopyDirContentsOnly: !opts.IsDir,
+		AttemptUnpack:       false,
+		CreateDestPath:      true,
+		AllowWildcard:       true,
+		AllowEmptyWildcard:  opts.IfExists,
+	})
+
+	if localOwner != "" {
+		localCopyOpts = append(localCopyOpts, llb.WithUser(localOwner))
+	}
+
+	localCopyOpts = append(localCopyOpts, baseCopyOpts...)
 
 	var fa *pllb.FileAction
 
@@ -1097,26 +1111,10 @@ func (c *Converter) appendLocalCopyActions(
 			src = escapeIfExistsLocalSrc(src)
 		}
 
-		copyOpts := []llb.CopyOption{
-			&llb.CopyInfo{
-				FollowSymlinks:      true,
-				CopyDirContentsOnly: !opts.IsDir,
-				AttemptUnpack:       false,
-				CreateDestPath:      true,
-				AllowWildcard:       true,
-				AllowEmptyWildcard:  opts.IfExists,
-			},
-		}
-		if localOwner != "" {
-			copyOpts = append(copyOpts, llb.WithUser(localOwner))
-		}
-
-		copyOpts = append(copyOpts, baseCopyOpts...)
-
 		if fa == nil {
-			fa = pllb.Copy(localState, src, destAdjusted, copyOpts...)
+			fa = pllb.Copy(localState, src, destAdjusted, localCopyOpts...)
 		} else {
-			fa = fa.Copy(localState, src, destAdjusted, copyOpts...)
+			fa = fa.Copy(localState, src, destAdjusted, localCopyOpts...)
 		}
 	}
 

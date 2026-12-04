@@ -83,7 +83,7 @@ runs:
       # every run, and on fork PRs also the earth binary + tag-suffix.txt.
       # Loading the local tarball avoids a per-job ghcr pull of the staging
       # image.
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
       with:
         name: earth-build-latest
         path: ./build-artifacts
@@ -120,7 +120,7 @@ runs:
       shell: bash
     - name: Login to GHCR
       if: inputs.BINARY == 'docker' && steps.fork-check.outputs.is_fork != 'true'
-      uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
@@ -131,7 +131,7 @@ runs:
       # pulls); a transient registry-1.docker.io timeout must not fail the
       # whole job.
       continue-on-error: true
-      uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
       with:
         username: ${{ inputs.DOCKERHUB_USERNAME }}
         password: ${{ inputs.DOCKERHUB_PASSWORD }}
@@ -140,9 +140,9 @@ runs:
       with:
         image: tonistiigi/binfmt:latest
         platforms: all
-    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
       with:
-        go-version: '1.27.1'
+        go-version: '1.27.4'
     - if: ${{ inputs.BINARY == 'podman' }}
       name: Set up Podman
       run: |
@@ -230,11 +230,22 @@ runs:
         echo "Extracting earth binary from stage1 of build"
         export TAG=${GITHUB_SHA}-latest
         ${INPUTS_SUDO} env TAG="${TAG}" HOME="${HOME}" ./earth upgrade
-        ${INPUTS_SUDO} chown -R $USER ~/.earthly # restore non-sudo user ownership
+        # The bootstrap ./earth may predate the ~/.earth rename and still extract into ~/.earthly,
+        # so look for the binary in both locations.
+        EARTH_STATE_DIR=""
+        for dir in "${HOME}/.earth" "${HOME}/.earthly"; do
+          if ${INPUTS_SUDO} test -f "${dir}/earthly-${TAG}"; then
+            EARTH_STATE_DIR="${dir}"
+            break
+          fi
+        done
+        test -n "${EARTH_STATE_DIR}" || (echo "extracted binary not found in ~/.earth or ~/.earthly" && exit 1)
+        ${INPUTS_SUDO} chown -R $USER "${EARTH_STATE_DIR}" # restore non-sudo user ownership
         test -n "${INPUTS_BUILT_EARTH_PATH}" || (echo "BUILT_EARTH_PATH is empty" && exit 1)
         mkdir -p "$(dirname "${INPUTS_BUILT_EARTH_PATH}")"
-        ${INPUTS_SUDO} ls "${HOME}/.earthly/"
-        ${INPUTS_SUDO} mv "${HOME}/.earthly/earthly-$TAG" "${INPUTS_BUILT_EARTH_PATH}"
+        ${INPUTS_SUDO} ls "${EARTH_STATE_DIR}/"
+        ${INPUTS_SUDO} mv "${EARTH_STATE_DIR}/earthly-${TAG}" "${INPUTS_BUILT_EARTH_PATH}"
+        ${INPUTS_SUDO} rm -rf "${EARTH_STATE_DIR}"
         echo "extracted ${INPUTS_BUILT_EARTH_PATH}"
       shell: bash
       env:

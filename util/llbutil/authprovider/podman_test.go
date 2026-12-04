@@ -56,7 +56,6 @@ type credentialsProvider interface {
 	Credentials(ctx context.Context, req *auth.CredentialsRequest) (*auth.CredentialsResponse, error)
 }
 
-//nolint:goconst
 func TestPodmanProvider(t *testing.T) {
 	t.Parallel()
 
@@ -146,8 +145,8 @@ func TestPodmanProvider(t *testing.T) {
 					Host: tt.auth.host,
 				})
 				require.NoError(t, err)
-				require.Equal(t, tt.auth.user, resp.Username)
-				require.Equal(t, tt.auth.secret, resp.Secret)
+				require.Equal(t, tt.auth.user, resp.GetUsername())
+				require.Equal(t, tt.auth.secret, resp.GetSecret())
 			}
 		})
 	}

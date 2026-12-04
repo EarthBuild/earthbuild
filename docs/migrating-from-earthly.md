@@ -63,7 +63,7 @@ We recommend using this period of overlap to update your CI configuration in pre
 
 ### Installation
 
-To switch to EarthBuild, you will need to use [the new installation scripts](https://www.earthbuild.dev/install.html).
+To switch to EarthBuild, you will need to use [the new installation scripts](https://earthbuild.dev/install/).
 
 You should remove the old `earthly` binary from your systems to avoid confusion.
 
@@ -94,6 +94,9 @@ Release assets are now named `earth-<os>-<arch>` rather than `earthly-<os>-<arch
 ### Earth Directory Name Change
 
 The Earthly directory (for config, etc.) has been renamed from `~/.earthly` to `~/.earth`.
+
+If only `~/.earthly` exists, `earth` still reads its configuration and prints a warning advising you to move it
+to `~/.earth`. If both exist, `earth` exits with an error until you delete `~/.earthly`.
 
 ## Removed Features and Alternatives
 
@@ -339,7 +342,7 @@ Concrete examples as they apply to `v0.8.18`:
 
 # Pulling the all-in-one image in CI
 - docker pull docker.io/earthly/earthly:v0.8.16
-+ docker pull docker.io/earthbuild/earthbuild:v0.8.19
++ docker pull docker.io/earthbuild/earthbuild:v0.8.20
 
 # A dind base image (WITH DOCKER)
 - FROM docker.io/earthly/dind:alpine

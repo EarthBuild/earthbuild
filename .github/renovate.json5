@@ -40,7 +40,8 @@
     enabled: true
   },
   npm: {
-    enabled: true
+    enabled: true,
+    rangeStrategy: 'pin',
   },
   "pip_requirements": {
     enabled: true
@@ -428,11 +429,16 @@
       ],
     },
     // group all OpenTelemetry dependencies
-    // TODO(jhorsts): blocked by the BuildKit upgrade.
     {
       groupName: 'otel',
       matchPackageNames: [
         'go.opentelemetry.io/**',
+      ],
+    },
+    // fsutil must be upgraded in sync with BuildKit
+    {
+      matchPackageNames: [
+        'github.com/tonistiigi/fsutil',
       ],
       enabled: false,
     },

@@ -719,4 +719,37 @@ EOF\
 		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
 		assert.Contains(t, execArgs[2], "( cat <<'\"'\"'EOF\\'\"'\"' )\nhello\nEOF\\")
 	})
+
+	t.Run("RUN subshell with quoted paren delimiter", func(t *testing.T) {
+		t.Parallel()
+
+		const efSrc = `VERSION 0.8
+FROM scratch
+RUN ( cat <<'a)' ) && echo ok
+hello
+a)
+`
+
+		ef, err := earthfile.Parse("Earthfile", efSrc)
+		require.NoError(t, err)
+
+		c := newTestConverter(t)
+		interp := newInterpreter(
+			c,
+			domain.Target{LocalPath: ".", Target: earthfile.TargetBase},
+			true,
+			false,
+			c.opt.Log,
+			nil,
+		)
+		require.NoError(t, interp.Run(t.Context(), ef))
+
+		ops := marshalStateOps(t, c.mts.Final.MainState)
+		require.Len(t, ops.execs, 1)
+
+		execArgs := ops.execs[0].GetMeta().GetArgs()
+		require.Len(t, execArgs, 3)
+		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
+		assert.Contains(t, execArgs[2], "( cat <<'\"'\"'a)'\"'\"' ) && echo ok\nhello\na)")
+	})
 }

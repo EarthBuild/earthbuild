@@ -109,6 +109,12 @@ func TestProcessParamsAndQuotesWithAtomic(t *testing.T) {
 			in:       []string{`"unclosed`, `<<(a"`},
 			want:     []string{`"unclosed <<(a"`},
 		},
+		{
+			name:     "atomic token inside open paren group stays opaque",
+			isAtomic: isHeredocPrefix,
+			in:       []string{"(", "cat", "<<'a)'", ")", "&&", "echo", "ok"},
+			want:     []string{"( cat <<'a)' )", "&&", "echo", "ok"},
+		},
 	}
 
 	for _, tt := range tests {

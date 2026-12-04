@@ -11,8 +11,8 @@ func ProcessParamsAndQuotes(args []string) []string {
 }
 
 // ProcessParamsAndQuotesWithAtomic behaves like ProcessParamsAndQuotes, except
-// when not inside an open quote or parenthesis, any arg for which isAtomic
-// returns true is appended verbatim without scanning its quotes or parens.
+// when not inside an open quote (though still honored inside an open '(' group),
+// any arg for which isAtomic returns true is kept opaque without scanning its quotes or parens.
 func ProcessParamsAndQuotesWithAtomic(args []string, isAtomic func(string) bool) []string {
 	var (
 		openQuote rune
@@ -21,8 +21,18 @@ func ProcessParamsAndQuotesWithAtomic(args []string, isAtomic func(string) bool)
 	)
 
 	for i, arg := range args {
-		if openQuote == 0 && isAtomic != nil && isAtomic(arg) {
-			merged = append(merged, arg)
+		if (openQuote == 0 || openQuote == '(') && isAtomic != nil && isAtomic(arg) {
+			if openQuote == 0 {
+				merged = append(merged, arg)
+				continue
+			}
+
+			sb.WriteString(arg)
+
+			if i < len(args)-1 {
+				sb.WriteByte(' ')
+			}
+
 			continue
 		}
 

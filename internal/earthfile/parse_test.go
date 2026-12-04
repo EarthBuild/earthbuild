@@ -3173,3 +3173,265 @@ func TestHeredoc_JSONMarshalV2(t *testing.T) {
 		string(fullBytes),
 	)
 }
+
+func TestParse_HeredocNestedBlocks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		earthfile string
+		want      Tree
+	}{
+		{
+			name: "IF block with column-0 <<EOF and <<-EOF followed by indented statements",
+			earthfile: "VERSION 0.8\n" +
+				"build:\n" +
+				"  IF [ \"$A\" = \"1\" ]\n" +
+				"    RUN <<EOF\n" +
+				"col0-if\n" +
+				"EOF\n" +
+				"    RUN <<-EOF\n" +
+				"\tindented-if\n" +
+				"EOF\n" +
+				"    RUN echo after-heredoc-in-if\n" +
+				"  END\n" +
+				"  RUN echo after-if\n",
+			want: Tree{
+				Version: &Version{Args: []string{"0.8"}},
+				Targets: []Target{
+					{
+						Name: "build",
+						Recipe: Block{
+							{
+								If: &IfStatement{
+									Expression: []string{"[", "\"$A\"", "=", "\"1\"", "]"},
+									IfBody: Block{
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "col0-if\n", Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<-EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "\tindented-if\n", Chomp: true, Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"echo", "after-heredoc-in-if"},
+											},
+										},
+									},
+								},
+							},
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"echo", "after-if"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "FOR block with column-0 <<EOF and <<-EOF followed by indented statements",
+			earthfile: "VERSION 0.8\n" +
+				"build:\n" +
+				"  FOR item IN a b\n" +
+				"    RUN <<EOF\n" +
+				"col0-for\n" +
+				"EOF\n" +
+				"    RUN <<-EOF\n" +
+				"\tindented-for\n" +
+				"EOF\n" +
+				"    RUN echo after-heredoc-in-for\n" +
+				"  END\n" +
+				"  RUN echo after-for\n",
+			want: Tree{
+				Version: &Version{Args: []string{"0.8"}},
+				Targets: []Target{
+					{
+						Name: "build",
+						Recipe: Block{
+							{
+								For: &ForStatement{
+									Args: []string{"item", "IN", "a", "b"},
+									Body: Block{
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "col0-for\n", Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<-EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "\tindented-for\n", Chomp: true, Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"echo", "after-heredoc-in-for"},
+											},
+										},
+									},
+								},
+							},
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"echo", "after-for"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "TRY FINALLY block with column-0 <<EOF and <<-EOF followed by indented statements",
+			earthfile: "VERSION 0.8\n" +
+				"build:\n" +
+				"  TRY\n" +
+				"    RUN <<EOF\n" +
+				"col0-try\n" +
+				"EOF\n" +
+				"    RUN echo after-heredoc-in-try\n" +
+				"  FINALLY\n" +
+				"    RUN <<-EOF\n" +
+				"\tcol0-finally\n" +
+				"EOF\n" +
+				"    RUN echo after-heredoc-in-finally\n" +
+				"  END\n" +
+				"  RUN echo after-try\n",
+			want: Tree{
+				Version: &Version{Args: []string{"0.8"}},
+				Targets: []Target{
+					{
+						Name: "build",
+						Recipe: Block{
+							{
+								Try: &TryStatement{
+									TryBody: Block{
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "col0-try\n", Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"echo", "after-heredoc-in-try"},
+											},
+										},
+									},
+									FinallyBody: &Block{
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<-EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "\tcol0-finally\n", Chomp: true, Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"echo", "after-heredoc-in-finally"},
+											},
+										},
+									},
+								},
+							},
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"echo", "after-try"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "FUNCTION block with column-0 <<EOF and <<-EOF followed by indented statements",
+			earthfile: "VERSION 0.8\n" +
+				"FUNCTION MY_FUNC\n" +
+				"  RUN <<EOF\n" +
+				"col0-func\n" +
+				"EOF\n" +
+				"  RUN <<-EOF\n" +
+				"\tindented-func\n" +
+				"EOF\n" +
+				"  RUN echo after-heredoc-in-func\n",
+			want: Tree{
+				Version: &Version{Args: []string{"0.8"}},
+				Functions: []Function{
+					{
+						Name: "FUNCTION MY_FUNC",
+						Recipe: Block{
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"<<EOF"},
+									Heredocs: []Heredoc{
+										{Name: "EOF", Content: "col0-func\n", Expand: true},
+									},
+								},
+							},
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"<<-EOF"},
+									Heredocs: []Heredoc{
+										{Name: "EOF", Content: "\tindented-func\n", Chomp: true, Expand: true},
+									},
+								},
+							},
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"echo", "after-heredoc-in-func"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := Parse("Earthfile", tt.earthfile)
+			require.NoError(t, err)
+			assert.Empty(t, cmp.Diff(tt.want, got, cmpopts.IgnoreTypes(SourceLocation{})))
+		})
+	}
+}

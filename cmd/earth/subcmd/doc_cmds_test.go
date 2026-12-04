@@ -625,6 +625,8 @@ ARG --global --description="Run quoted arg" RUN_QUOTED="b"
 ARG --global --description="Copy unquoted arg" COPY_UNQUOTED="c"
 ARG --global --description="Copy single-quoted arg" COPY_SQUOTED="d"
 ARG --global --description="Copy double-quoted arg" COPY_DQUOTED="e"
+ARG --global --description="Run delimiter arg" RUN_DELIM="EOF"
+ARG --global --description="Copy delimiter arg" COPY_DELIM="EOF"
 
 # build documents build
 build:
@@ -643,6 +645,12 @@ EOF
     COPY <<"EOF" /etc/dquoted.conf
 val=$COPY_DQUOTED
 EOF
+    RUN <<$RUN_DELIM
+echo "no var here"
+$RUN_DELIM
+    COPY <<$COPY_DELIM /etc/delim.conf
+val=literal
+$COPY_DELIM
 `
 	ef, err := earthfile.Parse("Earthfile", content)
 	require.NoError(t, err)
@@ -664,6 +672,8 @@ EOF
 	require.Contains(t, out, "--COPY_UNQUOTED (global)")
 	require.NotContains(t, out, "--COPY_SQUOTED")
 	require.NotContains(t, out, "--COPY_DQUOTED")
+	require.NotContains(t, out, "--RUN_DELIM")
+	require.NotContains(t, out, "--COPY_DELIM")
 }
 
 func TestDocString(t *testing.T) {

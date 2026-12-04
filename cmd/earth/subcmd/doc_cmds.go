@@ -548,6 +548,12 @@ func inspectCommand(cmd *earthfile.Command, refs map[string]bool) {
 		cmd.Name == earthfile.CmdFrom
 
 	for _, arg := range cmd.Args {
+		if len(cmd.Heredocs) > 0 {
+			if _, ok := earthfile.ParseHeredocDecl(arg); ok {
+				continue
+			}
+		}
+
 		scanVarRefs(arg, refs)
 
 		if isInvocation {
@@ -561,7 +567,7 @@ func inspectCommand(cmd *earthfile.Command, refs map[string]bool) {
 		}
 	}
 
-	if cmd.Name == earthfile.CmdCopy {
+	if cmd.Name == earthfile.CmdCopy && len(cmd.Heredocs) == 0 {
 		for _, arg := range stringutil.ProcessParamsAndQuotes(cmd.Args) {
 			if flagutil.IsInParamsForm(arg) {
 				_, params, err := flagutil.ParseParams(arg)

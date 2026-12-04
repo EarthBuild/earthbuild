@@ -622,6 +622,12 @@ func TestDocGlobalArgHeredocs(t *testing.T) {
 
 ARG --global --description="Run unquoted arg" RUN_UNQUOTED="a"
 ARG --global --description="Run quoted arg" RUN_QUOTED="b"
+ARG --global --description="Run complex quoted arg" RUN_COMPLEX_QUOTED="b1"
+ARG --global --description="Run flagged quoted arg" RUN_FLAGGED_QUOTED="b2"
+ARG --global --description="Run bool flag arg" RUN_BOOL_FLAG="true"
+ARG --global --description="Run dynamic flag quoted arg" RUN_DYN_FLAG_QUOTED="b3"
+ARG --global --description="Run double-dash quoted arg" RUN_DOUBLE_DASH_QUOTED="b4"
+ARG --global --description="Run fd quoted arg" RUN_FD_QUOTED="b5"
 ARG --global --description="Copy unquoted arg" COPY_UNQUOTED="c"
 ARG --global --description="Copy single-quoted arg" COPY_SQUOTED="d"
 ARG --global --description="Copy double-quoted arg" COPY_DQUOTED="e"
@@ -635,6 +641,21 @@ echo "$RUN_UNQUOTED"
 EOF
     RUN <<'EOF'
 echo "$RUN_QUOTED"
+EOF
+    RUN cat <<'EOF' > /tmp/out
+echo "$RUN_COMPLEX_QUOTED"
+EOF
+    RUN --no-cache --secret=S <<'EOF'
+echo "$RUN_FLAGGED_QUOTED"
+EOF
+    RUN --no-cache=$RUN_BOOL_FLAG <<'EOF'
+echo "$RUN_DYN_FLAG_QUOTED"
+EOF
+    RUN -- <<'EOF'
+echo "$RUN_DOUBLE_DASH_QUOTED"
+EOF
+    RUN 3<<'EOF' cat <&3
+echo "$RUN_FD_QUOTED"
 EOF
     COPY <<EOF /etc/unquoted.conf
 val=$COPY_UNQUOTED
@@ -669,6 +690,12 @@ $COPY_DELIM
 
 	require.Contains(t, out, "--RUN_UNQUOTED (global)")
 	require.Contains(t, out, "--RUN_QUOTED (global)")
+	require.NotContains(t, out, "--RUN_COMPLEX_QUOTED")
+	require.Contains(t, out, "--RUN_FLAGGED_QUOTED (global)")
+	require.Contains(t, out, "--RUN_BOOL_FLAG (global)")
+	require.Contains(t, out, "--RUN_DYN_FLAG_QUOTED (global)")
+	require.Contains(t, out, "--RUN_DOUBLE_DASH_QUOTED (global)")
+	require.NotContains(t, out, "--RUN_FD_QUOTED")
 	require.Contains(t, out, "--COPY_UNQUOTED (global)")
 	require.NotContains(t, out, "--COPY_SQUOTED")
 	require.NotContains(t, out, "--COPY_DQUOTED")

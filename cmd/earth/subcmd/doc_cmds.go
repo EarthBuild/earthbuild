@@ -13,6 +13,7 @@ import (
 	"github.com/EarthBuild/earthbuild/buildcontext"
 	"github.com/EarthBuild/earthbuild/domain"
 	"github.com/EarthBuild/earthbuild/earthfile2llb"
+	"github.com/EarthBuild/earthbuild/earthfile2llb/cmdopts"
 	"github.com/EarthBuild/earthbuild/features"
 	"github.com/EarthBuild/earthbuild/internal/earthfile"
 	"github.com/EarthBuild/earthbuild/util/flagutil"
@@ -20,6 +21,7 @@ import (
 	"github.com/EarthBuild/earthbuild/util/platutil"
 	"github.com/EarthBuild/earthbuild/util/stringutil"
 	"github.com/fatih/color"
+	"github.com/jessevdk/go-flags"
 	"github.com/mattn/go-isatty"
 	gwclient "github.com/moby/buildkit/frontend/gateway/client"
 	"github.com/urfave/cli/v3"
@@ -562,7 +564,7 @@ func inspectCommand(cmd *earthfile.Command, refs map[string]bool) {
 	}
 
 	for _, h := range cmd.Heredocs {
-		if cmd.Name == earthfile.CmdRun || h.Expand {
+		if h.Expand || isBareRunHeredoc(cmd) {
 			scanVarRefs(h.Content, refs)
 		}
 	}
@@ -579,6 +581,43 @@ func inspectCommand(cmd *earthfile.Command, refs map[string]bool) {
 			}
 		}
 	}
+}
+
+func isBareRunHeredoc(cmd *earthfile.Command) bool {
+	if cmd.Name != earthfile.CmdRun || len(cmd.Heredocs) != 1 || cmd.Heredocs[0].FileDescriptor != 0 {
+		return false
+	}
+
+	processed := stringutil.ProcessParamsAndQuotesWithAtomic(
+		flagutil.GetArgsCopy(*cmd),
+		func(arg string) bool {
+			_, ok := earthfile.ParseHeredocDecl(arg)
+			return ok
+		},
+	)
+
+	var opts cmdopts.Run
+
+	args, err := flagutil.ParseArgsWithValueModifierAndOptions(
+		"RUN",
+		&opts,
+		processed,
+		func(_ string, _ *flags.Option, _ *string) (*string, error) {
+			return nil, nil
+		},
+		flags.PassDoubleDash|flags.PassAfterNonOption|flags.AllowBoolValues,
+	)
+	if err != nil {
+		return true
+	}
+
+	if len(args) != 1 {
+		return false
+	}
+
+	decl, ok := earthfile.ParseHeredocDecl(args[0])
+
+	return ok && decl.FileDescriptor == 0
 }
 
 func scanFlagRef(s string, refs map[string]bool) {

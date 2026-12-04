@@ -716,6 +716,65 @@ func TestLex(t *testing.T) {
 				makeItemEOF(),
 			},
 		},
+		{
+			name:  "EOF with extra trailing CR inside CRLF heredoc body does not terminate prematurely",
+			input: "RUN <<EOF\r\nbody\r\nEOF\r\r\nEOF\r\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				{Typ: itemNL, Val: "\r\n"},
+				makeItemHeredoc("body\r\nEOF\r\r\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "EOF with trailing CR at EOF without LF yields unterminated error",
+			input: "RUN <<EOF\nbody\nEOF\r",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemError("unterminated heredoc \"EOF\" (opened at line 1)"),
+			},
+		},
+		{
+			name:  "CRLF heredoc terminator terminates cleanly",
+			input: "RUN <<EOF\r\nbody\r\nEOF\r\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				{Typ: itemNL, Val: "\r\n"},
+				makeItemHeredoc("body\r\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "LF heredoc terminator terminates cleanly",
+			input: "RUN <<EOF\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "bare heredoc terminator at EOF without newline terminates cleanly",
+			input: "RUN <<EOF\nbody\nEOF",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
 	}
 
 	for _, tt := range tests {

@@ -1790,7 +1790,11 @@ func lexHeredocBodies(l *lexer) stateFn {
 			return l.errorf("unterminated heredoc %q (opened at line %d)", decl.Name, decl.line)
 		}
 
-		possibleTerminator := strings.TrimRight(lineText, "\r\n")
+		possibleTerminator := lineText
+		if before, ok := strings.CutSuffix(possibleTerminator, "\n"); ok {
+			possibleTerminator = strings.TrimSuffix(before, "\r")
+		}
+
 		if decl.Chomp {
 			possibleTerminator = strings.TrimLeft(possibleTerminator, "\t")
 		}

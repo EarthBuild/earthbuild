@@ -243,9 +243,13 @@ func (b *dockerfileBuild) stage(
 	// declared, and a multi-platform Dockerfile is written around that:
 	// `FROM binaries-$TARGETOS`. Left unexpanded it is not a stage name, so the
 	// lookup misses and the engine tries to pull it from a registry (E64).
-	baseName := expandWith(
-		expandPredefined(st.BaseName, b.plan.targetPlatform(rs), b.plan.opt.nativePlatform()),
-		b.globals)
+	//
+	// Docker's whole word rules, not just substitution: `${V:-9.5.7}` is the
+	// default when V is declared and empty, and an undeclared name is nothing.
+	// Substitution alone left docker-elk's `elasticsearch:${ELASTIC_VERSION:-9.5.7}`
+	// as written, which is not an image reference.
+	baseName := scope(b.globals).expandDest(
+		expandPredefined(st.BaseName, b.plan.targetPlatform(rs), b.plan.opt.nativePlatform()))
 
 	// What this stage starts with: the base stage's environment, or the base
 	// image's. Both branches below set it; neither leaves it as declared here.
@@ -376,6 +380,30 @@ func (b *dockerfileBuild) instruction(
 	// needed - an argv is what an exec-form RUN already is.
 	if sh, ok := instr.(*instructions.ShellCommand); ok {
 		b.shell = slices.Clone(sh.Shell)
+
+		return prev, nil
+	}
+
+	// `ENV A=1 B=2` is two ENVs, in order. Exact only while no value reads a
+	// name set earlier on the same line: Docker expands every value against the
+	// environment from *before* the instruction, so `ENV A=1 B=$A` gives B the
+	// old A, and one at a time would give it 1. That case is refused by name.
+	if env, ok := instr.(*instructions.EnvCommand); ok && len(env.Env) > 1 {
+		if err := envReadsItsOwnLine(env, b.where); err != nil {
+			return nil, err
+		}
+
+		for _, kv := range env.Env {
+			one := *env
+			one.Env = instructions.KeyValuePairs{kv}
+
+			n, err := b.instruction(&one, prev, rs, pending)
+			if err != nil {
+				return nil, err
+			}
+
+			prev = n
+		}
 
 		return prev, nil
 	}
@@ -786,10 +814,11 @@ func translate(
 		return addCommand(v, loc, where)
 
 	case *instructions.EnvCommand:
+		// Several names on one line are split before translation, in
+		// instruction; reaching here with them is a caller that skipped it.
 		if len(v.Env) != 1 {
-			// One per command keeps the translation honest: several would have
-			// to be several commands, and the interpreter's ENV takes one.
-			return multiEnv(v, loc)
+			return earthfile.Command{}, fmt.Errorf("ENV at %s: %d names reached translation at once",
+				loc.File, len(v.Env))
 		}
 
 		return earthfile.Command{
@@ -1011,17 +1040,50 @@ func labelCommand(v *instructions.LabelCommand, loc earthfile.SourceLocation) (e
 	}, nil
 }
 
-// multiEnv refuses an ENV setting several names at once, naming them.
-func multiEnv(v *instructions.EnvCommand, loc earthfile.SourceLocation) (earthfile.Command, error) {
-	names := make([]string, 0, len(v.Env))
-	for _, kv := range v.Env {
-		names = append(names, kv.Key)
+// envReadsItsOwnLine refuses an ENV whose value reads a name set earlier on
+// the same line, which Docker resolves against the environment before the line.
+func envReadsItsOwnLine(v *instructions.EnvCommand, where string) error {
+	for i, kv := range v.Env {
+		for _, read := range namesIn(kv.Value) {
+			for _, earlier := range v.Env[:i] {
+				if read == earlier.Key {
+					return fmt.Errorf(
+						"ENV at %s sets %s from $%s, which the same line also sets"+
+							"\n  Docker gives %s the value $%s had before the line; setting them"+
+							" in order would give it the new one"+
+							"\n  write %s=%s as its own ENV line above, if the new value is what you meant",
+						where, kv.Key, read, kv.Key, read, earlier.Key, earlier.Value)
+				}
+			}
+		}
 	}
 
-	return earthfile.Command{}, fmt.Errorf(
-		"ENV at %s sets %s in one instruction, which this engine reads one at a time"+
-			"\n  write them as separate ENV lines",
-		loc.File, strings.Join(names, ", "))
+	return nil
+}
+
+// namesIn is every name a word substitutes, `${V:-d}` included as V.
+func namesIn(word string) []string {
+	var out []string
+
+	for i := strings.IndexByte(word, '$'); i >= 0 && i+1 < len(word); {
+		name, width := readName(word[i+1:])
+		if j := strings.IndexAny(name, ":-+?#%/"); j >= 0 {
+			name = name[:j]
+		}
+
+		if name != "" {
+			out = append(out, name)
+		}
+
+		next := strings.IndexByte(word[i+1+width:], '$')
+		if next < 0 {
+			break
+		}
+
+		i += 1 + width + next
+	}
+
+	return out
 }
 
 // instructionName is what to call an instruction in a refusal.

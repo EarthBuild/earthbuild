@@ -428,7 +428,7 @@ func (b *Build) ActionBuildImp(ctx context.Context, cmd *cli.Command, flagArgs, 
 		attachable = authprovider.NewPodman(ctx, os.Stderr)
 	} else {
 		// includes engine.SchemeDocker:
-		attachable = dockerauthprovider.NewDockerAuthProvider(cfg, nil)
+		attachable = dockerauthprovider.NewDockerAuthProvider(dockerauthprovider.DockerAuthProviderConfig{ConfigFile: cfg})
 	}
 
 	authSvr, ok := attachable.(auth.AuthServer)
@@ -484,9 +484,9 @@ func (b *Build) ActionBuildImp(ctx context.Context, cmd *cli.Command, flagArgs, 
 
 	attachables = append(attachables, socketProvider)
 
-	var enttlmnts []entitlements.Entitlement
+	var enttlmnts []string
 	if b.cli.Flags().AllowPrivileged {
-		enttlmnts = append(enttlmnts, entitlements.EntitlementSecurityInsecure)
+		enttlmnts = append(enttlmnts, entitlements.EntitlementSecurityInsecure.String())
 	}
 
 	imageResolveMode := llb.ResolveModePreferLocal

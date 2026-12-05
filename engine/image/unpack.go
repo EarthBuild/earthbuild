@@ -253,6 +253,17 @@ func unpackInto(r io.Reader, dir string, keepMarkers bool, out *Unpacked) error 
 			return fmt.Errorf("read the layer archive: %w", err)
 		}
 
+		// **An absolute name is rooted, as containerd roots it**: `/var` is
+		// `<root>/var`. ko-built images ship such entries and every other runtime
+		// pulls them. Cleaned while still absolute, so `/../x` is `/x` and can
+		// climb no higher than the root; the checks below then see a local name.
+		if strings.HasPrefix(h.Name, "/") {
+			h.Name = strings.TrimPrefix(path.Clean(h.Name), "/")
+			if h.Name == "" {
+				h.Name = "."
+			}
+		}
+
 		// **Braces to `safePath`'s belt**, and the one form of the check CodeQL's
 		// go/zipslip recognises: inline, on the header's own name. `.` and
 		// `./x` are local, so the layers that name their root still unpack.

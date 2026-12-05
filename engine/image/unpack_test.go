@@ -51,7 +51,6 @@ func TestPathTraversalIsRefused(t *testing.T) {
 		"../escape",
 		"../../etc/passwd",
 		"a/../../escape",
-		"/absolute",
 		"./../escape",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -73,6 +72,49 @@ func TestPathTraversalIsRefused(t *testing.T) {
 			_, err = os.Stat(filepath.Join(filepath.Dir(root), "escape"))
 			if err == nil {
 				t.Error("a file was written outside the unpack root")
+			}
+		})
+	}
+}
+
+// An absolute entry name is a path inside the layer, as containerd reads it.
+//
+// `ghcr.io/grpc-ecosystem/grpc-health-probe:v0.4.63`, built by ko, ships
+// `/var`; docker and containerd confine every name to the root they unpack
+// into, so `/var` is `<root>/var`. Refusing it refused an image every other
+// runtime pulls - the OpenTelemetry demo's product-catalog, in the Kiri Forge
+// head-to-head.
+//
+// Confined, not trusted: `/../escape` must land inside too, and nothing may
+// appear outside the root.
+func TestAnAbsoluteEntryLandsInsideTheRoot(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]string{
+		"/absolute":        "absolute",
+		"/var/lib/x":       "var/lib/x",
+		"/../escape":       "escape",
+		"//double/./slash": "double/slash",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			parent := t.TempDir()
+			root := filepath.Join(parent, "root")
+
+			err := image.Unpack(tarOf(t, file(name, "inside", 0o644)), root)
+			if err != nil {
+				t.Fatalf("unpacking %q was refused: %v", name, err)
+			}
+
+			got, err := os.ReadFile(filepath.Join(root, want))
+			if err != nil || string(got) != "inside" {
+				t.Errorf("%q did not land at <root>/%s: %q, %v", name, want, got, err)
+			}
+
+			entries, _ := os.ReadDir(parent)
+			if len(entries) != 1 {
+				t.Errorf("something was written beside the root: %v", entries)
 			}
 		})
 	}

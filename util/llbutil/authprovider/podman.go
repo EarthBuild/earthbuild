@@ -70,12 +70,12 @@ func NewPodman(ctx context.Context, stderr io.Writer, opts ...PodmanOpt) session
 		cfg, err := podmanAuth(conf.os, authfile)
 		if err != nil {
 			fmt.Fprintf(stderr, "WARNING: Error loading config file: %v\n", err)
-			return newDockerAuthProvider(cfg)
+			return NewDocker(cfg)
 		}
 
 		syncDockerKey(cfg)
 
-		return newDockerAuthProvider(cfg)
+		return NewDocker(cfg)
 	}
 
 	xdgRuntime := conf.os.Getenv("XDG_RUNTIME_DIR")
@@ -84,7 +84,7 @@ func NewPodman(ctx context.Context, stderr io.Writer, opts ...PodmanOpt) session
 
 		out, err := idCmd.CombinedOutput()
 		if err != nil {
-			return newDockerAuthProvider(config.LoadDefaultConfigFile(stderr))
+			return NewDocker(config.LoadDefaultConfigFile(stderr))
 		}
 
 		id := strings.TrimSpace(string(out))
@@ -94,34 +94,34 @@ func NewPodman(ctx context.Context, stderr io.Writer, opts ...PodmanOpt) session
 
 		cfg, err := podmanAuth(conf.os, path)
 		if errors.Is(err, fs.ErrNotExist) {
-			return newDockerAuthProvider(config.LoadDefaultConfigFile(stderr))
+			return NewDocker(config.LoadDefaultConfigFile(stderr))
 		}
 
 		if err != nil {
 			fmt.Fprintf(stderr, "WARNING: Error loading config file: %v\n", err)
-			return newDockerAuthProvider(cfg)
+			return NewDocker(cfg)
 		}
 
 		syncDockerKey(cfg)
 
-		return newDockerAuthProvider(cfg)
+		return NewDocker(cfg)
 	}
 
 	path := filepath.Join(xdgRuntime, "containers", podmanAuthFile)
 
 	cfg, err := podmanAuth(conf.os, path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return newDockerAuthProvider(config.LoadDefaultConfigFile(stderr))
+		return NewDocker(config.LoadDefaultConfigFile(stderr))
 	}
 
 	if err != nil {
 		fmt.Fprintf(stderr, "WARNING: Error loading config file: %v\n", err)
-		return newDockerAuthProvider(cfg)
+		return NewDocker(cfg)
 	}
 
 	syncDockerKey(cfg)
 
-	return newDockerAuthProvider(cfg)
+	return NewDocker(cfg)
 }
 
 func podmanAuth(o OS, path string) (*configfile.ConfigFile, error) {
@@ -155,6 +155,8 @@ func syncDockerKey(cfg *configfile.ConfigFile) {
 	cfg.AuthConfigs[dockerDockerhubKey] = v
 }
 
-func newDockerAuthProvider(cfg *configfile.ConfigFile) session.Attachable {
+// NewDocker returns buildkit's docker auth provider for cfg. Cached
+// credentials are re-read after 10 minutes (buildkit default ExpireCachedAuth).
+func NewDocker(cfg *configfile.ConfigFile) session.Attachable {
 	return authprovider.NewDockerAuthProvider(authprovider.DockerAuthProviderConfig{ConfigFile: cfg})
 }

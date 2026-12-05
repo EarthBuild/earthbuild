@@ -46,7 +46,6 @@ import (
 	"github.com/moby/buildkit/client/llb"
 	"github.com/moby/buildkit/session"
 	"github.com/moby/buildkit/session/auth"
-	dockerauthprovider "github.com/moby/buildkit/session/auth/authprovider"
 	"github.com/moby/buildkit/session/localhost/localhostprovider"
 	"github.com/moby/buildkit/session/socketforward/socketprovider"
 	"github.com/moby/buildkit/session/sshforward/sshprovider"
@@ -428,7 +427,7 @@ func (b *Build) ActionBuildImp(ctx context.Context, cmd *cli.Command, flagArgs, 
 		attachable = authprovider.NewPodman(ctx, os.Stderr)
 	} else {
 		// includes engine.SchemeDocker:
-		attachable = dockerauthprovider.NewDockerAuthProvider(dockerauthprovider.DockerAuthProviderConfig{ConfigFile: cfg})
+		attachable = authprovider.NewDocker(cfg)
 	}
 
 	authSvr, ok := attachable.(auth.AuthServer)

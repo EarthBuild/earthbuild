@@ -238,3 +238,60 @@ build:
 		})
 	}
 }
+
+// The working directory, and every directory above it, is a directory to copy
+// into.
+//
+// `WORKDIR /app` then `COPY requirements.txt /app` puts the file *inside*
+// `/app`, because buildkit's WORKDIR runs a `mkdir -p` and the COPY then finds
+// a directory there. This engine keeps WORKDIR as state and makes the directory
+// only when a step runs in it, so the COPY found nothing at `/app`, wrote a
+// regular file by that name, and the next RUN failed with `create the working
+// directory /app: not a directory` - awesome-compose's flask sample, and every
+// Dockerfile written in that two-line shape.
+//
+// `/application` is the control: it shares a prefix with the working directory
+// without being above it, and stays a file.
+func TestACopyToTheWorkingDirectoryLandsInside(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ workdir, dest, want string }{
+		{"/app", "/app", "/app/"},
+		{"/app/src", "/app", "/app/"},
+		{"/app/src", "/app/src", "/app/src/"},
+		{"/app", "/application", "/application"},
+	} {
+		for _, form := range []string{"earthfile", "dockerfile"} {
+			t.Run(form+tc.workdir+"->"+tc.dest, func(t *testing.T) {
+				t.Parallel()
+
+				ctx := map[string]string{"prov": "x\n"}
+				body := "    FROM alpine:3.22\n    WORKDIR " + tc.workdir + "\n    COPY prov " + tc.dest + "\n"
+				src := versioned + "build:\n" + body
+
+				if form == "dockerfile" {
+					ctx["Dockerfile"] = strings.ReplaceAll(body, "    ", "")
+					src = versioned + "build:\n    FROM DOCKERFILE .\n"
+				}
+
+				p, err := interp.Build(src, "build", interp.WithContext(ctxWith(t, ctx)))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				var got []string
+
+				for _, n := range p.Graph.Nodes() {
+					if n.Op.Kind == ir.OpFile {
+						got = append(got, n.Op.Args[len(n.Op.Args)-1])
+					}
+				}
+
+				if len(got) != 1 || got[0] != tc.want {
+					t.Errorf("WORKDIR %s, COPY prov %s lands at %q, want %q",
+						tc.workdir, tc.dest, got, tc.want)
+				}
+			})
+		}
+	}
+}

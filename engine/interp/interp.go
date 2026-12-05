@@ -2471,11 +2471,15 @@ func resolveDest(dest, workdir string) string {
 		dest = dest[:len(dest)-1]
 	}
 
-	if workdir == "" || workdir == "/" || filepath.IsAbs(dest) {
+	if workdir == "" || workdir == "/" {
 		return dest
 	}
 
-	out := filepath.Join(workdir, dest)
+	if filepath.IsAbs(dest) {
+		return intoWorkdir(dest, workdir)
+	}
+
+	out := intoWorkdir(filepath.Join(workdir, dest), workdir)
 
 	// `.` means "into this directory" as surely as `./` does, and Join drops
 	// the distinction: the result named a *file*, so the copy created /app as a
@@ -2488,6 +2492,27 @@ func resolveDest(dest, workdir string) string {
 	}
 
 	return out
+}
+
+// intoWorkdir gives dest the directory form when it is the working directory
+// or one above it.
+//
+// **Buildkit's WORKDIR makes the directory; this engine's is state.** So
+// `WORKDIR /app` then `COPY f /app` finds a directory there under buildkit and
+// copies into it, and found nothing here and wrote a file called `/app` - which
+// the next RUN could not enter. A working directory and its parents are
+// directories by the time any step uses them, so naming one is naming a
+// directory, whether or not a step has made it yet.
+func intoWorkdir(dest, workdir string) string {
+	if strings.HasSuffix(dest, "/") {
+		return dest
+	}
+
+	if d := filepath.Clean(dest); d == workdir || strings.HasPrefix(workdir, d+"/") {
+		return d + "/"
+	}
+
+	return dest
 }
 
 // copy plans a COPY, from the build context or from another target's artifact.

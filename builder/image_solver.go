@@ -23,7 +23,6 @@ import (
 	gwclient "github.com/moby/buildkit/frontend/gateway/client"
 	"github.com/moby/buildkit/session"
 	"github.com/moby/buildkit/session/pullping"
-	"github.com/moby/buildkit/util/entitlements"
 	ocispecs "github.com/opencontainers/image-spec/specs-go/v1"
 	"golang.org/x/sync/errgroup"
 )
@@ -43,7 +42,7 @@ type tarImageSolver struct {
 	sm           *solvermon.SolverMonitor
 	cacheImports *states.CacheImports
 	attachables  []session.Attachable
-	enttlmnts    []entitlements.Entitlement
+	enttlmnts    []string
 }
 
 func (s *tarImageSolver) newSolveOpt(img *image.Image, dockerTag string, w io.WriteCloser) (*client.SolveOpt, error) {
@@ -178,7 +177,7 @@ type multiImageSolver struct {
 	sm           *solvermon.SolverMonitor
 	cacheImports *states.CacheImports
 	attachables  []session.Attachable
-	enttlmnts    []entitlements.Entitlement
+	enttlmnts    []string
 }
 
 func newMultiImageSolver(opt Opt, sm *solvermon.SolverMonitor) *multiImageSolver {

@@ -358,7 +358,7 @@ func dialPeer(
 		}
 
 		return &fleet.PeerSource{
-			Endpoint: e, Peer: to, Label: at,
+			Endpoint: e, Peer: to, Label: at, Lookup: found.Lookup(),
 			// Which route the bytes take. A relay is a detour through the
 			// public internet and was indistinguishable from a hole-punched
 			// path in every log this project has.

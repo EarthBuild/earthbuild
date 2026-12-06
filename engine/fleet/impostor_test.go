@@ -66,3 +66,55 @@ func TestAnAddressThatAnswersAsAnotherMachineIsPassedOver(t *testing.T) {
 			" and the peer was reachable at %s", err, server.LocalAddr())
 	}
 }
+
+// A peer offered only at an address where another machine answers is looked up.
+//
+// The variant fleet-e2e kept failing on (runs 39115810680, 46415454157 and
+// three in a row on 2026-12-05): a worker announces itself at its bind address,
+// which on GitHub is the shared ULA and nothing else, so there is no second
+// address to pass over to. With no ticket cached the dial fails outright with
+// `server identity mismatch`, and the fetch with it - while the peer's relay,
+// published through discovery, was never asked about.
+func TestAPeerWhoseOnlyAddressIsAStrangerIsLookedUp(t *testing.T) {
+	t.Parallel()
+
+	client, server := endpointsFor(t, fleet.ALPNBlob)
+
+	store, _, ids := storeWith(t, "one")
+
+	go func() {
+		_ = fleet.ServeBlobs(t.Context(), server, store,
+			func(err error) { t.Logf("server: %v", err) })
+	}()
+
+	impostor, err := iroh.Bind(context.Background(), iroh.WithALPNs(fleet.ALPNBlob),
+		iroh.WithBindAddr(netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), 0)))
+	if err != nil {
+		t.Skipf("no IPv4 loopback endpoint here: %v", err)
+	}
+
+	t.Cleanup(func() { _ = impostor.Shutdown(context.Background()) })
+
+	real := loopback(t, server)
+
+	var asked netaddr.EndpointAddr
+
+	src := &fleet.PeerSource{
+		Label: "peer", Endpoint: client,
+		Peer: netaddr.NewEndpointAddr(server.ID()).WithIP(impostor.LocalAddr()),
+		Lookup: func(_ context.Context, who netaddr.EndpointAddr) (netaddr.EndpointAddr, error) {
+			asked = who
+
+			return real, nil
+		},
+	}
+
+	if _, err := (&fleet.Fetch{Peers: []fleet.Source{src}}).Get(t.Context(), ids); err != nil {
+		t.Fatalf("a peer offered only at a stranger's address was not looked up: %v", err)
+	}
+
+	if !asked.IsEmpty() || asked.ID != server.ID() {
+		t.Errorf("the lookup was asked for %v, want the bare identity %v"+
+			"\n  Reachable.Find resolves only an identity with no address", asked, server.ID())
+	}
+}

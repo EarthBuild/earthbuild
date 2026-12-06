@@ -123,6 +123,10 @@ func Driver(
 	// back to, and the fallback in the code had never been reachable (E277).
 	self := ""
 
+	// Where a worker can be looked up when the address it announced reaches
+	// somebody else. Nil with discovery off, or with no store to bind it for.
+	var found *Reachable
+
 	if store != nil {
 		// A key of its own: the blob endpoint is a second identity and publishes
 		// itself, and reusing the driver's would announce two different
@@ -135,6 +139,7 @@ func Driver(
 		}
 
 		blobsFound := Discovery(blobKey)
+		found = blobsFound
 
 		blobs, err := iroh.Bind(serving, append([]iroh.Option{
 			iroh.WithALPNs(ALPNBlob), iroh.WithSecretKey(blobKey),
@@ -220,7 +225,7 @@ func Driver(
 				return nil, err
 			}
 
-			return &PeerSource{Endpoint: e, Peer: to, Label: at}, nil
+			return &PeerSource{Endpoint: e, Peer: to, Label: at, Lookup: found.Lookup()}, nil
 		},
 	}
 

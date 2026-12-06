@@ -101,3 +101,32 @@ func without(peer netaddr.EndpointAddr, gone netaddr.TransportAddr) (netaddr.End
 
 	return netaddr.NewEndpointAddr(peer.ID, kept...), len(kept) < len(peer.Addrs())
 }
+
+// dialLookedUp dials what s.Lookup says about the peer's identity, less the
+// addresses already tried: they answered as somebody else or not at all, and a
+// published record that repeats them - a bind address is published too - would
+// reach the same stranger first.
+//
+// failed is the first dial's error, kept in the report: the lookup failing
+// says nothing about why the addresses did.
+func (s *PeerSource) dialLookedUp(ctx context.Context, failed error) (*iroh.Conn, error) {
+	found, err := s.Lookup(ctx, netaddr.NewEndpointAddr(s.Peer.ID))
+	if err != nil {
+		return nil, fmt.Errorf("%w\n  and looking %s up found nowhere else: %w", failed, s.Peer.ID, err)
+	}
+
+	for _, tried := range s.Peer.Addrs() {
+		found, _ = without(found, tried)
+	}
+
+	if found.IsEmpty() {
+		return nil, fmt.Errorf("%w\n  and %s publishes no address but those", failed, s.Peer.ID)
+	}
+
+	c, err := dialVerified(ctx, s.Endpoint, found, ALPNBlob)
+	if err != nil {
+		return nil, fmt.Errorf("%w\n  and at the addresses it publishes: %w", failed, err)
+	}
+
+	return c, nil
+}

@@ -186,3 +186,14 @@ func (r *Reachable) Find(ctx context.Context, addr netaddr.EndpointAddr) (netadd
 
 	return found, nil
 }
+
+// Lookup is [Reachable.Find] as a [PeerSource.Lookup], or nil with discovery off
+// - where a lookup would only say "nothing is published", which reads as the
+// peer's fault rather than the configuration's.
+func (r *Reachable) Lookup() func(context.Context, netaddr.EndpointAddr) (netaddr.EndpointAddr, error) {
+	if r == nil {
+		return nil
+	}
+
+	return r.Find
+}

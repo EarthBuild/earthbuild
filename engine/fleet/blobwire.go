@@ -45,6 +45,17 @@ type PeerSource struct {
 	// read (E257 makes the same argument for a fleet that has gone).
 	Note func(string)
 
+	// Lookup is where else Peer's identity can be reached: asked with the bare
+	// identity once every address in Peer has answered as another machine or not
+	// at all. Nil means there is nowhere else to ask. [Reachable.Find] is one.
+	//
+	// **A worker's announced address can name every machine at once.** It
+	// announces its bind address, which on a GitHub runner is a ULA that every
+	// runner carries, so the dial reaches a stranger and the handshake rightly
+	// refuses it. Retrying that address reaches the same stranger; what the peer
+	// published through discovery - its relay - is the route that works.
+	Lookup func(context.Context, netaddr.EndpointAddr) (netaddr.EndpointAddr, error)
+
 	// held is the connection to this peer, kept between requests.
 	//
 	// **A connection costs 25ms on loopback before it moves anything**, and
@@ -77,6 +88,10 @@ func (s *PeerSource) connect(ctx context.Context) (*iroh.Conn, error) {
 	}
 
 	c, err := dialVerified(ctx, s.Endpoint, s.Peer, ALPNBlob)
+	if err != nil && s.Lookup != nil {
+		c, err = s.dialLookedUp(ctx, err)
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("connect for blobs: %w", err)
 	}

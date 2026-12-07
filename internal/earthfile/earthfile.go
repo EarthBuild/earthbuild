@@ -74,11 +74,25 @@ func (s Statement) Location() SourceLocation {
 	}
 }
 
+// Heredoc represents an inline multi-line document associated with a command.
+// Content stores the raw, unchomped heredoc body; consumers apply
+// ChompHeredocContent for COPY and bare RUN, while complex RUN reconstitutes
+// raw content so /bin/sh handles <<- natively.
+type Heredoc struct {
+	Name           string         `json:"name"`
+	Content        string         `json:"content"`
+	SourceLocation SourceLocation `json:"sourceLocation,omitzero"`
+	FileDescriptor uint           `json:"fileDescriptor,omitzero"`
+	Chomp          bool           `json:"chomp,omitzero"`
+	Expand         bool           `json:"expand,omitzero"`
+}
+
 // Command is the AST representation of an Earthfile command.
 type Command struct {
 	Name           Cmd            `json:"name"`
 	Docs           string         `json:"docs,omitempty"`
 	Args           []string       `json:"args,omitempty"`
+	Heredocs       []Heredoc      `json:"heredocs,omitempty"`
 	SourceLocation SourceLocation `json:"sourceLocation,omitzero"`
 	ExecMode       bool           `json:"execMode,omitzero"`
 }
@@ -87,8 +101,14 @@ type Command struct {
 func (c Command) Clone() Command {
 	newCmd := c
 	newCmd.Args = slices.Clone(c.Args)
+	newCmd.Heredocs = slices.Clone(c.Heredocs)
 
 	return newCmd
+}
+
+// CanContainHeredoc reports whether cmd supports heredoc syntax.
+func CanContainHeredoc(cmd Cmd) bool {
+	return cmd == CmdRun || cmd == CmdCopy
 }
 
 // WithStatement is the AST representation of a "WITH" statement.

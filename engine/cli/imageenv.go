@@ -16,7 +16,11 @@ import (
 // pay for the same answer repeatedly, and a build resolves its references
 // concurrently, so the memo settles the resolution and not merely the storing of
 // it - the same shape, and the same reason, as the credential memo.
-func (g *engine) imageEnv(ctx context.Context) interp.ImageEnv {
+//
+// pin is the build's own resolver, asked first so that a tag is read at the
+// digest it resolves to - which the configuration cache can answer, where it
+// may never answer for a tag. Its memo makes this no extra round trip.
+func (g *engine) imageEnv(ctx context.Context, pin interp.ResolveImage) interp.ImageEnv {
 	var known sync.Map
 
 	type held struct {
@@ -41,9 +45,16 @@ func (g *engine) imageEnv(ctx context.Context) interp.ImageEnv {
 		}
 
 		h.once.Do(func() {
-			cfg, err := image.Config(ctx, ref, image.Options{
+			at := ref
+			if pin != nil {
+				if to, err := pin(ref, platform); err == nil && to != "" {
+					at = to
+				}
+			}
+
+			cfg, err := image.Config(ctx, at, image.Options{
 				Platform: resolveFor(platform), Challenges: challenges,
-				Local: savedImagesDir(),
+				Configs: challenges, Local: savedImagesDir(),
 			})
 			if err != nil {
 				h.err = err

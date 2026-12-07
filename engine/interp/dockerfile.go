@@ -161,7 +161,96 @@ func (p *Plan) fromDockerfile(c earthfile.Command, prev *ir.Node, rs *state) (*i
 		globals: globalArgs(meta, opt.args),
 	}
 
+	if p.opt.prefetchImages != nil {
+		if refs := b.reachedImages(sel, rs); len(refs) > 0 {
+			p.opt.prefetchImages(refs, p.targetPlatform(rs))
+		}
+	}
+
 	return b.stage(sel, prev, rs, nil)
+}
+
+// baseRef is what a stage's FROM names, once Docker's word rules and the
+// predefined platform arguments have been applied.
+func (b *dockerfileBuild) baseRef(st instructions.Stage, rs *state) string {
+	return scope(b.globals).expandDest(
+		expandPredefined(st.BaseName, b.plan.targetPlatform(rs), b.plan.opt.nativePlatform()))
+}
+
+// reachedImages is every registry image the selected stage builds on, through
+// FROM and COPY --from, sorted and once each.
+//
+// What the walk would reach, and no more: a stage the target never builds is
+// not looked up. A reference is reported as written - the walk is what pins it,
+// and the resolver's memo makes the two one lookup.
+func (b *dockerfileBuild) reachedImages(sel instructions.Stage, rs *state) []string {
+	seen := make([]bool, len(b.stages))
+	images := map[string]bool{}
+
+	var visit func(i int)
+
+	// reach is one name a stage refers to: another stage, or an image.
+	reach := func(name string) {
+		if i, ok := b.stageIndex(name); ok {
+			visit(i)
+
+			return
+		}
+
+		if name != "" && !strings.EqualFold(name, "scratch") {
+			images[name] = true
+		}
+	}
+
+	visit = func(i int) {
+		if seen[i] {
+			return
+		}
+
+		seen[i] = true
+
+		st := b.stages[i]
+		reach(b.baseRef(st, rs))
+
+		for _, cmd := range st.Commands {
+			if cp, ok := cmd.(*instructions.CopyCommand); ok && cp.From != "" {
+				reach(cp.From)
+			}
+		}
+	}
+
+	// The selected stage is named, or it is the last.
+	at := len(b.stages) - 1
+	if i, ok := b.stageIndex(sel.Name); ok {
+		at = i
+	}
+
+	visit(at)
+
+	out := make([]string, 0, len(images))
+	for ref := range images {
+		out = append(out, ref)
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
+// stageIndex is where a stage is, by name or by index as `COPY --from=0`
+// writes it.
+func (b *dockerfileBuild) stageIndex(name string) (int, bool) {
+	for i, st := range b.stages {
+		if st.Name != "" && strings.EqualFold(st.Name, name) {
+			return i, true
+		}
+	}
+
+	if i, err := strconv.Atoi(name); err == nil && i >= 0 && i < len(b.stages) {
+		return i, true
+	}
+
+	return 0, false
 }
 
 // dockerfileBuild builds a Dockerfile's stages, and remembers what each one
@@ -248,8 +337,7 @@ func (b *dockerfileBuild) stage(
 	// default when V is declared and empty, and an undeclared name is nothing.
 	// Substitution alone left docker-elk's `elasticsearch:${ELASTIC_VERSION:-9.5.7}`
 	// as written, which is not an image reference.
-	baseName := scope(b.globals).expandDest(
-		expandPredefined(st.BaseName, b.plan.targetPlatform(rs), b.plan.opt.nativePlatform()))
+	baseName := b.baseRef(st, rs)
 
 	// What this stage starts with: the base stage's environment, or the base
 	// image's. Both branches below set it; neither leaves it as declared here.

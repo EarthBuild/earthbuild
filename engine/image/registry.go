@@ -142,6 +142,11 @@ type Options struct {
 	//
 	// The token itself is never written here. See challenge.go.
 	Challenges string
+	// Configs is a directory in which to remember the configuration of an
+	// image named by digest, so planning a stage on it asks no registry on the
+	// next build. Empty means do not remember. A tag is never remembered: what
+	// it names can move. See configcache.go.
+	Configs string
 	// Mirrors names, per registry domain, hosts to ask before that registry
 	// itself. Docker Hub allows an anonymous puller 100 manifest requests an
 	// hour, and a build behind one address exhausts that - after which every
@@ -502,6 +507,11 @@ func manifestFrom(
 // Two round trips, both of which a pull makes anyway - so on a build that goes
 // on to use the image this is work brought forward rather than added.
 func Config(ctx context.Context, ref string, opt Options) (ocispec.ImageConfig, error) {
+	kept := configPath(opt.Configs, ref, opt.Platform)
+	if cfg, ok := keptConfig(kept); ok {
+		return cfg, nil
+	}
+
 	p, err := prepare(ctx, ref, opt)
 	if err != nil {
 		return ocispec.ImageConfig{}, err
@@ -511,6 +521,8 @@ func Config(ctx context.Context, ref string, opt Options) (ocispec.ImageConfig, 
 	if err != nil {
 		return ocispec.ImageConfig{}, fmt.Errorf("configuration of %s: %w", ref, err)
 	}
+
+	keepConfig(kept, cfg)
 
 	return cfg, nil
 }

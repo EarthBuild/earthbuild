@@ -63,6 +63,9 @@ type options struct {
 	// reference is left as written - not refused, unlike the seams above it:
 	// see WithImageResolver for why FROM is the exception.
 	resolveImage ResolveImage
+	// prefetchImages is told, before a Dockerfile's stages are walked, every
+	// image the selected stage builds on. Nil means nobody is told.
+	prefetchImages PrefetchImages
 	// resolveHelper pins a cache helper to the digest of its module. Nil means
 	// the reference is left as written, for WithImageResolver's reason: a
 	// plan-only caller must produce a graph without reading the disk.

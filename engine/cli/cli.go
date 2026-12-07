@@ -343,6 +343,19 @@ func Run(ctx context.Context, o Options) (err error) { //nolint:nonamedreturns /
 	resolver := newPrefetchResolver(g.imageResolver(ctx))
 	resolver.start(pin.References(src), o.platformOrDefault())
 
+	// What a Dockerfile stage starts in, read through the same resolver.
+	imageEnv := g.imageEnv(ctx, resolver.Resolve)
+
+	// A Dockerfile's bases, which the scan above cannot see: started together
+	// as the interpreter learns them, each lookup and then its configuration.
+	prefetch := func(refs []string, platform string) {
+		resolver.start(refs, platform)
+
+		for _, ref := range refs {
+			go func() { _, _ = imageEnv(ref, platform) }()
+		}
+	}
+
 	// A fleet key makes a step holding a secret cacheable, by putting a keyed
 	// digest of the value into its key instead of nothing at all. Computed
 	// here because this is where both the key and the credentials already are:
@@ -383,7 +396,8 @@ func Run(ctx context.Context, o Options) (err error) { //nolint:nonamedreturns /
 		interp.WithGitClone(g.gitClone(ctx)),
 		interp.WithImageResolver(resolver.Resolve),
 		interp.WithHelperResolver(g.helperResolver(dir)),
-		interp.WithImageEnv(g.imageEnv(ctx)),
+		interp.WithImageEnv(imageEnv),
+		interp.WithImagePrefetch(prefetch),
 		// Withheld from a dry run, which promises to run nothing: a plan that
 		// needs a target built to exist is refused there, saying so (E488).
 		interp.WithArtifacts(artifactsFor(ctx, o, g, string(src))))

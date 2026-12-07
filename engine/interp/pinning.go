@@ -34,6 +34,24 @@ func WithImageResolver(fn ResolveImage) Option {
 	return func(o *options) { o.resolveImage = fn }
 }
 
+// PrefetchImages is told, at once, the images a plan is about to resolve one at
+// a time, so that whoever resolves them can start every lookup together. It
+// returns without waiting; what it starts is still answered through the
+// resolver, whose memo makes the later call the same lookup.
+type PrefetchImages func(refs []string, platform string)
+
+// WithImagePrefetch supplies a [PrefetchImages].
+//
+// **The Earthfile's own FROMs are scanned before planning; a Dockerfile's are
+// not visible then.** `FROM DOCKERFILE` names a file the plan reads, so only
+// the interpreter knows what is in it - and it reached each base as it walked,
+// one round trip after another: 1.43s of a 2.66s no-change rebuild of
+// opentelemetry-demo's product catalog, for three lookups that depend on
+// nothing but themselves.
+func WithImagePrefetch(fn PrefetchImages) Option {
+	return func(o *options) { o.prefetchImages = fn }
+}
+
 // pin resolves a reference, once per build.
 //
 // **Once per reference, not once per use** (I17). Three targets on the same base

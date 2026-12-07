@@ -165,7 +165,12 @@ func (f *fakeRegistry) start(t *testing.T) string {
 	})
 
 	mux.HandleFunc("/v2/", func(w http.ResponseWriter, r *http.Request) {
-		if f.refuse {
+		// Under the lock: a test may start refusing while requests are served.
+		f.counts.Lock()
+		refuse := f.refuse
+		f.counts.Unlock()
+
+		if refuse {
 			w.WriteHeader(http.StatusTooManyRequests)
 
 			return

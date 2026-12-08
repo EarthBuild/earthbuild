@@ -244,7 +244,7 @@ func (t *Tracer) Run() {
 	//
 	// Released here instead: the loop has several ways out and all of them come
 	// through this return, which is what a defer is for.
-	defer t.mem.forget()
+	defer t.mem.forgetAll()
 
 	for {
 		if !t.waitForWork() {

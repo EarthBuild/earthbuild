@@ -51,7 +51,7 @@ func pathAt(pid uint32, addr uint64) (string, error) {
 	// a single path and have no loop to amortise anything over.
 	var m memFiles
 
-	defer m.forget()
+	defer m.forgetAll()
 
 	return pathVia(&m, pid, addr)
 }
@@ -82,7 +82,7 @@ func pathVia(m *memFiles, pid uint32, addr uint64) (string, error) {
 	// Believing it cost a fault-in: the observation went incomplete and the step
 	// took the absent branch (E689). An uncached reader opened afresh every
 	// time and never saw this, which is what the retry restores.
-	m.forget()
+	m.forget(pid)
 
 	f, again := m.fileFor(pid)
 	if again != nil {
@@ -91,7 +91,7 @@ func pathVia(m *memFiles, pid uint32, addr uint64) (string, error) {
 
 	out, again = readPathFrom(f, addr)
 	if again != nil {
-		m.forget()
+		m.forget(pid)
 
 		return "", again
 	}

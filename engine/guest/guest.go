@@ -3864,7 +3864,12 @@ func runStep(
 			func() ([]byte, error) { return run(cmd, sink) }, s.filler(req.Handle), release)
 	}
 
+	// Timed apart from the step: it digests every path the step named, and
+	// inside guest:exec it read as the step being slow (0.35s of a 0.66s
+	// `go build` edit, with the trap-and-answer itself under 0.04s).
+	endSightings := timing.Phase("guest:sightings", strconv.Itoa(len(seen.Paths))+" paths")
 	s.recordSightings(h, h.Root(), seen, provided, s.ownWritesFor(req.Handle, h))
+	endSightings()
 
 	return out, err
 }

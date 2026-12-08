@@ -5,10 +5,16 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/EarthBuild/earthbuild/engine/core"
+	"github.com/EarthBuild/earthbuild/engine/ir"
 	"github.com/EarthBuild/earthbuild/engine/layer"
+	"github.com/EarthBuild/earthbuild/engine/timing"
 	"github.com/EarthBuild/earthbuild/engine/trace"
 )
 
@@ -39,6 +45,8 @@ func (s *Server) recordSightings(
 	for _, p := range seen.Opened {
 		opened[p] = true
 	}
+
+	var wanted []sighted
 
 	for _, p := range seen.Paths {
 		// The name the tracer used, kept because `Opened` is keyed on it and p
@@ -86,9 +94,20 @@ func (s *Server) recordSightings(
 			continue
 		}
 
-		abs := filepath.Join(root, filepath.Clean("/"+p))
+		at := filepath.Join(root, filepath.Clean("/"+p))
+		wanted = append(wanted, sighted{p: p, abs: at, list: opened[outside]})
+	}
 
-		id, err := layer.PathDigestIn(abs, uids, gids)
+	endRead := timing.Phase("guest:sightings:read", strconv.Itoa(len(wanted))+" paths, "+
+		strconv.Itoa(sightReaders(len(wanted)))+" readers")
+	digests := sightAll(wanted, uids, gids)
+	endRead()
+
+	// Applied in the order sighted, whatever order the digests finished in: an
+	// observation is a key, and a key that varied with scheduling is not one.
+	for i, sight := range wanted {
+		p, got := sight.p, digests[i]
+		id, err := got.id, got.err
 
 		switch {
 		case err == nil:
@@ -113,7 +132,7 @@ func (s *Server) recordSightings(
 			// recorded, so a repoint and an edit are each caught, and every
 			// way of not reaching the bottom - an escape, a loop, a depth -
 			// falls back to declaring the gap.
-			if fi, statErr := os.Lstat(abs); statErr == nil && fi.Mode()&fs.ModeSymlink != 0 {
+			if got.link {
 				// followLink says why on every path it fails, so nothing is
 				// added here: a gap with a reason is the one a reader can act
 				// on, and a bare second call would bury it.
@@ -139,11 +158,8 @@ func (s *Server) recordSightings(
 			// appeared. A tracer that lost the distinction would have to keep
 			// the wide rule, since erring is only allowed in one direction; this
 			// one keeps it.
-			if opened[outside] {
-				listing, listErr := layer.ListingDigestAt(abs)
-				if listErr == nil {
-					w.list(p, listing)
-				}
+			if got.listed {
+				w.list(p, got.listing)
 			}
 
 		case errors.Is(err, fs.ErrNotExist):
@@ -255,4 +271,75 @@ func worthRecording(p, root string, provided []string) (string, bool) {
 	}
 
 	return p, true
+}
+
+// sighted is a path worth recording.
+type sighted struct {
+	p    string // as the base holds it
+	abs  string // where it is read
+	list bool   // opened, so possibly enumerated: its listing is an input too
+}
+
+// digested is what reading one sighted path found.
+type digested struct {
+	id      ir.NodeID
+	err     error
+	link    bool // a symlink, whose target has to be followed
+	listing ir.NodeID
+	listed  bool
+}
+
+// sightReaders is how many paths are read at once: the CPUs this process may
+// use, at most 16, and never more than there are paths.
+func sightReaders(paths int) int { return min(runtime.GOMAXPROCS(0), 16, paths) }
+
+// sightAll reads every sighted path, answered in the order given.
+//
+// **Concurrently, because the cost is calls.** Each path is an lstat, an open, a
+// read, an xattr listing and a close, and a `go build` names thousands: 5362
+// in one edit-rebuild, 0.30s of a 0.66s step when done one after another, on
+// the critical path of every traced build. Bounded by the CPUs, so a step that
+// names a hundred thousand paths does not hold a hundred thousand descriptors.
+//
+// Only reads happen here. What is recorded, and in what order, stays with the
+// caller's single loop - an observation is a key, and one that varied with
+// scheduling would not be.
+func sightAll(paths []sighted, uids, gids layer.IDMap) []digested {
+	out := make([]digested, len(paths))
+
+	one := func(i int) {
+		d := &out[i]
+
+		d.id, d.err = layer.PathDigestIn(paths[i].abs, uids, gids)
+		if d.err != nil {
+			return
+		}
+
+		fi, err := os.Lstat(paths[i].abs)
+		d.link = err == nil && fi.Mode()&fs.ModeSymlink != 0
+
+		if paths[i].list {
+			d.listing, err = layer.ListingDigestAt(paths[i].abs)
+			d.listed = err == nil
+		}
+	}
+
+	workers := sightReaders(len(paths))
+
+	var (
+		next atomic.Int64
+		wg   sync.WaitGroup
+	)
+
+	for range workers {
+		wg.Go(func() {
+			for i := int(next.Add(1)) - 1; i < len(paths); i = int(next.Add(1)) - 1 {
+				one(i)
+			}
+		})
+	}
+
+	wg.Wait()
+
+	return out
 }

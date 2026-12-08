@@ -82,25 +82,13 @@ func (s *Server) recordSightings(
 
 		p = kept
 
-		// **A file the step made is not a file it read.** `printf > f && cat f`
-		// is a real read of a path the base cannot hold, so recording it as an
-		// input makes the prediction stale on every later build (E696). A path
-		// the step *edited* is a different thing and is kept: the read was of
-		// the base, and dropping it would be a false hit (I3).
-		//
-		// After the renaming above, because the question is about the name the
-		// base would hold it under.
-		if own != nil && own(p) {
-			continue
-		}
-
 		at := filepath.Join(root, filepath.Clean("/"+p))
 		wanted = append(wanted, sighted{p: p, abs: at, list: opened[outside]})
 	}
 
 	endRead := timing.Phase("guest:sightings:read", strconv.Itoa(len(wanted))+" paths, "+
 		strconv.Itoa(sightReaders(len(wanted)))+" readers")
-	digests := sightAll(wanted, uids, gids)
+	digests := sightAll(wanted, own, uids, gids)
 	endRead()
 
 	// Applied in the order sighted, whatever order the digests finished in: an
@@ -108,6 +96,18 @@ func (s *Server) recordSightings(
 	for i, sight := range wanted {
 		p, got := sight.p, digests[i]
 		id, err := got.id, got.err
+
+		// **A file the step made is not a file it read.** `printf > f && cat f`
+		// is a real read of a path the base cannot hold, so recording it as an
+		// input makes the prediction stale on every later build (E696). A path
+		// the step *edited* is a different thing and is kept: the read was of
+		// the base, and dropping it would be a false hit (I3).
+		//
+		// Asked of the name the base would hold it under, and asked with the
+		// reads, because it is a filesystem question too.
+		if got.own {
+			continue
+		}
 
 		switch {
 		case err == nil:
@@ -282,6 +282,7 @@ type sighted struct {
 
 // digested is what reading one sighted path found.
 type digested struct {
+	own     bool // made by the step, so neither read nor recorded
 	id      ir.NodeID
 	err     error
 	link    bool // a symlink, whose target has to be followed
@@ -304,11 +305,17 @@ func sightReaders(paths int) int { return min(runtime.GOMAXPROCS(0), 16, paths) 
 // Only reads happen here. What is recorded, and in what order, stays with the
 // caller's single loop - an observation is a key, and one that varied with
 // scheduling would not be.
-func sightAll(paths []sighted, uids, gids layer.IDMap) []digested {
+func sightAll(paths []sighted, own func(string) bool, uids, gids layer.IDMap) []digested {
 	out := make([]digested, len(paths))
 
 	one := func(i int) {
 		d := &out[i]
+
+		if own != nil && own(paths[i].p) {
+			d.own = true
+
+			return
+		}
 
 		d.id, d.err = layer.PathDigestIn(paths[i].abs, uids, gids)
 		if d.err != nil {

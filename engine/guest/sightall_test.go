@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/EarthBuild/earthbuild/engine/ir"
 	"github.com/EarthBuild/earthbuild/engine/layer"
 )
 
@@ -49,12 +50,12 @@ func TestSightingsAreReadInTheOrderAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := sightAll(append(paths, sighted{p: sub, abs: sub, list: true}), layer.IDMap{}, layer.IDMap{})
+	got := sightAll(append(paths, sighted{p: sub, abs: sub, list: true}), nil, layer.IDMap{}, layer.IDMap{})
 	if last := got[len(got)-1]; !last.listed || last.listing != listing {
 		t.Errorf("an opened directory was not given its listing: %+v", last)
 	}
 
-	got = sightAll(paths, layer.IDMap{}, layer.IDMap{})
+	got = sightAll(paths, nil, layer.IDMap{}, layer.IDMap{})
 
 	if len(got) != len(paths) {
 		t.Fatalf("%d answers for %d paths", len(got), len(paths))
@@ -76,5 +77,33 @@ func TestSightingsAreReadInTheOrderAsked(t *testing.T) {
 		if got[i].listed {
 			t.Fatalf("%s is a file and was given a listing", p)
 		}
+	}
+}
+
+// What the step made itself is asked about with the reads, not before them:
+// that question is an lstat or more per path, and on the OpenTelemetry catalog
+// build it was 20078 of them in a row.
+func TestAPathTheStepMadeIsNotRead(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	made := filepath.Join(dir, "made")
+
+	err := os.WriteFile(made, []byte("x"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	own := func(p string) bool { return p == "/made" }
+
+	got := sightAll([]sighted{{p: "/made", abs: made}, {p: "/gone", abs: filepath.Join(dir, "gone")}},
+		own, layer.IDMap{}, layer.IDMap{})
+
+	if !got[0].own || got[0].id != (ir.NodeID{}) {
+		t.Errorf("a path the step made was read as an input: %+v", got[0])
+	}
+
+	if got[1].own {
+		t.Error("a path the step did not make was taken for its own")
 	}
 }

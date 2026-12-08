@@ -878,6 +878,38 @@ func takesBuildArgs(name earthfile.Cmd) bool {
 	}
 }
 
+// leaveHost is a FROM after LOCALLY: the target continues in a sandbox.
+//
+// **The reference allows it, and real Earthfiles depend on it.** LOCALLY then
+// `LET HASH = "$(git rev-parse HEAD^{tree})"` then FROM is how a target reads
+// what only the host has - a submodule's git metadata - and builds with it in
+// a container. The LET's value is an argument and travels; nothing else of the
+// host part does.
+//
+// Only while nothing has run on the host. A host step before the FROM has to
+// happen before the build continues, and a fetched base stands on nothing - so
+// the plan has no edge to order the two, and they would race. Refused, naming
+// the shape that works.
+func leaveHost(c earthfile.Command, prev *ir.Node, rs *state) error {
+	if !rs.host {
+		return nil
+	}
+
+	if prev != nil {
+		return fmt.Errorf(
+			"FROM at %s follows a LOCALLY that has already run %q on this machine"+
+				"\n  nothing would order the sandboxed build after it"+
+				"\n  move the host steps into a target of their own and BUILD it first",
+			loc(c.SourceLocation), prev.Meta.Description)
+	}
+
+	rs.host = false
+	rs.hostAbs = false
+	rs.dir = ""
+
+	return nil
+}
+
 // hereRelative is where the Earthfile that wrote the command sits under the
 // build root, as an absolute path so a host step can join it onto the context
 // the same way a container step joins its dir onto a filesystem.
@@ -1052,16 +1084,17 @@ func (p *Plan) command(c earthfile.Command, prev *ir.Node, rs *state) (*ir.Node,
 		// A separate command in the grammar, not a FROM with a first argument:
 		// the lexer gives `FROM DOCKERFILE` its own token, and a check inside
 		// the FROM branch was never reached.
+		err := leaveHost(c, prev, rs)
+		if err != nil {
+			return nil, err
+		}
+
 		return p.fromDockerfile(c, prev, rs)
 
 	case earthfile.CmdFrom:
-		if rs.host {
-			// Half a target on the host and half in a sandbox is two targets
-			// wearing one name, and the cache rules differ between them.
-			return nil, fmt.Errorf(
-				"FROM at %s follows a LOCALLY"+
-					"\n  a target runs either on this machine or in a sandbox, not both",
-				loc(c.SourceLocation))
+		err := leaveHost(c, prev, rs)
+		if err != nil {
+			return nil, err
 		}
 
 		if len(c.Args) == 0 {

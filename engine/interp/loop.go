@@ -434,7 +434,12 @@ func (p *Plan) withStatement(st *earthfile.WithStatement, prev *ir.Node, rs *sta
 	}
 
 	for _, spec := range opts.Loads {
-		next, dockerErr := p.dockerLoad(spec, prev, rs, where)
+		load := p.dockerLoad
+		if rs.host {
+			load = p.hostDockerLoad
+		}
+
+		next, dockerErr := load(spec, prev, rs, where)
 		if dockerErr != nil {
 			return nil, dockerErr
 		}
@@ -443,6 +448,12 @@ func (p *Plan) withStatement(st *earthfile.WithStatement, prev *ir.Node, rs *sta
 	}
 
 	for _, ref := range opts.Pulls {
+		if rs.host {
+			prev = hostDockerStep(shell("docker pull "+ref), "docker pull "+ref, prev, rs, where)
+
+			continue
+		}
+
 		prev = p.dockerPull(ref, prev, rs, where)
 	}
 
@@ -470,10 +481,20 @@ func (p *Plan) withStatement(st *earthfile.WithStatement, prev *ir.Node, rs *sta
 		//
 		// In ε, so it is in the key: a body that sees a different project is
 		// looking at different containers.
+		//
+		// **Not on this machine.** `default` is safe in the sandbox because each
+		// block has a daemon of its own; here there is one daemon, and two
+		// LOCALLY blocks under one name tore down each other's network. Compose's
+		// own default - the directory's name - is what anybody typing `docker
+		// compose` here gets, so it is what a LOCALLY Earthfile expects.
+		project := []string{"COMPOSE_PROJECT_NAME", composeProject(opts.ComposeFiles)}
+		if rs.host {
+			project = nil
+		}
+
 		restore := rs.env
 		rs.env = withEnv(rs.env,
-			"COMPOSE_PROJECT_NAME", composeProject(opts.ComposeFiles),
-			"COMPOSE_FILE", strings.Join(opts.ComposeFiles, ":"))
+			append(project, "COMPOSE_FILE", strings.Join(opts.ComposeFiles, ":"))...)
 
 		defer func() { rs.env = restore }()
 
@@ -485,6 +506,15 @@ func (p *Plan) withStatement(st *earthfile.WithStatement, prev *ir.Node, rs *sta
 		p.composeFiles, p.composeServices = opts.ComposeFiles, opts.ComposeServices
 
 		defer func() { p.composeFiles, p.composeServices = outerFiles, outerServices }()
+	}
+
+	// **On this machine the block is the body and nothing more.** The
+	// bookkeeping below removes what the block started from a daemon this
+	// engine owns. This machine's daemon is the user's: a container another
+	// program starts between the two lists would be removed with the block's,
+	// and the reference does not try.
+	if rs.host {
+		return p.block(st.Body, prev, rs)
 	}
 
 	// What was already running, before the body starts anything. Recorded
@@ -712,6 +742,64 @@ func (p *Plan) dockerLoad(spec string, prev *ir.Node, rs *state, where string) (
 	}
 
 	return load, nil
+}
+
+// hostDockerLoad is `--load` in a LOCALLY target: build the target, and put its
+// image in this machine's daemon.
+//
+// One step rather than dockerLoad's two. There the image is packed into the
+// store and read by a daemon inside the sandbox; here the daemon is this
+// machine's, so the executor writes the image where it can be read from - a
+// file on this machine - and loads it from there. The target's stack is a
+// source, read and never stood on, for the reason dockerLoad gives.
+func (p *Plan) hostDockerLoad(spec string, prev *ir.Node, rs *state, where string) (*ir.Node, error) {
+	name, ref := splitLoad(spec)
+
+	from, loaded, err := p.loadSource(ref, where)
+	if err != nil {
+		return nil, fmt.Errorf("WITH DOCKER --load %s (%s): %w", spec, where, err)
+	}
+
+	if name == "" && loaded != nil {
+		name = loaded.savedRef
+	}
+
+	if name == "" {
+		name = p.imageOf(from)
+		if name == "" {
+			return nil, fmt.Errorf(
+				"WITH DOCKER --load %s (%s): %s saves no image, so there is nothing to load"+
+					"\n  give it a SAVE IMAGE, or name one here: --load myimage:latest=%s",
+				spec, where, ref, ref)
+		}
+	}
+
+	n := hostDockerStep([]string{name}, "docker load "+name, prev, rs, where)
+	n.Op.Image = p.loadedConfig(from, loaded)
+	n.Platform = platformOf(rs.platform)
+	n.Sources = []*ir.Node{from}
+
+	return n, nil
+}
+
+// hostDockerStep is a step of a LOCALLY block: on this machine, against its
+// daemon. Docker marks it as the block's, which for a host step with a source
+// means a load (see hostDockerLoad).
+func hostDockerStep(args []string, desc string, prev *ir.Node, rs *state, where string) *ir.Node {
+	n := &ir.Node{
+		Op: ir.Op{
+			Kind: ir.OpHost, Args: args, Dir: rs.dir, HostAbs: rs.hostAbs,
+			Env: rs.envFor(), Docker: true,
+		},
+		Meta: ir.Meta{Source: where, Description: desc},
+	}
+
+	// A LOCALLY target may open with the block: there is nothing to stand on.
+	if prev != nil {
+		n.Inputs = []*ir.Node{prev}
+	}
+
+	return n
 }
 
 // loadedConfig is what a packed image should declare about running.

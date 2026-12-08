@@ -489,6 +489,12 @@ func (e *Executor) Run(
 	case ir.OpHost:
 		// LOCALLY: on this machine, in the project directory, with no sandbox.
 		// One with a source is a COPY of an artifact onto this machine.
+		// One that is a WITH DOCKER step with a source loads an image into
+		// this machine's daemon.
+		if n.Op.Docker && len(sources) == 1 {
+			return e.hostLoad(ctx, n, sources[0])
+		}
+
 		if len(n.Sources) > 0 {
 			return e.hostCopy(ctx, n, sources)
 		}
@@ -1462,7 +1468,13 @@ func (e *Executor) hostStep(ctx context.Context, n *ir.Node) (core.Result, error
 		return core.Result{}, fmt.Errorf("RUN needs a command (%s)", n.Meta.Source)
 	}
 
-	cmd := osexec.CommandContext(ctx, n.Op.Args[0], n.Op.Args[1:]...) //nolint:gosec // the argv is the step
+	return e.hostRun(ctx, n, n.Op.Args)
+}
+
+// hostRun runs argv on this machine as step n: its directory, its environment,
+// its output.
+func (e *Executor) hostRun(ctx context.Context, n *ir.Node, argv []string) (core.Result, error) {
+	cmd := osexec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // the argv is the step
 
 	dir, err := e.hostDir(n)
 	if err != nil {

@@ -41,35 +41,6 @@ func (e *Executor) packImage(ctx context.Context, n *ir.Node, base []ir.NodeID) 
 			"%s: nothing produced the image %q", n.Meta.Source, n.Op.Args[0])
 	}
 
-	root := e.sb.StoreDir()
-
-	spec := image.Spec{Ref: n.Op.Args[0]}
-
-	// Only under a clamp. An image that says when it was made is the ordinary
-	// thing and what every reader expects, and a time taken from the clock
-	// would make two builds of one input differ - so it is written exactly when
-	// the build has already said what time to use (E772).
-	if at, ok := fstime.Clamp(); ok {
-		spec.Created = at
-	}
-
-	// What the target declared about how the image runs. Written as layers
-	// alone, the loaded image had no entrypoint and no command, and the very
-	// next `docker run` answered `no command specified` - from inside a WITH
-	// DOCKER block, two targets from the ENTRYPOINT that was dropped.
-	// One converter, shared with the path that saves an image to disk. There
-	// were two, and the difference between them was `ExposedPorts` and
-	// `Volumes` (E44).
-	spec.Config = ConfigWithBase(BaseDeclaration(root, base), ir.OCIConfig(n.Op.Image))
-	spec.Healthcheck = ir.OCIHealthcheck(n.Op.Image)
-
-	// **The config is a blob a registry serves to anybody who can pull.** The
-	// delta scan catches a step that wrote a credential into a file; nothing
-	// looked here, and `ENV TOKEN=$SOME_SECRET` puts the value in this
-	// structure - where `docker inspect` prints it without being asked.
-	//
-	// Checked on the host, where the values already are, so nothing new crosses
-	// the wire and nothing is checked that a build did not supply.
 	// **The exit point.** A layer holding a credential has gone nowhere while it
 	// sits in this build's store; saving the image is what sends it somewhere
 	// else, so this is where a finding becomes a refusal.
@@ -78,42 +49,12 @@ func (e *Executor) packImage(ctx context.Context, n *ir.Node, base []ir.NodeID) 
 		return core.Result{}, err
 	}
 
-	{
-		found := configSecrets(spec.Config, e.Secrets)
-		if len(found) > 0 {
-			return core.Result{}, fmt.Errorf(
-				"%s: a secret this build was given is in the image's configuration,"+
-					" and the image is not written"+
-					"\n  %s"+
-					"\n  a configuration blob is served to anybody who can pull the image"+
-					"\n  pass the value at run time instead of declaring it into the image",
-				n.Meta.Source, strings.Join(found, "\n  "))
-		}
-	}
+	root := e.sb.StoreDir()
 
-	// A platform is not optional here, whatever the node says. An image whose
-	// config declares no OS or architecture is one docker cannot match against
-	// the machine asking for it: the load succeeds, and the very next
-	// `docker run` reports the image as not present locally and tries to pull
-	// it from a registry that has never heard of it.
-	//
-	// The node's own platform when it has one, the executor's otherwise - which
-	// is the sandbox's, and is where the image is about to be run.
-	p, err := parsePlatform(n.Platform)
+	spec, err := e.imageSpec(n, base, BaseDeclaration(root, base))
 	if err != nil {
-		p, err = parsePlatformString(e.Platform)
+		return core.Result{}, err
 	}
-
-	if err != nil {
-		p, err = parsePlatformString(DefaultPlatform())
-	}
-
-	if err != nil {
-		return core.Result{}, fmt.Errorf(
-			"%s: cannot tell what platform %s is for", n.Meta.Source, n.Op.Args[0])
-	}
-
-	spec.Platform = p
 
 	// **Where the layers are, and where the archive is read.** A packed image
 	// is written from layers in the store and loaded by the daemon inside the
@@ -150,6 +91,81 @@ func (e *Executor) packImage(ctx context.Context, n *ir.Node, base []ir.NodeID) 
 	// which is outside it. An empty layer is the honest result, and the step
 	// that loads it stands on this one for ordering rather than for content.
 	return core.Result{Captured: false}, nil
+}
+
+// imageSpec is everything an image written for a daemon says but its layers:
+// the reference, the configuration over the base's, and the platform - refused
+// where the configuration would carry a credential out. A credential in a layer
+// is each writer's to refuse, beside the write, where the guard looks for it.
+//
+// One function for the two daemons an image is loaded into, the sandbox's and
+// this machine's, because two writers of one format drift (E44, E773).
+func (e *Executor) imageSpec(n *ir.Node, base []ir.NodeID, from decl.Declaration) (image.Spec, error) {
+	spec := image.Spec{Ref: n.Op.Args[0]}
+
+	// Only under a clamp. An image that says when it was made is the ordinary
+	// thing and what every reader expects, and a time taken from the clock
+	// would make two builds of one input differ - so it is written exactly when
+	// the build has already said what time to use (E772).
+	if at, ok := fstime.Clamp(); ok {
+		spec.Created = at
+	}
+
+	// What the target declared about how the image runs. Written as layers
+	// alone, the loaded image had no entrypoint and no command, and the very
+	// next `docker run` answered `no command specified` - from inside a WITH
+	// DOCKER block, two targets from the ENTRYPOINT that was dropped.
+	// One converter, shared with the path that saves an image to disk. There
+	// were two, and the difference between them was `ExposedPorts` and
+	// `Volumes` (E44).
+	spec.Config = ConfigWithBase(from, ir.OCIConfig(n.Op.Image))
+	spec.Healthcheck = ir.OCIHealthcheck(n.Op.Image)
+
+	// **The config is a blob a registry serves to anybody who can pull.** The
+	// delta scan catches a step that wrote a credential into a file; nothing
+	// looked here, and `ENV TOKEN=$SOME_SECRET` puts the value in this
+	// structure - where `docker inspect` prints it without being asked.
+	//
+	// Checked on the host, where the values already are, so nothing new crosses
+	// the wire and nothing is checked that a build did not supply.
+	{
+		found := configSecrets(spec.Config, e.Secrets)
+		if len(found) > 0 {
+			return image.Spec{}, fmt.Errorf(
+				"%s: a secret this build was given is in the image's configuration,"+
+					" and the image is not written"+
+					"\n  %s"+
+					"\n  a configuration blob is served to anybody who can pull the image"+
+					"\n  pass the value at run time instead of declaring it into the image",
+				n.Meta.Source, strings.Join(found, "\n  "))
+		}
+	}
+
+	// A platform is not optional here, whatever the node says. An image whose
+	// config declares no OS or architecture is one docker cannot match against
+	// the machine asking for it: the load succeeds, and the very next
+	// `docker run` reports the image as not present locally and tries to pull
+	// it from a registry that has never heard of it.
+	//
+	// The node's own platform when it has one, the executor's otherwise - which
+	// is the sandbox's, and is where the image is about to be run.
+	p, err := parsePlatform(n.Platform)
+	if err != nil {
+		p, err = parsePlatformString(e.Platform)
+	}
+
+	if err != nil {
+		p, err = parsePlatformString(DefaultPlatform())
+	}
+
+	if err != nil {
+		return image.Spec{}, fmt.Errorf(
+			"%s: cannot tell what platform %s is for", n.Meta.Source, n.Op.Args[0])
+	}
+
+	spec.Platform = p
+
+	return spec, nil
 }
 
 // BaseDeclaration is what the stack's own declarations say.

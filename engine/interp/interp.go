@@ -1330,11 +1330,20 @@ func (p *Plan) command(c earthfile.Command, prev *ir.Node, rs *state) (*ir.Node,
 			//
 			// NoCache is not recorded here: a host step is never cached anyway
 			// (I7), so the flag asks for what it already gets.
+			hostArgv := runArgv(c, rf.rest, false)
+
+			// The block's services come up around the body here too, against
+			// this machine's daemon: see the sandboxed case below.
+			if len(p.composeFiles) > 0 && !c.ExecMode {
+				hostArgv = shell(composeAround(p.composeFiles, p.composeServices,
+					strings.Join(rf.rest, " ")))
+			}
+
 			n := &ir.Node{
 				// A LOCALLY step has no image, so it has no entrypoint to run:
 				// `--entrypoint` there names something that does not exist.
 				Op: ir.Op{
-					Kind: ir.OpHost, Args: runArgv(c, rf.rest, false), Dir: rs.dir, HostAbs: rs.hostAbs,
+					Kind: ir.OpHost, Args: hostArgv, Dir: rs.dir, HostAbs: rs.hostAbs,
 					Env: rs.envFor(),
 				},
 				Meta: ir.Meta{Source: loc(c.SourceLocation), Description: "RUN " + strings.Join(c.Args, " ")},

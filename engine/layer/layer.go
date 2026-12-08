@@ -650,13 +650,45 @@ func contentDigest(p string) (ir.NodeID, error) {
 	// Streamed rather than read whole: a layer may contain a file larger than
 	// the machine's memory, and a capture that dies on one is a capture that
 	// works until it matters.
-	_, err = io.Copy(h, f)
-	if err != nil {
-		return ir.NodeID{}, fmt.Errorf("read %s: %w", p, err)
+	//
+	// **Through our own buffer, not io.Copy.** *os.File is a WriterTo, so
+	// io.Copy hands it the copy and it writes 32 KiB at a time - and BLAKE3
+	// only reaches its SIMD width given more than that: 1.05 GB/s against
+	// 4.3 GB/s at 1 MiB on the x86 box. The four Go toolchain binaries a `go
+	// build` executes are 58 MB, and hashing them was the tail of every traced
+	// Go step. A plain Read loop, because io.CopyBuffer would take the same
+	// WriterTo shortcut and ignore the buffer.
+	bp := contentBuffers.Get().(*[]byte) //nolint:forcetypeassert // the pool holds nothing else
+	defer contentBuffers.Put(bp)
+
+	buf := *bp
+
+	for {
+		n, readErr := f.Read(buf)
+		_, _ = h.Write(buf[:n]) // a hash never fails a write
+
+		if readErr == io.EOF {
+			break
+		}
+
+		if readErr != nil {
+			return ir.NodeID{}, fmt.Errorf("read %s: %w", p, readErr)
+		}
 	}
 
 	return h.Sum(), nil
 }
+
+// contentBuffer is how much of a file is handed to ℋ at once.
+const contentBuffer = 1 << 20
+
+// contentBuffers are pooled: a capture digests files on many goroutines at once,
+// and a mebibyte allocated per file would be most of a small file's cost.
+var contentBuffers = sync.Pool{New: func() any {
+	b := make([]byte, contentBuffer)
+
+	return &b
+}}
 
 // ObservedOwnerForTest makes a walk report ownership other than the disk's, and
 // puts it back when the test ends.

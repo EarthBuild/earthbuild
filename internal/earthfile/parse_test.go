@@ -3657,6 +3657,27 @@ build:
 			wantArgs:     []string{"cat", "<<<'ab'"},
 			wantHeredocs: nil,
 		},
+		{
+			name:         "RUN non-heredoc quoted lt followed by double-quoted continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a<b'\"c\\\n#comment\nd\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a<b'\"cd\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc quoted lt followed by single-quoted backslash keeps quotes synchronized",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a<b''c\\'d'\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a<b''c\\'d'"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc quoted lt followed by subshell continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a<b'$(echo \"x\\\n#comment\ny\")\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a<b'$(echo \"xy\")"},
+			wantHeredocs: nil,
+		},
 	}
 
 	for _, tt := range tests {

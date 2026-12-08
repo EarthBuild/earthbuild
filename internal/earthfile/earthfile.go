@@ -111,6 +111,51 @@ func CanContainHeredoc(cmd Cmd) bool {
 	return cmd == CmdRun || cmd == CmdCopy
 }
 
+// CopySource represents either a non-heredoc COPY source argument (Heredoc == nil)
+// or a matched heredoc declaration (Heredoc != nil) in original argument order.
+type CopySource struct {
+	Heredoc *Heredoc
+	Arg     string
+}
+
+// MatchCopyHeredocs validates that dest is not a heredoc declaration and aligns
+// heredoc declarations in srcs positionally with heredocs.
+func MatchCopyHeredocs(srcs []string, dest string, heredocs []Heredoc) ([]CopySource, error) {
+	if _, ok := ParseHeredocDecl(dest); ok {
+		return nil, fmt.Errorf("COPY destination %q cannot be a heredoc; missing destination path", dest)
+	}
+
+	out := make([]CopySource, 0, len(srcs))
+	heredocIdx := 0
+
+	for _, src := range srcs {
+		decl, ok := ParseHeredocDecl(src)
+		if !ok {
+			out = append(out, CopySource{Arg: src})
+
+			continue
+		}
+
+		if heredocIdx >= len(heredocs) ||
+			heredocs[heredocIdx].Name != decl.Name ||
+			heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor {
+			return nil, fmt.Errorf("heredoc declaration %q does not match parsed heredoc", src)
+		}
+
+		out = append(out, CopySource{
+			Arg:     src,
+			Heredoc: &heredocs[heredocIdx],
+		})
+		heredocIdx++
+	}
+
+	if heredocIdx != len(heredocs) {
+		return nil, fmt.Errorf("COPY heredoc count (%d) does not match declarations (%d)", len(heredocs), heredocIdx)
+	}
+
+	return out, nil
+}
+
 // WithStatement is the AST representation of a "WITH" statement.
 type WithStatement struct {
 	Body           Block          `json:"body,omitempty"`

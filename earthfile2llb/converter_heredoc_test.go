@@ -1277,7 +1277,7 @@ func TestSetupHeredocRun(t *testing.T) {
 				Content: "import sys\nprint(sys.argv)\n",
 			}},
 			wantFinalArgs: []string{
-				"python3 -u <<EOF arg1 \"two words\"\nimport sys\nprint(sys.argv)\nEOF",
+				"python3 -u <<EOF arg1 \"two words\"\nimport sys\nprint(sys.argv)\nEOF\n",
 			},
 		},
 		{
@@ -1286,7 +1286,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			entrypoint:     []string{"my tool", "--flag"},
 			withEntrypoint: true,
 			heredocs:       []RunHeredoc{{Name: "EOF", Content: "print('hi')\n"}},
-			wantFinalArgs:  []string{"'my tool' --flag -u <<EOF\nprint('hi')\nEOF"},
+			wantFinalArgs:  []string{"'my tool' --flag -u <<EOF\nprint('hi')\nEOF\n"},
 		},
 		{
 			name:            "complex WithEntrypoint exceeding 32 KiB mounts quoted entrypoint script for /bin/sh",
@@ -1295,7 +1295,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			withEntrypoint:  true,
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: bigBody}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
-			wantScriptMount: "'my tool' --flag -u <<EOF\n" + bigBody + "EOF",
+			wantScriptMount: "'my tool' --flag -u <<EOF\n" + bigBody + "EOF\n",
 		},
 		{
 			name: "complex multi-heredoc and FD-prefix command reconstitutes with CRLF normalized",
@@ -1305,21 +1305,21 @@ func TestSetupHeredocRun(t *testing.T) {
 				{Name: "IN1", Content: "row1\r\n"},
 			},
 			wantFinalArgs: []string{
-				"<<EOF 3<<IN1 awk -f -\nBEGIN { print }\nEOF\nrow1\nIN1",
+				"<<EOF 3<<IN1 awk -f -\nBEGIN { print }\nEOF\nrow1\nIN1\n",
 			},
 		},
 		{
 			name:          "FD-prefixed single heredoc reconstitutes via complex branch",
 			args:          []string{"3<<IN1"},
 			heredocs:      []RunHeredoc{{Name: "IN1", Content: "data\n"}},
-			wantFinalArgs: []string{"3<<IN1\ndata\nIN1"},
+			wantFinalArgs: []string{"3<<IN1\ndata\nIN1\n"},
 		},
 		{
 			name:            "complex heredoc exceeding 32 KiB falls back to mounted script",
 			args:            []string{"cat", "<<EOF"},
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: bigBody}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
-			wantScriptMount: "cat <<EOF\n" + bigBody + "EOF",
+			wantScriptMount: "cat <<EOF\n" + bigBody + "EOF\n",
 		},
 		{
 			name:            "bare quote-dense heredoc exceeding 32 KiB after shell escaping falls back to mounted script",
@@ -1333,7 +1333,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			args:            []string{"cat", "<<EOF"},
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: quoteDenseOverCap}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
-			wantScriptMount: "cat <<EOF\n" + quoteDenseOverCap + "\nEOF",
+			wantScriptMount: "cat <<EOF\n" + quoteDenseOverCap + "\nEOF\n",
 		},
 		{
 			name:          "bare quote-dense heredoc within 32 KiB after shell escaping stays inline",
@@ -1345,7 +1345,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			name:          "complex quote-dense heredoc within 32 KiB after shell escaping stays inline",
 			args:          []string{"cat", "<<EOF"},
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: quoteDenseUnderCap}},
-			wantFinalArgs: []string{"cat <<EOF\n" + quoteDenseUnderCap + "\nEOF"},
+			wantFinalArgs: []string{"cat <<EOF\n" + quoteDenseUnderCap + "\nEOF\n"},
 		},
 		{
 			name:          "bare heredoc at exact 32 KiB post-escape boundary stays inline",
@@ -1372,19 +1372,19 @@ func TestSetupHeredocRun(t *testing.T) {
 			args:            []string{"cat", "<<EOF"},
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: "a\x00b\n"}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
-			wantScriptMount: "cat <<EOF\na\x00b\nEOF",
+			wantScriptMount: "cat <<EOF\na\x00b\nEOF\n",
 		},
 		{
 			name:          "piped quoted heredoc preserves complex POSIX lowering and body verbatim",
 			args:          []string{"<<'EOF'", "|", "python"},
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: "print(\"hi\")\n"}},
-			wantFinalArgs: []string{"<<'EOF' | python\nprint(\"hi\")\nEOF"},
+			wantFinalArgs: []string{"<<'EOF' | python\nprint(\"hi\")\nEOF\n"},
 		},
 		{
 			name:          "empty complex heredoc preserves newline before closing delimiter",
 			args:          []string{"cat", "<<EOF"},
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: ""}},
-			wantFinalArgs: []string{"cat <<EOF\nEOF"},
+			wantFinalArgs: []string{"cat <<EOF\nEOF\n"},
 		},
 		{
 			name: "multi-heredoc with empty first body omits extra blank line before first delimiter",
@@ -1393,13 +1393,13 @@ func TestSetupHeredocRun(t *testing.T) {
 				{Name: "EOF1", Content: ""},
 				{Name: "EOF2", Content: "hi\n"},
 			},
-			wantFinalArgs: []string{"cat <<EOF1; cat <<EOF2\nEOF1\nhi\nEOF2"},
+			wantFinalArgs: []string{"cat <<EOF1; cat <<EOF2\nEOF1\nhi\nEOF2\n"},
 		},
 		{
 			name:          "complex chomped heredoc preserves raw leading tabs for shell chomp",
 			args:          []string{"cat", "<<-EOF"},
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: "\thello\n", Chomp: true}},
-			wantFinalArgs: []string{"cat <<-EOF\n\thello\nEOF"},
+			wantFinalArgs: []string{"cat <<-EOF\n\thello\nEOF\n"},
 		},
 	}
 
@@ -1625,7 +1625,7 @@ func TestInternalRun_Heredoc(t *testing.T) {
 				Content: "print(1)\n",
 			}},
 			wantCmdContains: shellescape.Quote(
-				"python3 -c 'import sys; exec(sys.stdin.read())' arg1 <<EOF\nprint(1)\nEOF",
+				"python3 -c 'import sys; exec(sys.stdin.read())' arg1 <<EOF\nprint(1)\nEOF\n",
 			),
 			wantNoScriptMount: true,
 		},
@@ -1640,7 +1640,7 @@ func TestInternalRun_Heredoc(t *testing.T) {
 			}},
 			wantCmdContains:    shellPath + " /dev/pipes/earth-heredoc-script",
 			wantCmdNotContains: "'my tool' --flag " + shellPath,
-			wantScriptMount:    "'my tool' --flag arg1 <<EOF\n" + bigBody + "EOF",
+			wantScriptMount:    "'my tool' --flag arg1 <<EOF\n" + bigBody + "EOF\n",
 		},
 		{
 			name:        "complex script-mode heredoc with no-cache exports build arg and passes UUID as shell $0",
@@ -1653,7 +1653,7 @@ func TestInternalRun_Heredoc(t *testing.T) {
 				Content: "import os\n",
 			}},
 			wantExportContains: "MY_VAR='hello world'",
-			wantCmdContains:    "python3 <<EOF arg1\nimport os\nEOF",
+			wantCmdContains:    "python3 <<EOF arg1\nimport os\nEOF\n",
 		},
 		{
 			name:        "shebang heredoc exports active build arg via shell wrapper",
@@ -1833,7 +1833,7 @@ func TestWithDockerRun_Heredoc(t *testing.T) {
 			earthfile: "VERSION 0.8\r\nFROM scratch\r\nWITH DOCKER\r\n" +
 				"    RUN sh -s arg1 \"two words\" <<'EOF'\r\necho \"$1|$2\"\r\nEOF\r\nEND\r\n",
 			useRegistry:    false,
-			wantUserCmd:    "'sh -s arg1 \"two words\" <<'\"'\"'EOF'\"'\"'\necho \"$1|$2\"\nEOF'",
+			wantUserCmd:    "'sh -s arg1 \"two words\" <<'\"'\"'EOF'\"'\"'\necho \"$1|$2\"\nEOF\n'",
 			wantCustomName: "WITH DOCKER RUN  --privileged sh -s arg1 \"two words\" <<'EOF'",
 		},
 		{
@@ -1858,7 +1858,7 @@ func TestWithDockerRun_Heredoc(t *testing.T) {
 			earthfile: "VERSION 0.8\r\nFROM scratch\r\nWITH DOCKER\r\n" +
 				"    RUN sh -s arg1 \"two words\" <<'EOF'\r\necho \"$1|$2\"\r\nEOF\r\nEND\r\n",
 			useRegistry:    true,
-			wantUserCmd:    "'sh -s arg1 \"two words\" <<'\"'\"'EOF'\"'\"'\necho \"$1|$2\"\nEOF'",
+			wantUserCmd:    "'sh -s arg1 \"two words\" <<'\"'\"'EOF'\"'\"'\necho \"$1|$2\"\nEOF\n'",
 			wantCustomName: "WITH DOCKER RUN  --privileged sh -s arg1 \"two words\" <<'EOF'",
 		},
 	}

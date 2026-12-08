@@ -684,7 +684,7 @@ func (p *parser) parseCommand() (Command, error) {
 		}
 
 		if isHeredocCmd {
-			if cleaned, rem, ok := cleanHeredocAtom(args[i]); ok && hasHeredocQuotePrefix(rem) {
+			if cleaned, _, ok := cleanHeredocAtom(args[i]); ok {
 				args[i] = cleaned
 
 				continue
@@ -1641,14 +1641,21 @@ func replaceHeredocEscape(str string) string {
 	}
 
 	var (
-		sb       strings.Builder
-		inDouble bool
-		inSingle bool
+		sb         strings.Builder
+		inDouble   bool
+		inSingle   bool
+		sawExtraLT bool
 	)
 
 	sb.Grow(len(str))
 
 	for i := 0; i < len(str); {
+		if !inDouble && !inSingle && sawExtraLT {
+			sb.WriteString(replaceEscape(str[i:]))
+
+			break
+		}
+
 		c := str[i]
 
 		switch {
@@ -1675,6 +1682,10 @@ func replaceHeredocEscape(str string) string {
 			}
 
 			if i < len(str) {
+				if str[i] == '<' {
+					sawExtraLT = true
+				}
+
 				sb.WriteByte(str[i])
 
 				i++
@@ -1695,6 +1706,10 @@ func replaceHeredocEscape(str string) string {
 			i++
 
 		default:
+			if c == '<' {
+				sawExtraLT = true
+			}
+
 			sb.WriteByte(c)
 
 			i++

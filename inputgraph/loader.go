@@ -171,37 +171,16 @@ func (l *loader) handleCopy(ctx context.Context, cmd earthfile.Command) error {
 	mustExist := !opts.IfExists
 
 	if len(cmd.Heredocs) > 0 {
-		dest := args[len(args)-1]
-		if _, ok := earthfile.ParseHeredocDecl(dest); ok {
-			return newError(cmd.SourceLocation, "COPY destination %q cannot be a heredoc; missing destination path", dest)
+		matched, err := earthfile.MatchCopyHeredocs(srcs, args[len(args)-1], cmd.Heredocs)
+		if err != nil {
+			return newError(cmd.SourceLocation, "%s", err)
 		}
 
-		nonHeredocSrcs := make([]string, 0, len(srcs))
-		heredocIdx := 0
-
-		for _, src := range srcs {
-			decl, ok := earthfile.ParseHeredocDecl(src)
-			if !ok {
-				nonHeredocSrcs = append(nonHeredocSrcs, src)
-				continue
+		nonHeredocSrcs := make([]string, 0, len(matched))
+		for _, src := range matched {
+			if src.Heredoc == nil {
+				nonHeredocSrcs = append(nonHeredocSrcs, src.Arg)
 			}
-
-			if heredocIdx >= len(cmd.Heredocs) ||
-				cmd.Heredocs[heredocIdx].Name != decl.Name ||
-				cmd.Heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor {
-				return newError(cmd.SourceLocation, "heredoc declaration %q does not match parsed heredoc", src)
-			}
-
-			heredocIdx++
-		}
-
-		if heredocIdx != len(cmd.Heredocs) {
-			return newError(
-				cmd.SourceLocation,
-				"COPY heredoc count (%d) does not match matched declarations (%d)",
-				len(cmd.Heredocs),
-				heredocIdx,
-			)
 		}
 
 		srcs = nonHeredocSrcs

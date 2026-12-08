@@ -2719,8 +2719,9 @@ func (i *Interpreter) processCopyHeredoc(
 		return i.errorf(cmd.SourceLocation, "COPY with heredoc is not supported in LOCALLY targets")
 	}
 
-	if _, ok := earthfile.ParseHeredocDecl(destArg); ok {
-		return i.errorf(cmd.SourceLocation, "COPY destination %q cannot be a heredoc; missing destination path", destArg)
+	matched, err := earthfile.MatchCopyHeredocs(srcs, destArg, cmd.Heredocs)
+	if err != nil {
+		return i.errorf(cmd.SourceLocation, "%s", err)
 	}
 
 	unsupportedFlags := []struct {
@@ -2740,14 +2741,12 @@ func (i *Interpreter) processCopyHeredoc(
 	}
 
 	heredocFiles := make([]HeredocFile, 0, len(cmd.Heredocs))
-	localSrcs := make([]string, 0, len(srcs))
-	displaySrcs := make([]string, 0, len(srcs))
-	heredocIdx := 0
+	localSrcs := make([]string, 0, len(matched))
+	displaySrcs := make([]string, 0, len(matched))
 
-	for _, src := range srcs {
-		decl, ok := earthfile.ParseHeredocDecl(src)
-		if !ok {
-			resolved, resolveErr := i.resolveCopySrc(ctx, cmd, src)
+	for _, src := range matched {
+		if src.Heredoc == nil {
+			resolved, resolveErr := i.resolveCopySrc(ctx, cmd, src.Arg)
 			if resolveErr != nil {
 				return resolveErr
 			}
@@ -2762,24 +2761,13 @@ func (i *Interpreter) processCopyHeredoc(
 			continue
 		}
 
-		file, err := i.buildCopyHeredocFile(cmd, decl, src, heredocIdx)
-		if err != nil {
-			return err
+		file, fileErr := i.buildCopyHeredocFile(cmd, *src.Heredoc)
+		if fileErr != nil {
+			return fileErr
 		}
-
-		heredocIdx++
 
 		heredocFiles = append(heredocFiles, file)
 		displaySrcs = append(displaySrcs, "<<"+file.Name)
-	}
-
-	if heredocIdx != len(cmd.Heredocs) {
-		return i.errorf(
-			cmd.SourceLocation,
-			"COPY heredoc count (%d) does not match matched declarations (%d)",
-			len(cmd.Heredocs),
-			heredocIdx,
-		)
 	}
 
 	if len(localSrcs) == 0 {
@@ -2828,17 +2816,7 @@ func (i *Interpreter) processCopyHeredoc(
 	return nil
 }
 
-func (i *Interpreter) buildCopyHeredocFile(
-	cmd earthfile.Command, decl earthfile.HeredocDecl, src string, heredocIdx int,
-) (HeredocFile, error) {
-	if heredocIdx >= len(cmd.Heredocs) ||
-		cmd.Heredocs[heredocIdx].Name != decl.Name ||
-		cmd.Heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor {
-		return HeredocFile{}, i.errorf(cmd.SourceLocation, "heredoc declaration %q does not match parsed heredoc", src)
-	}
-
-	h := cmd.Heredocs[heredocIdx]
-
+func (i *Interpreter) buildCopyHeredocFile(cmd earthfile.Command, h earthfile.Heredoc) (HeredocFile, error) {
 	content := h.Content
 	if h.Chomp {
 		content = earthfile.ChompHeredocContent(content)

@@ -788,6 +788,8 @@ func (c *Converter) CopyClassical(
 
 const maxInlineHeredocBytes = 32 * 1024
 
+// fitsInlineHeredoc checks the shell-escaped argv length and rejects NUL bytes:
+// escapeShellSingleQuotes expands each "'" to "'\"'\"'" (+4 bytes) and execve rejects NULs or oversized argv.
 func fitsInlineHeredoc(script string) bool {
 	return len(script) <= maxInlineHeredocBytes &&
 		strings.IndexByte(script, 0) < 0 &&
@@ -4009,11 +4011,11 @@ func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) (
 	}
 
 	sb.WriteString(strings.Join(opts.Args, " "))
+	sb.WriteByte('\n')
 
 	for _, h := range opts.Heredocs {
 		body := strings.ReplaceAll(h.Content, "\r\n", "\n")
 
-		sb.WriteByte('\n')
 		sb.WriteString(body)
 
 		if body != "" && !strings.HasSuffix(body, "\n") {
@@ -4021,6 +4023,7 @@ func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) (
 		}
 
 		sb.WriteString(h.Name)
+		sb.WriteByte('\n')
 	}
 
 	return c.runShellHeredoc(opts, sb.String())

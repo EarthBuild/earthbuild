@@ -39,7 +39,7 @@ func TestHandleRun_Heredocs(t *testing.T) {
 		execArgs := ops.execs[0].GetMeta().GetArgs()
 		require.Len(t, execArgs, 3)
 		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
-		assert.Contains(t, execArgs[2], "cat <<EOF1 ; cat <<EOF2\none\nEOF1\ntwo\nEOF2")
+		assert.Contains(t, execArgs[2], "cat <<EOF1 ; cat <<EOF2\none\nEOF1\ntwo\nEOF2\n")
 	})
 
 	t.Run("RUN heredoc does not expand variables in Go and exports active ARG via shell", func(t *testing.T) {
@@ -188,7 +188,7 @@ RUN -- --no-cache <<EOF
 echo hi
 EOF
 `,
-				wantExecContains: "--no-cache <<EOF\necho hi\nEOF",
+				wantExecContains: "--no-cache <<EOF\necho hi\nEOF\n",
 			},
 			{
 				name: "valid multi-heredoc shell redirection succeeds",
@@ -200,7 +200,7 @@ EOF1
 two
 EOF2
 `,
-				wantExecContains: "cat <<EOF1 > a; cat <<EOF2 > b\none\nEOF1\ntwo\nEOF2",
+				wantExecContains: "cat <<EOF1 > a; cat <<EOF2 > b\none\nEOF1\ntwo\nEOF2\n",
 			},
 			{
 				name: "valid FD heredoc succeeds",
@@ -210,7 +210,7 @@ RUN 3<<IN1 cat <&3
 hello
 IN1
 `,
-				wantExecContains: "3<<IN1 cat <&3\nhello\nIN1",
+				wantExecContains: "3<<IN1 cat <&3\nhello\nIN1\n",
 			},
 			{
 				name: "POSIX subshell RUN heredoc succeeds",
@@ -220,7 +220,7 @@ RUN ( cd /tmp && cat <<EOF > out )
 hello
 EOF
 `,
-				wantExecContains: "( cd /tmp && cat <<EOF > out )\nhello\nEOF",
+				wantExecContains: "( cd /tmp && cat <<EOF > out )\nhello\nEOF\n",
 			},
 			{
 				name: "flagged POSIX subshell plus second heredoc succeeds in order",
@@ -232,7 +232,7 @@ EOF1
 two
 EOF2
 `,
-				wantExecContains: "( cat <<EOF1 ) && cat <<EOF2\none\nEOF1\ntwo\nEOF2",
+				wantExecContains: "( cat <<EOF1 ) && cat <<EOF2\none\nEOF1\ntwo\nEOF2\n",
 			},
 			{
 				name: "expanded bool flag with double-dash and POSIX subshell heredoc succeeds",
@@ -243,7 +243,7 @@ RUN --no-cache=$FLAG -- ( cat <<EOF )
 hello
 EOF
 `,
-				wantExecContains: "( cat <<EOF )\nhello\nEOF",
+				wantExecContains: "( cat <<EOF )\nhello\nEOF\n",
 			},
 			{
 				name: "secret flag swallowing paren-grouped heredoc fails closed",
@@ -718,7 +718,7 @@ eo'f
 		execArgs := ops.execs[0].GetMeta().GetArgs()
 		require.Len(t, execArgs, 3)
 		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
-		assert.Contains(t, execArgs[2], "<<eo\\'\"'\"'f sh\necho hi\neo'\"'\"'f")
+		assert.Contains(t, execArgs[2], "<<eo\\'\"'\"'f sh\necho hi\neo'\"'\"'f\n")
 	})
 
 	t.Run("RUN subshell with POSIX single-quoted delimiter ending in backslash", func(t *testing.T) {
@@ -751,7 +751,7 @@ EOF\
 		execArgs := ops.execs[0].GetMeta().GetArgs()
 		require.Len(t, execArgs, 3)
 		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
-		assert.Contains(t, execArgs[2], "( cat <<'\"'\"'EOF\\'\"'\"' )\nhello\nEOF\\")
+		assert.Contains(t, execArgs[2], "( cat <<'\"'\"'EOF\\'\"'\"' )\nhello\nEOF\\\n")
 	})
 
 	t.Run("RUN subshell with quoted paren delimiter", func(t *testing.T) {
@@ -784,7 +784,7 @@ a)
 		execArgs := ops.execs[0].GetMeta().GetArgs()
 		require.Len(t, execArgs, 3)
 		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
-		assert.Contains(t, execArgs[2], "( cat <<'\"'\"'a)'\"'\"' ) && echo ok\nhello\na)")
+		assert.Contains(t, execArgs[2], "( cat <<'\"'\"'a)'\"'\"' ) && echo ok\nhello\na)\n")
 	})
 
 	t.Run("RUN double-quoted delimiter with escaped backtick", func(t *testing.T) {
@@ -817,7 +817,7 @@ a)
 		execArgs := ops.execs[0].GetMeta().GetArgs()
 		require.Len(t, execArgs, 3)
 		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
-		assert.Contains(t, execArgs[2], "cat <<\"a\\`b\"\nhello\na`b")
+		assert.Contains(t, execArgs[2], "cat <<\"a\\`b\"\nhello\na`b\n")
 	})
 }
 

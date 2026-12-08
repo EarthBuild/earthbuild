@@ -203,7 +203,7 @@ EOF
 
 ##### Default shell execution
 
-When no custom command or shebang is given, the script is executed using the default shell (`/bin/sh -c`), matching regular `RUN` commands and Dockerfile `RUN <<EOF` semantics. Include `set -e` explicitly in your script if you want any failing command in the block to stop the build.
+When no custom command or shebang is given, the script is executed using the default shell (`/bin/sh -c`), matching regular `RUN` commands and Dockerfile `RUN <<EOF` semantics. Include `set -e` explicitly in your script if you want any failing command in the block to stop the build. When `--entrypoint` is specified with a bare heredoc (`RUN --entrypoint <<EOF`), the script is mounted and the image entrypoint is invoked with the script path as its argument.
 
 ##### Custom interpreters, shebangs, and `stdin` commands
 
@@ -264,7 +264,7 @@ build:
 EarthBuild exports active `ARG`, `LET`, and `ENV` variables into the shell environment (just like single-line `RUN` commands) and passes the heredoc to the shell for runtime evaluation.
 
 * **Bare `RUN <<EOF` (and `RUN <<'EOF'`):** `/bin/sh` executes the script body directly, so shell variables, `$?`, `$(...)`, and exported EarthBuild variables are expanded at runtime by `/bin/sh`.
-* **Command with redirection (e.g., `RUN cat <<EOF` vs `RUN cat <<'EOF'`):** `/bin/sh` applies standard POSIX heredoc quoting rules: `<<EOF` expands variables in the redirected document, whereas quoting the delimiter (`<<'EOF'` or `<<"EOF"`) keeps `$VAR` expressions literal inside the redirected input.
+* **Command with redirection (e.g., `RUN cat <<EOF` vs `RUN cat <<'EOF'`):** `/bin/sh` applies standard POSIX heredoc quoting rules: `<<EOF` expands variables in the redirected document, whereas quoting any part of the delimiter (`<<'EOF'`, `<<"EOF"`, or partial quoting such as `<<EO'F'`) keeps `$VAR` expressions literal inside the redirected input.
 
 ```Earthfile
 build:
@@ -647,7 +647,7 @@ When a single heredoc is specified and the destination is not a directory path (
 
 ##### Chained and mixed heredocs
 
-Multiple heredocs can be declared on a single `COPY` command, and inline heredocs can also be combined with local build-context files. Each heredoc file is named after its delimiter and copied into the destination directory (trailing `/` is recommended when copying multiple sources):
+Multiple heredocs can be declared on a single `COPY` command, and inline heredocs can also be combined with local build-context files. Each heredoc file is named after its delimiter and copied into the destination directory (trailing `/` is recommended when copying multiple sources). Delimiters containing subdirectories (e.g., `COPY <<sub/app.conf /etc/`) preserve their relative subdirectory structure under a directory destination:
 
 ```Earthfile
 build:
@@ -666,7 +666,7 @@ Heredocs in `COPY` support leading tab stripping (`<<-EOF`), optional whitespace
 
 * `<<-EOF` strips leading tab (`\t`) characters from each line.
 * `<<EOF` (without quotes) expands active `EarthBuild` variables (`$ARG`, `$LET`, `$ENV`, and built-in variables) at build time using Dockerfile heredoc rules: quotes are kept verbatim, backslash escapes (`\\`, `\$`, and `\` before other characters) strip the leading `\` without line-joining, and `$(...)` expressions are kept literal without running shell commands.
-* `<<'EOF'` or `<<"EOF"` (quoted delimiter) suppresses variable expansion and escape processing, writing content verbatim (useful for templates or scripts that use `$VAR` syntax).
+* `<<'EOF'` or `<<"EOF"` (or partial delimiter quoting such as `<<EO'F'`) suppresses variable expansion and escape processing, writing content verbatim (useful for templates or scripts that use `$VAR` syntax).
 
 ##### Constraints
 

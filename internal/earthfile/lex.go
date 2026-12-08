@@ -1602,6 +1602,7 @@ func (l *lexer) inHeredocAtomPrefix() bool {
 		seg := l.input[l.heredocCheckedPos:l.pos]
 		l.heredocCheckedPos = l.pos
 
+		// replaceHeredocEscape strips '<' inside unquoted '#' continuation comments.
 		if strings.IndexByte(seg, '<') >= 0 && strings.IndexByte(replaceHeredocEscape(seg), '<') >= 0 {
 			l.heredocPrefix = heredocPrefixNo
 
@@ -1648,45 +1649,82 @@ func parseHeredocPrefix(s string) (fd uint, rem string, ok bool) {
 	return fd, rem, true
 }
 
+func stripRawHeredocPrefix(raw string) (cleanedPrefix, rawTail string, ok bool) {
+	if len(raw) < 2 || (raw[0] != '<' && (raw[0] < '0' || raw[0] > '9')) {
+		return "", "", false
+	}
+
+	if strings.IndexByte(raw, '\\') < 0 {
+		_, rem, ok := parseHeredocPrefix(raw)
+		if !ok {
+			return "", "", false
+		}
+
+		return raw[:len(raw)-len(rem)], rem, true
+	}
+
+	var digits strings.Builder
+
+	i := 0
+	for i < len(raw) {
+		if raw[i] >= '0' && raw[i] <= '9' {
+			digits.WriteByte(raw[i])
+
+			i++
+
+			continue
+		}
+
+		if n := matchLineContinuationFrom(raw, i); n > 0 {
+			i += n
+
+			continue
+		}
+
+		break
+	}
+
+	if digits.Len() > 0 {
+		_, err := strconv.ParseUint(digits.String(), 10, 32)
+		if err != nil {
+			return "", "", false
+		}
+	}
+
+	ltCount := 0
+	for i < len(raw) && ltCount < 2 {
+		if raw[i] == '<' {
+			ltCount++
+			i++
+
+			continue
+		}
+
+		if n := matchLineContinuationFrom(raw, i); n > 0 {
+			i += n
+
+			continue
+		}
+
+		break
+	}
+
+	if ltCount != 2 {
+		return "", "", false
+	}
+
+	return digits.String() + "<<", raw[i:], true
+}
+
 func cleanHeredocAtom(raw string) (cleaned, rem string, ok bool) {
-	if len(raw) < 2 {
-		return "", "", false
-	}
-
-	b := raw[0]
-	if b != '<' && (b < '0' || b > '9') {
-		return "", "", false
-	}
-
-	cleaned = replaceHeredocEscape(raw)
-
-	_, rem, ok = parseHeredocPrefix(cleaned)
+	prefix, rawTail, ok := stripRawHeredocPrefix(raw)
 	if !ok {
 		return "", "", false
 	}
 
-	return cleaned, rem, true
-}
+	rem = replaceHeredocEscape(rawTail)
 
-func hasHeredocQuotePrefix(rem string) bool {
-	for i := 0; i < len(rem); i++ {
-		switch rem[i] {
-		case '<':
-			return false
-		case '\\':
-			if i+1 < len(rem) {
-				if rem[i+1] == '<' {
-					return false
-				}
-
-				i++
-			}
-		case '\'', '"':
-			return true
-		}
-	}
-
-	return true
+	return prefix + rem, rem, true
 }
 
 // ParseHeredocDecl parses a heredoc declaration token (e.g., "<<EOF", "<<-EOF", "<<'EOF'", "3<<IN1").

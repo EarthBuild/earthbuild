@@ -2031,16 +2031,34 @@ func TestCleanHeredocAtom(t *testing.T) {
 			wantParseCleaned: "<<<'ab'",
 			wantOk:           false,
 		},
+		{
+			name:             "quoted lt followed by double-quoted continuation strips comment",
+			raw:              "<<'a<b'\"c\\\n#comment\nd\"",
+			wantParseCleaned: "<<'a<b'\"cd\"",
+			wantOk:           false,
+		},
+		{
+			name:             "quoted lt followed by single-quoted backslash keeps quotes synchronized",
+			raw:              "<<'a<b''c\\'d'",
+			wantParseCleaned: "<<'a<b''c\\'d'",
+			wantOk:           false,
+		},
+		{
+			name:             "quoted lt followed by subshell continuation strips comment",
+			raw:              "<<'a<b'$(echo \"x\\\n#comment\ny\")",
+			wantParseCleaned: "<<'a<b'$(echo \"xy\")",
+			wantOk:           false,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cleaned, rem, atomOk := cleanHeredocAtom(tt.raw)
+			cleaned, _, atomOk := cleanHeredocAtom(tt.raw)
 
 			parseCmdCleaned := replaceEscape(tt.raw)
-			if atomOk && hasHeredocQuotePrefix(rem) {
+			if atomOk {
 				parseCmdCleaned = cleaned
 			}
 
@@ -2071,6 +2089,86 @@ func TestCleanHeredocAtom(t *testing.T) {
 			reParsed, reOk := ParseHeredocDecl(parseCmdCleaned)
 			require.True(t, reOk, "cleaned %q must re-parse cleanly", parseCmdCleaned)
 			assert.Equal(t, decl, reParsed)
+		})
+	}
+}
+
+func TestMatchCopyHeredocs(t *testing.T) {
+	t.Parallel()
+
+	h1 := Heredoc{Name: "EOF1", Content: "one\n"}
+	h2 := Heredoc{Name: "IN", FileDescriptor: 3, Content: "two\n"}
+
+	tests := []struct {
+		name      string
+		dest      string
+		wantErrIs string
+		srcs      []string
+		heredocs  []Heredoc
+		want      []CopySource
+	}{
+		{
+			name:     "mixed non-heredoc and FD heredocs preserve order",
+			srcs:     []string{"local.txt", "<<EOF1", "3<<IN", "dir/"},
+			dest:     "/dest/",
+			heredocs: []Heredoc{h1, h2},
+			want: []CopySource{
+				{Arg: "local.txt"},
+				{Arg: "<<EOF1", Heredoc: &h1},
+				{Arg: "3<<IN", Heredoc: &h2},
+				{Arg: "dir/"},
+			},
+		},
+		{
+			name:      "heredoc destination rejected",
+			srcs:      []string{"local.txt"},
+			dest:      "<<EOF1",
+			heredocs:  []Heredoc{h1},
+			wantErrIs: `COPY destination "<<EOF1" cannot be a heredoc; missing destination path`,
+		},
+		{
+			name:      "mismatched heredoc name rejected",
+			srcs:      []string{"<<EOF1"},
+			dest:      "/dest/",
+			heredocs:  []Heredoc{{Name: "OTHER", Content: "one\n"}},
+			wantErrIs: `heredoc declaration "<<EOF1" does not match parsed heredoc`,
+		},
+		{
+			name:      "mismatched heredoc file descriptor rejected",
+			srcs:      []string{"3<<IN"},
+			dest:      "/dest/",
+			heredocs:  []Heredoc{{Name: "IN", FileDescriptor: 4, Content: "two\n"}},
+			wantErrIs: `heredoc declaration "3<<IN" does not match parsed heredoc`,
+		},
+		{
+			name:      "more declarations than heredocs rejected",
+			srcs:      []string{"<<EOF1", "<<EOF2"},
+			dest:      "/dest/",
+			heredocs:  []Heredoc{h1},
+			wantErrIs: `heredoc declaration "<<EOF2" does not match parsed heredoc`,
+		},
+		{
+			name:      "fewer declarations than heredocs rejected",
+			srcs:      []string{"local.txt"},
+			dest:      "/dest/",
+			heredocs:  []Heredoc{h1},
+			wantErrIs: `COPY heredoc count (1) does not match declarations (0)`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := MatchCopyHeredocs(tt.srcs, tt.dest, tt.heredocs)
+			if tt.wantErrIs != "" {
+				require.ErrorContains(t, err, tt.wantErrIs)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

@@ -300,7 +300,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 		},
 		{
 			name:    "flag-swallowed heredoc in mixed COPY rejects before missing local file stat",
-			wantErr: "COPY heredoc count (1) does not match matched declarations (0)",
+			wantErr: "COPY heredoc count (1) does not match declarations (0)",
 			cmd: earthfile.Command{
 				Name: earthfile.CmdCopy,
 				Args: []string{"--chown", "<<EOF", "missing.txt", "/dest/"},
@@ -938,7 +938,7 @@ hello
 EOF
 `,
 			files:   map[string]string{"local.txt": "v1\n"},
-			wantErr: "COPY heredoc count (1) does not match matched declarations (0)",
+			wantErr: "COPY heredoc count (1) does not match declarations (0)",
 		},
 		{
 			name: "mixed artifact and heredoc rejected when target exists",

@@ -187,3 +187,34 @@ func TestTheEngineStepsAsideBeforeEnablingControllers(t *testing.T) {
 		}
 	}
 }
+
+// A process already in the engine's own leaf takes the cgroup above it.
+//
+// Stepping aside moves *every* process in the scope into `earthbuild.main`,
+// and in a container that includes its init - so the next run starts in the
+// leaf, took that as its base, and made another leaf inside it. Found running
+// the Kiri Forge benchmark: after a few hundred builds in one container the
+// path was `earthbuild.main/` a few hundred times over, the kernel refused it
+// as too long, and `docker exec` into the container failed.
+//
+// Every trailing level is stripped, so a container nested already recovers.
+func TestTheEnginesOwnLeafIsNeverTakenAsTheBase(t *testing.T) {
+	t.Parallel()
+
+	for _, depth := range []int{1, 3} {
+		root := t.TempDir()
+		scope := writable(t, root, "system.slice", "docker-abc.scope")
+
+		own := "/system.slice/docker-abc.scope"
+		for range depth {
+			own += "/earthbuild.main"
+		}
+
+		writable(t, root, own)
+
+		got, ok := cgroupParentIn(root, "0::"+own)
+		if !ok || got != scope {
+			t.Errorf("from %d level(s) deep chose %q, want the scope %s", depth, got, scope)
+		}
+	}
+}

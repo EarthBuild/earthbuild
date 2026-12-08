@@ -5,6 +5,7 @@ package guest
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -61,6 +62,16 @@ func cgroupParent() (string, bool) {
 // filesystem.
 func cgroupParentIn(root, selfCgroup string) (string, bool) {
 	if own, ok := ownCgroupPath(selfCgroup); ok {
+		// **Never the engine's own leaf.** Stepping aside moves every process
+		// in the scope into it, a container's init included, so a later run
+		// starts there - and taking it as the base nested a leaf in the leaf
+		// on every build, until the path was too long for the kernel and the
+		// container would not take another `docker exec`. Every trailing level
+		// goes, so a cgroup nested already recovers.
+		for path.Base(own) == leafName {
+			own = path.Dir(own)
+		}
+
 		p := filepath.Join(root, own)
 		if writableDir(p) {
 			return p, true
@@ -182,6 +193,9 @@ func enableControllers(dir string) error {
 	return nil
 }
 
+// leafName is the cgroup the engine steps aside into; see stepAside.
+const leafName = "earthbuild.main"
+
 // stepAside moves this process into a leaf of base, so base can enable
 // controllers for its other children.
 //
@@ -210,7 +224,7 @@ func enableControllers(dir string) error {
 //
 // Idempotent, and a no-op where there is nothing to take over.
 func stepAside(base string) (string, error) {
-	leaf := filepath.Join(base, "earthbuild.main")
+	leaf := filepath.Join(base, leafName)
 
 	err := os.MkdirAll(leaf, 0o755) //nolint:gosec // a cgroup directory's conventional mode
 	if err != nil {

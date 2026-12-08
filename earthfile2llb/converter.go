@@ -1016,22 +1016,22 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 	// (matching upstream moby/buildkit).
 	// Skip Merge when MainState is itself Scratch() (Output() == nil), because llb.Merge elides Scratch()
 	// and would discard constraintOpt on the returned FileOp.
-	if c.ftrs.UseCopyLink && opts.Chown == "" && opts.Chmod == nil &&
-		c.mts.Final.MainImage.Config.User == "" && c.mts.Final.MainState.Output() != nil {
-		var cwd string
-
-		cwd, err = c.mts.Final.MainState.GetDir(ctx)
-		if err != nil {
-			return fmt.Errorf("copyOp CopyHeredoc: %w", err)
-		}
-
-		c.mts.Final.MainState = pllb.Merge(
-			[]pllb.State{c.mts.Final.MainState, pllb.Scratch().Dir(cwd).File(fa)},
-			constraintOpt,
-		).Dir(cwd)
-	} else {
+	if !c.ftrs.UseCopyLink || opts.Chown != "" || opts.Chmod != nil ||
+		c.mts.Final.MainImage.Config.User != "" || c.mts.Final.MainState.Output() == nil {
 		c.mts.Final.MainState = c.mts.Final.MainState.File(fa, constraintOpt)
+
+		return nil
 	}
+
+	cwd, err := c.mts.Final.MainState.GetDir(ctx)
+	if err != nil {
+		return fmt.Errorf("copyOp CopyHeredoc: %w", err)
+	}
+
+	c.mts.Final.MainState = pllb.Merge(
+		[]pllb.State{c.mts.Final.MainState, pllb.Scratch().Dir(cwd).File(fa)},
+		constraintOpt,
+	).Dir(cwd)
 
 	return nil
 }

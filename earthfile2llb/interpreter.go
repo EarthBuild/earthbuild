@@ -2741,7 +2741,7 @@ func (i *Interpreter) processCopyHeredoc(
 	}
 
 	heredocFiles := make([]HeredocFile, 0, len(cmd.Heredocs))
-	localSrcs := make([]string, 0, len(matched))
+	localSrcs := make([]string, 0, len(matched)-len(cmd.Heredocs))
 	displaySrcs := make([]string, 0, len(matched))
 
 	for _, src := range matched {

@@ -868,30 +868,7 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 				l.emit(itemAtom)
 			}
 
-			isOnlySpace := true
-
-			for i := l.pos - 1; i >= 0; i-- {
-				if l.input[i] == '\n' || l.input[i] == '\r' {
-					break
-				}
-
-				if l.input[i] != ' ' && l.input[i] != '\t' {
-					isOnlySpace = false
-					break
-				}
-			}
-
 			lexConsumeComment(l)
-
-			if isOnlySpace {
-				r2 := l.peek()
-				if isEndOfLine(r2) {
-					r2 = l.next()
-					if r2 == '\r' && l.peek() == '\n' {
-						l.next()
-					}
-				}
-			}
 
 			return lexRecipeCommandArgs
 		case r == '\\':
@@ -1097,30 +1074,7 @@ func lexGlobalCommandArgs(l *lexer) stateFn {
 				l.emit(itemAtom)
 			}
 
-			isOnlySpace := true
-
-			for i := l.pos - 1; i >= 0; i-- {
-				if l.input[i] == '\n' || l.input[i] == '\r' {
-					break
-				}
-
-				if l.input[i] != ' ' && l.input[i] != '\t' {
-					isOnlySpace = false
-					break
-				}
-			}
-
 			lexConsumeComment(l)
-
-			if isOnlySpace {
-				r2 := l.peek()
-				if isEndOfLine(r2) {
-					r2 = l.next()
-					if r2 == '\r' && l.peek() == '\n' {
-						l.next()
-					}
-				}
-			}
 
 			return lexGlobalCommandArgs
 		case r == '\\':
@@ -1650,19 +1604,6 @@ func parseHeredocPrefix(s string) (fd uint, rem string, ok bool) {
 }
 
 func stripRawHeredocPrefix(raw string) (cleanedPrefix, rawTail string, ok bool) {
-	if len(raw) < 2 || (raw[0] != '<' && (raw[0] < '0' || raw[0] > '9')) {
-		return "", "", false
-	}
-
-	if strings.IndexByte(raw, '\\') < 0 {
-		_, rem, ok := parseHeredocPrefix(raw)
-		if !ok {
-			return "", "", false
-		}
-
-		return raw[:len(raw)-len(rem)], rem, true
-	}
-
 	var digits strings.Builder
 
 	i := 0
@@ -1717,6 +1658,19 @@ func stripRawHeredocPrefix(raw string) (cleanedPrefix, rawTail string, ok bool) 
 }
 
 func cleanHeredocAtom(raw string) (cleaned, rem string, ok bool) {
+	if len(raw) < 2 || (raw[0] != '<' && (raw[0] < '0' || raw[0] > '9')) {
+		return "", "", false
+	}
+
+	if strings.IndexByte(raw, '\\') < 0 {
+		_, rem, ok = parseHeredocPrefix(raw)
+		if !ok {
+			return "", "", false
+		}
+
+		return raw, rem, true
+	}
+
 	prefix, rawTail, ok := stripRawHeredocPrefix(raw)
 	if !ok {
 		return "", "", false

@@ -176,7 +176,7 @@ func (l *loader) handleCopy(ctx context.Context, cmd earthfile.Command) error {
 			return newError(cmd.SourceLocation, "%s", err)
 		}
 
-		nonHeredocSrcs := make([]string, 0, len(matched))
+		nonHeredocSrcs := make([]string, 0, len(matched)-len(cmd.Heredocs))
 		for _, src := range matched {
 			if src.Heredoc == nil {
 				nonHeredocSrcs = append(nonHeredocSrcs, src.Arg)

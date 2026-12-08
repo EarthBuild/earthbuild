@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/EarthBuild/earthbuild/earthfile2llb/cmdopts"
@@ -59,14 +60,22 @@ func ParseArgsWithValueModifierCleaned(
 }
 
 // ParseArgsCleanedSilent parses cleaned command arguments without printing flag
-// errors or help to stderr, treating dynamic boolean flag values (such as
+// errors or help to stderr, preserving valid boolean literals (such as
+// --flag=false) while treating dynamic boolean flag values (such as
 // --flag=$VAR) as flag-present for static AST inspection.
 func ParseArgsCleanedSilent(cmdName string, opts any, args []string) ([]string, error) {
 	return ParseArgsWithValueModifierAndOptions(
 		cmdName,
 		opts,
 		CleanArgs(cmdName, args),
-		func(_ string, _ *flags.Option, _ *string) (*string, error) {
+		func(_ string, _ *flags.Option, flagVal *string) (*string, error) {
+			if flagVal != nil {
+				_, err := strconv.ParseBool(*flagVal)
+				if err == nil {
+					return flagVal, nil
+				}
+			}
+
 			return nil, nil
 		},
 		flags.PassDoubleDash|flags.PassAfterNonOption|flags.AllowBoolValues,

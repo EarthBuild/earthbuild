@@ -286,6 +286,51 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:      "heredoc destination rejected",
+			localFile: "local.txt",
+			wantErr:   `COPY destination "<<EOF" cannot be a heredoc; missing destination path`,
+			cmd: earthfile.Command{
+				Name: earthfile.CmdCopy,
+				Args: []string{"local.txt", "<<EOF"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "hello\n"},
+				},
+			},
+		},
+		{
+			name:    "flag-swallowed heredoc in mixed COPY rejects before missing local file stat",
+			wantErr: "COPY heredoc count (1) does not match matched declarations (0)",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdCopy,
+				Args: []string{"--chown", "<<EOF", "missing.txt", "/dest/"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "inline\n"},
+				},
+			},
+		},
+		{
+			name:    "mismatched heredoc name rejected",
+			wantErr: `heredoc declaration "<<EOF" does not match parsed heredoc`,
+			cmd: earthfile.Command{
+				Name: earthfile.CmdCopy,
+				Args: []string{"<<EOF", "/dest/"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "OTHER", Content: "inline\n"},
+				},
+			},
+		},
+		{
+			name:    "mismatched heredoc file descriptor rejected",
+			wantErr: `heredoc declaration "3<<EOF" does not match parsed heredoc`,
+			cmd: earthfile.Command{
+				Name: earthfile.CmdCopy,
+				Args: []string{"3<<EOF", "/dest/"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", FileDescriptor: 0, Content: "inline\n"},
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -856,6 +901,95 @@ EOF\
 				earthfile: strings.Replace(tt.earthfile, tt.oldBody, tt.newBody, 1),
 			})
 			assert.NotEqual(t, beforeHash, afterHash)
+		})
+	}
+}
+
+func TestHashTarget_CopyHeredocErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		files     map[string]string
+		name      string
+		earthfile string
+		wantErr   string
+	}{
+		{
+			name: "heredoc destination rejected",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    COPY local.txt <<EOF
+hello
+EOF
+`,
+			files:   map[string]string{"local.txt": "v1\n"},
+			wantErr: "COPY cannot accept a heredoc as a destination",
+		},
+		{
+			name: "flag-swallowed heredoc declaration rejected",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    COPY --chown <<EOF local.txt /dest
+hello
+EOF
+`,
+			files:   map[string]string{"local.txt": "v1\n"},
+			wantErr: "COPY heredoc count (1) does not match matched declarations (0)",
+		},
+		{
+			name: "mixed artifact and heredoc rejected when target exists",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+dep:
+    RUN echo ok > /file
+    SAVE ARTIFACT /file
+
+build:
+    COPY +dep/file <<EOF /dest/
+hello
+EOF
+`,
+			wantErr: "combining artifacts and heredocs in a single COPY command is not allowed",
+		},
+		{
+			name: "mixed artifact and heredoc rejected before resolving nonexistent target",
+			earthfile: `VERSION 0.8
+FROM alpine:3.18
+
+build:
+    COPY +dep/file <<EOF /dest/
+hello
+EOF
+`,
+			wantErr: "combining artifacts and heredocs in a single COPY command is not allowed",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "Earthfile"), []byte(tt.earthfile), 0o600))
+
+			for relPath, content := range tt.files {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, relPath), []byte(content), 0o600))
+			}
+
+			cons := conslogging.New(os.Stderr, &sync.Mutex{}, 0, conslogging.Info, false)
+			_, _, err := HashTarget(t.Context(), HashOpt{
+				Log: cons,
+				Target: domain.Target{
+					LocalPath: dir,
+					Target:    "build",
+				},
+			})
+			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
 }

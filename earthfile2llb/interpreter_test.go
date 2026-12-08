@@ -304,6 +304,9 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 		wantCustomName string
 		args           []string
 		heredocs       []earthfile.Heredoc
+		wantCopySrcs   []string
+		wantCopyDests  []string
+		wantMkfiles    []string
 		wantCopies     int
 		local          bool
 	}{
@@ -329,6 +332,15 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 			args:           []string{"<<EOF", "regular-file.txt", "/dest/"},
 			wantCopies:     2,
 			wantCustomName: "COPY <<EOF regular-file.txt /dest/",
+		},
+		{
+			name:           "heredoc before local file produces LocalSrcs before Files",
+			args:           []string{"<<EOF", "local.txt", "/dest/"},
+			wantCopies:     2,
+			wantCopySrcs:   []string{"/local.txt", "/EOF"},
+			wantCopyDests:  []string{"/dest/", "/dest/"},
+			wantMkfiles:    []string{"/EOF"},
+			wantCustomName: "COPY <<EOF local.txt /dest/",
 		},
 		{
 			name:           "mixed local dir with --dir and heredoc succeeds",
@@ -432,6 +444,28 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 
 			ops := marshalStateOps(t, c.mts.Final.MainState)
 			assert.Len(t, ops.copies, tt.wantCopies)
+
+			if tt.wantCopySrcs != nil {
+				gotSrcs := make([]string, 0, len(ops.copies))
+				gotDests := make([]string, 0, len(ops.copies))
+
+				for _, cp := range ops.copies {
+					gotSrcs = append(gotSrcs, cp.GetSrc())
+					gotDests = append(gotDests, cp.GetDest())
+				}
+
+				assert.Equal(t, tt.wantCopySrcs, gotSrcs)
+				assert.Equal(t, tt.wantCopyDests, gotDests)
+			}
+
+			if tt.wantMkfiles != nil {
+				gotMkfiles := make([]string, 0, len(ops.mkfiles))
+				for _, mf := range ops.mkfiles {
+					gotMkfiles = append(gotMkfiles, mf.GetPath())
+				}
+
+				assert.Equal(t, tt.wantMkfiles, gotMkfiles)
+			}
 
 			if tt.wantCustomName != "" {
 				assert.True(
@@ -751,5 +785,146 @@ a)
 		require.Len(t, execArgs, 3)
 		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
 		assert.Contains(t, execArgs[2], "( cat <<'\"'\"'a)'\"'\"' ) && echo ok\nhello\na)")
+	})
+
+	t.Run("RUN double-quoted delimiter with escaped backtick", func(t *testing.T) {
+		t.Parallel()
+
+		const efSrc = "VERSION 0.8\nFROM scratch\nRUN cat <<\"a\\`b\"\nhello\na`b\n"
+
+		ef, err := earthfile.Parse("Earthfile", efSrc)
+		require.NoError(t, err)
+		require.Len(t, ef.BaseRecipe, 2)
+		require.NotNil(t, ef.BaseRecipe[1].Command)
+		require.Len(t, ef.BaseRecipe[1].Command.Heredocs, 1)
+		assert.Equal(t, "a`b", ef.BaseRecipe[1].Command.Heredocs[0].Name)
+		assert.False(t, ef.BaseRecipe[1].Command.Heredocs[0].Expand)
+
+		c := newTestConverter(t)
+		interp := newInterpreter(
+			c,
+			domain.Target{LocalPath: ".", Target: earthfile.TargetBase},
+			true,
+			false,
+			c.opt.Log,
+			nil,
+		)
+		require.NoError(t, interp.Run(t.Context(), ef))
+
+		ops := marshalStateOps(t, c.mts.Final.MainState)
+		require.Len(t, ops.execs, 1)
+
+		execArgs := ops.execs[0].GetMeta().GetArgs()
+		require.Len(t, execArgs, 3)
+		assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
+		assert.Contains(t, execArgs[2], "cat <<\"a\\`b\"\nhello\na`b")
+	})
+}
+
+func TestValidateRunHeredocs_AlignmentErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("rawArgOffset", func(t *testing.T) {
+		t.Parallel()
+
+		off, ok := rawArgOffset(
+			[]string{"--mount", "type=cache,target=/cache", "<<EOF"},
+			[]string{"--mount", "type=cache,target=/cache"},
+		)
+		assert.True(t, ok)
+		assert.Equal(t, 2, off)
+
+		off, ok = rawArgOffset([]string{"--mount", "a", "b", "<<EOF"}, []string{"--mount", "a b"})
+		assert.True(t, ok)
+		assert.Equal(t, 3, off)
+
+		_, ok = rawArgOffset([]string{"--no-cache"}, []string{"--other"})
+		assert.False(t, ok)
+
+		_, ok = rawArgOffset([]string{"--no-cache"}, []string{"--no-cache", "extra"})
+		assert.False(t, ok)
+
+		_, ok = rawArgOffset([]string{"ab"}, []string{"abc"})
+		assert.False(t, ok)
+	})
+
+	t.Run("validateRunHeredocs returns alignment error on mismatched processed args", func(t *testing.T) {
+		t.Parallel()
+
+		i := &Interpreter{converter: newTestConverter(t)}
+		cmd := earthfile.Command{
+			Name: earthfile.CmdRun,
+			Args: []string{"--no-cache", "<<EOF"},
+			Heredocs: []earthfile.Heredoc{
+				{Name: "EOF", Content: "hi\n"},
+			},
+		}
+
+		err := i.validateRunHeredocs(cmd, []string{"<<EOF"}, []string{"--no-cache", "<<EOF"})
+		require.ErrorContains(t, err, "failed to align RUN arguments with parsed heredocs")
+
+		err = i.validateRunHeredocs(cmd, []string{"--other", "<<EOF"}, []string{"<<EOF"})
+		require.ErrorContains(t, err, "failed to align RUN arguments with parsed heredocs")
+	})
+}
+
+func TestBuildCopyHeredocFile_ExpansionErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("unquoted COPY heredoc returns expansion error", func(t *testing.T) {
+		t.Parallel()
+
+		const efSrc = `VERSION 0.8
+FROM scratch
+COPY <<EOF /out
+${MISSING:?required}
+EOF
+`
+
+		ef, err := earthfile.Parse("Earthfile", efSrc)
+		require.NoError(t, err)
+
+		c := newTestConverter(t)
+		interp := newInterpreter(
+			c,
+			domain.Target{LocalPath: ".", Target: earthfile.TargetBase},
+			true,
+			false,
+			c.opt.Log,
+			nil,
+		)
+		err = interp.Run(t.Context(), ef)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to expand heredoc")
+		assert.Contains(t, err.Error(), "required")
+	})
+
+	t.Run("quoted COPY heredoc skips expansion and preserves verbatim data", func(t *testing.T) {
+		t.Parallel()
+
+		const efSrc = `VERSION 0.8
+FROM scratch
+COPY <<'EOF' /out
+${MISSING:?required}
+EOF
+`
+
+		ef, err := earthfile.Parse("Earthfile", efSrc)
+		require.NoError(t, err)
+
+		c := newTestConverter(t)
+		interp := newInterpreter(
+			c,
+			domain.Target{LocalPath: ".", Target: earthfile.TargetBase},
+			true,
+			false,
+			c.opt.Log,
+			nil,
+		)
+		require.NoError(t, interp.Run(t.Context(), ef))
+
+		ops := marshalStateOps(t, c.mts.Final.MainState)
+		require.Len(t, ops.mkfiles, 1)
+		assert.Equal(t, []byte("${MISSING:?required}\n"), ops.mkfiles[0].GetData())
 	})
 }

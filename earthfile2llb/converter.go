@@ -757,15 +757,7 @@ func (c *Converter) CopyClassical(
 		return errors.New("COPY --chmod is not supported in this version")
 	}
 
-	var srcState pllb.State
-
-	if c.ftrs.UseCopyIncludePatterns {
-		// create a new src state with the include patterns set (if this isn't done the entire context will be copied)
-		srcStateFactory := addIncludePathAndSharedKeyHint(c.buildContextFactory, srcs)
-		srcState = c.opt.LocalStateCache.getOrConstruct(srcStateFactory)
-	} else {
-		srcState = c.buildContextFactory.Construct()
-	}
+	srcState := c.resolveLocalCopyState(srcs)
 
 	c.nonSaveCommand()
 
@@ -834,7 +826,7 @@ type RunHeredoc struct {
 // normalizeHeredocFilePath validates and normalizes a COPY heredoc delimiter name
 // into a clean, rooted Scratch path (e.g. "app.conf" -> "/app.conf", "sub/a" -> "/sub/a").
 func normalizeHeredocFilePath(name string) (string, error) {
-	if name == "" || strings.HasSuffix(name, "/") || strings.IndexByte(name, 0) >= 0 {
+	if strings.IndexByte(name, 0) >= 0 {
 		return "", fmt.Errorf("invalid heredoc file name %q", name)
 	}
 
@@ -979,7 +971,7 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 	for _, cleanPath := range cleanPaths {
 		targetDest := destAdjusted
 		if destIsDir && path.Dir(cleanPath) != "/" {
-			// Preserve sub/app.conf hierarchy while letting CreateDestPath create parent dirs with 0755.
+			// Preserve sub/app.conf hierarchy while letting CreateDestPath create missing parent dirs.
 			targetDest = path.Join(destAdjusted, strings.TrimPrefix(cleanPath, "/"))
 		}
 
@@ -1017,9 +1009,12 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 	)
 
 	// Named USER ownership needs MainState's /etc/passwd; Merge on Scratch() only handles unset USER (0:0).
+	// Skip Merge when --chmod is set because copying onto Scratch() applies *opts.Chmod to newly created
+	// destination directories in Scratch(), overwriting existing directory modes in MainState on merge
+	// (matching upstream moby/buildkit).
 	// Skip Merge when MainState is itself Scratch() (Output() == nil), because llb.Merge elides Scratch()
 	// and would discard constraintOpt on the returned FileOp.
-	if c.ftrs.UseCopyLink && opts.Chown == "" &&
+	if c.ftrs.UseCopyLink && opts.Chown == "" && opts.Chmod == nil &&
 		c.mts.Final.MainImage.Config.User == "" && c.mts.Final.MainState.Output() != nil {
 		var cwd string
 
@@ -1052,59 +1047,65 @@ func containsWildcards(name string) bool {
 	return false
 }
 
-func hasOddTrailingBackslashes(s string) bool {
-	count := 0
-	for i := len(s) - 1; i >= 0 && s[i] == '\\'; i-- {
-		count++
-	}
-
-	return count%2 == 1
-}
-
-func hasOddSegmentBackslashes(s string) bool {
-	// Leading "\/" is handled by escapeIfExistsLocalSrc ("\/rest" -> "[\\]/rest"),
-	// so inspect the remainder after it; all other segments (including a lone "\")
-	// must not end in an odd number of backslashes.
-	if rest, ok := strings.CutPrefix(s, `\/`); ok {
-		s = rest
-	}
-
-	for seg := range strings.SplitSeq(s, "/") {
-		if hasOddTrailingBackslashes(seg) {
-			return true
+func writeEscapedMatchLiteral(sb *strings.Builder, s string) {
+	for i := range len(s) {
+		b := s[i]
+		if b == '\\' || b == '*' || b == '?' || b == '[' {
+			sb.WriteByte('\\')
 		}
-	}
 
-	return false
+		sb.WriteByte(b)
+	}
 }
 
+// escapeIfExistsLocalSrc moves leading literal (non-wildcard) segments before
+// BuildKit's splitWildcards boundary into filepath.Match by bracket-wrapping
+// the first rune of the first segment and escaping literal `\`, `*`, `?`, `[`
+// in every promoted literal segment. This ensures BuildKit honors
+// AllowEmptyWildcard without changing which files match.
 func escapeIfExistsLocalSrc(src string) string {
-	for strings.HasPrefix(src, "./") || strings.HasPrefix(src, "/") {
-		src = strings.TrimPrefix(src, "./")
-		src = strings.TrimPrefix(src, "/")
+	src = strings.TrimPrefix(path.Join("/", src), "/")
+	if src == "" {
+		return ""
 	}
 
-	if len(src) == 0 || src == "." || src == ".." || containsWildcards(src) || hasOddSegmentBackslashes(src) {
+	firstSeg, rest, hasMore := strings.Cut(src, "/")
+	if containsWildcards(firstSeg) {
 		return src
 	}
 
-	r, size := utf8.DecodeRuneInString(src)
-	rest := src[size:]
+	var sb strings.Builder
+	sb.Grow(len(src) + 4)
 
-	if r == '\\' {
-		r, size = utf8.DecodeRuneInString(rest)
-		rest = rest[size:]
+	r, size := utf8.DecodeRuneInString(firstSeg)
 
-		if r == '/' {
-			return "[\\\\]/" + rest
+	sb.WriteByte('[')
+
+	if r == '\\' || r == ']' || r == '^' || r == '-' {
+		sb.WriteByte('\\')
+	}
+
+	sb.WriteString(firstSeg[:size])
+	sb.WriteByte(']')
+	writeEscapedMatchLiteral(&sb, firstSeg[size:])
+
+	for hasMore {
+		seg, next, more := strings.Cut(rest, "/")
+
+		sb.WriteByte('/')
+
+		if containsWildcards(seg) {
+			sb.WriteString(rest)
+
+			break
 		}
+
+		writeEscapedMatchLiteral(&sb, seg)
+
+		rest, hasMore = next, more
 	}
 
-	if r == '\\' || r == ']' || r == '^' {
-		return fmt.Sprintf("[\\%c]%s", r, rest)
-	}
-
-	return fmt.Sprintf("[%c]%s", r, rest)
+	return sb.String()
 }
 
 func (c *Converter) buildLocalCopyActions(
@@ -1135,7 +1136,7 @@ func (c *Converter) buildLocalCopyActions(
 	var fa *pllb.FileAction
 
 	for _, src := range opts.LocalSrcs {
-		if opts.IfExists && len(src) != 0 {
+		if opts.IfExists {
 			src = escapeIfExistsLocalSrc(src)
 		}
 
@@ -3997,7 +3998,7 @@ func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) (
 		}
 	}
 
-	if isBareRunHeredocArgs(opts.Args, len(opts.Heredocs)) {
+	if len(opts.Heredocs) == 1 && isBareRunHeredocArg(opts.Args, opts.Heredocs[0].Name) {
 		return c.setupBareHeredocRun(opts, quotedEntrypoint)
 	}
 
@@ -4033,19 +4034,13 @@ func (c *Converter) setupBareHeredocRun(opts *ConvertRunOpts, quotedEntrypoint [
 		content = earthfile.ChompHeredocContent(content)
 	}
 
-	hasEntrypoint := len(quotedEntrypoint) > 0
-	if strings.HasPrefix(content, "#!") || hasEntrypoint {
+	if strings.HasPrefix(content, "#!") || len(quotedEntrypoint) > 0 {
 		scriptPath, err := c.mountHeredocScript(opts, content)
 		if err != nil {
 			return nil, err
 		}
 
-		quotedScriptPath := shellescape.Quote(scriptPath)
-		if hasEntrypoint {
-			return slices.Concat(quotedEntrypoint, []string{quotedScriptPath}), nil
-		}
-
-		return []string{quotedScriptPath}, nil
+		return append(slices.Clip(quotedEntrypoint), shellescape.Quote(scriptPath)), nil
 	}
 
 	return c.runShellHeredoc(opts, content)

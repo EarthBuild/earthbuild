@@ -184,9 +184,11 @@ func TestCollectionExpandHeredoc(t *testing.T) {
 	}
 
 	tests := []struct {
-		name string
-		word string
-		want string
+		name        string
+		word        string
+		want        string
+		errContains string
+		wantErr     bool
 	}{
 		{name: "double quotes preserved", word: "\"quotes in file\"\n", want: "\"quotes in file\"\n"},
 		{name: "single quotes preserved and var inside single quotes expands", word: "'$FOO'\n", want: "'bar'\n"},
@@ -198,6 +200,17 @@ func TestCollectionExpandHeredoc(t *testing.T) {
 		{name: "active variable and braced modifier expand", word: "$FOO ${FOO} ${MISSING:-dflt}\n", want: "bar bar dflt\n"},
 		{name: "unset variable expands empty", word: "a$MISSING\n", want: "a\n"},
 		{name: "CRLF preserved", word: "k=$FOO\r\n", want: "k=bar\r\n"},
+		{
+			name:        "unset required parameter returns error",
+			word:        "${MISSING:?required}\n",
+			wantErr:     true,
+			errContains: "required",
+		},
+		{
+			name:    "unclosed parameter brace returns error",
+			word:    "${FOO\n",
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -205,6 +218,16 @@ func TestCollectionExpandHeredoc(t *testing.T) {
 			t.Parallel()
 
 			got, err := newColl(t).ExpandHeredoc(tt.word)
+			if tt.wantErr {
+				require.Error(t, err)
+
+				if tt.errContains != "" {
+					require.Contains(t, err.Error(), tt.errContains)
+				}
+
+				return
+			}
+
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
 		})

@@ -170,13 +170,44 @@ func (l *loader) handleCopy(ctx context.Context, cmd earthfile.Command) error {
 	srcs := args[:len(args)-1]
 	mustExist := !opts.IfExists
 
-	for _, src := range srcs {
-		if len(cmd.Heredocs) > 0 {
-			if _, ok := earthfile.ParseHeredocDecl(src); ok {
-				continue
-			}
+	if len(cmd.Heredocs) > 0 {
+		dest := args[len(args)-1]
+		if _, ok := earthfile.ParseHeredocDecl(dest); ok {
+			return newError(cmd.SourceLocation, "COPY destination %q cannot be a heredoc; missing destination path", dest)
 		}
 
+		nonHeredocSrcs := make([]string, 0, len(srcs))
+		heredocIdx := 0
+
+		for _, src := range srcs {
+			decl, ok := earthfile.ParseHeredocDecl(src)
+			if !ok {
+				nonHeredocSrcs = append(nonHeredocSrcs, src)
+				continue
+			}
+
+			if heredocIdx >= len(cmd.Heredocs) ||
+				cmd.Heredocs[heredocIdx].Name != decl.Name ||
+				cmd.Heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor {
+				return newError(cmd.SourceLocation, "heredoc declaration %q does not match parsed heredoc", src)
+			}
+
+			heredocIdx++
+		}
+
+		if heredocIdx != len(cmd.Heredocs) {
+			return newError(
+				cmd.SourceLocation,
+				"COPY heredoc count (%d) does not match matched declarations (%d)",
+				len(cmd.Heredocs),
+				heredocIdx,
+			)
+		}
+
+		srcs = nonHeredocSrcs
+	}
+
+	for _, src := range srcs {
 		err := l.handleCopySrc(ctx, cmd, src, mustExist)
 		if err != nil {
 			return err
@@ -263,6 +294,10 @@ func (l *loader) handleCopySrc(ctx context.Context, cmd earthfile.Command, src s
 	}
 
 	if !classical {
+		if len(cmd.Heredocs) > 0 {
+			return newError(cmd.SourceLocation, "combining artifacts and heredocs in a single COPY command is not allowed")
+		}
+
 		extraArgs, err = l.expandArgsSlice(extraArgs)
 		if err != nil {
 			return wrapError(err, cmd.SourceLocation, "failed to expand args")

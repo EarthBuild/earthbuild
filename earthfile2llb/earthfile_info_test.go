@@ -305,3 +305,207 @@ func TestTargetArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestIsBareRunHeredoc(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		cmd     earthfile.Command
+		want    bool
+		wantErr bool
+	}{
+		{
+			name: "bare RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"<<EOF"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "echo hi\n", Expand: true},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "bare quoted RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"<<'EOF'"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "echo hi\n", Expand: false},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "bare FD-0 RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"0<<EOF"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", FileDescriptor: 0, Content: "echo hi\n", Expand: true},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "flagged bare RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"--no-cache", "--secret", "MY_SEC", "<<'EOF'"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "echo hi\n", Expand: false},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "literal bool flag bare RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"--no-cache=false", "<<'EOF'"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "echo hi\n", Expand: false},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "dynamic bool flag bare RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"--no-cache=$VAR", "--", "<<'EOF'"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "echo hi\n", Expand: false},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "double-dash bare RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"--", "<<'EOF'"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "echo hi\n", Expand: false},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "unknown flag returns error",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"--nonexistent-flag", "<<'EOF'"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "echo hi\n", Expand: false},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "complex RUN command with heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"cat", "<<'EOF'"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "echo hi\n", Expand: false},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "piped RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"<<'EOF'", "|", "python3"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "print(1)\n", Expand: false},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "non-zero FD RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"3<<'EOF'"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", FileDescriptor: 3, Content: "echo hi\n", Expand: false},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "multi-heredoc RUN",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"<<EOF1", "<<EOF2"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF1", Content: "one\n", Expand: true},
+					{Name: "EOF2", Content: "two\n", Expand: true},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "non-RUN command with heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdCopy,
+				Args: []string{"<<'EOF'", "/out"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "hi\n", Expand: false},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "RUN with zero heredocs",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"echo", "hi"},
+			},
+			want: false,
+		},
+		{
+			name: "ExecMode RUN with heredoc",
+			cmd: earthfile.Command{
+				Name:     earthfile.CmdRun,
+				ExecMode: true,
+				Args:     []string{"<<EOF"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "echo hi\n", Expand: true},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "mismatched delimiter name RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"<<EOF"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "OTHER", Content: "echo hi\n", Expand: true},
+				},
+			},
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := earthfile2llb.IsBareRunHeredoc(tt.cmd)
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.False(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

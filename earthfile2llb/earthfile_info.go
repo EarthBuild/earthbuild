@@ -164,30 +164,28 @@ func ImageNames(cmd earthfile.Command) ([]string, error) {
 
 // IsBareRunHeredoc reports whether cmd is a RUN command with a single
 // stdin heredoc declaration and no other command arguments (flags such as
-// --no-cache are allowed). If flag parsing fails (for instance on an
-// unknown flag), it conservatively returns true so static inspectors still
-// scan the heredoc body for variable references.
-func IsBareRunHeredoc(cmd earthfile.Command) bool {
-	if cmd.Name != earthfile.CmdRun || len(cmd.Heredocs) != 1 || cmd.Heredocs[0].FileDescriptor != 0 {
-		return false
+// --no-cache are allowed).
+func IsBareRunHeredoc(cmd earthfile.Command) (bool, error) {
+	if cmd.Name != earthfile.CmdRun || cmd.ExecMode || len(cmd.Heredocs) != 1 || cmd.Heredocs[0].FileDescriptor != 0 {
+		return false, nil
 	}
 
 	var opts cmdopts.Run
 
 	args, err := flagutil.ParseArgsCleanedSilent(string(earthfile.CmdRun), &opts, cmd.Args)
 	if err != nil {
-		return true
+		return false, err
 	}
 
-	return isBareRunHeredocArgs(args, len(cmd.Heredocs))
+	return isBareRunHeredocArg(args, cmd.Heredocs[0].Name), nil
 }
 
-func isBareRunHeredocArgs(args []string, heredocCount int) bool {
-	if heredocCount != 1 || len(args) != 1 {
+func isBareRunHeredocArg(args []string, wantName string) bool {
+	if len(args) != 1 {
 		return false
 	}
 
 	decl, ok := earthfile.ParseHeredocDecl(args[0])
 
-	return ok && decl.FileDescriptor == 0
+	return ok && decl.FileDescriptor == 0 && decl.Name == wantName
 }

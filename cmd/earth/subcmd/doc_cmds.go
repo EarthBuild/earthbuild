@@ -561,11 +561,7 @@ func inspectCommand(cmd *earthfile.Command, refs map[string]bool) {
 		}
 	}
 
-	for _, h := range cmd.Heredocs {
-		if h.Expand || earthfile2llb.IsBareRunHeredoc(*cmd) {
-			scanVarRefs(h.Content, refs)
-		}
-	}
+	scanHeredocVarRefs(cmd, refs)
 
 	if cmd.Name == earthfile.CmdCopy && len(cmd.Heredocs) == 0 {
 		for _, arg := range stringutil.ProcessParamsAndQuotes(cmd.Args) {
@@ -577,6 +573,23 @@ func inspectCommand(cmd *earthfile.Command, refs map[string]bool) {
 					}
 				}
 			}
+		}
+	}
+}
+
+func scanHeredocVarRefs(cmd *earthfile.Command, refs map[string]bool) {
+	if cmd.Name == earthfile.CmdRun && len(cmd.Heredocs) == 1 && !cmd.Heredocs[0].Expand {
+		isBare, err := earthfile2llb.IsBareRunHeredoc(*cmd)
+		if err != nil || isBare {
+			scanVarRefs(cmd.Heredocs[0].Content, refs)
+		}
+
+		return
+	}
+
+	for _, h := range cmd.Heredocs {
+		if h.Expand {
+			scanVarRefs(h.Content, refs)
 		}
 	}
 }

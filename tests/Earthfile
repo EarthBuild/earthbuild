@@ -1217,6 +1217,7 @@ for:
 heredoc:
     COPY heredoc.earth ./Earthfile
     RUN printf 'from local\n' > ./local.txt
+    RUN mkdir -p ./sub && printf 'caret\n' > ./^caret-exists.txt && printf 'nested\n' > ./sub/nested.txt
     RUN sed 's/$/\r/' ./Earthfile > ./heredoc-crlf.earth
     RUN printf '%s\r\n' \
         'VERSION 0.8' \

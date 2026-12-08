@@ -759,13 +759,15 @@ func (i *Interpreter) handleRun(ctx context.Context, cmd earthfile.Command) erro
 
 	opts := cmdopts.Run{OIDC: defaultZeroStringFlag}
 
+	processed := flagutil.CleanArgs(string(earthfile.CmdRun), cmd.Args)
+
 	args, err := flagutil.
-		ParseArgsWithValueModifierCleaned("RUN", &opts, flagutil.GetArgsCopy(cmd), i.flagValModifierFuncWithContext(ctx))
+		ParseArgsWithValueModifier(string(earthfile.CmdRun), &opts, processed, i.flagValModifierFuncWithContext(ctx))
 	if err != nil {
 		return i.wrapError(err, cmd.SourceLocation, "invalid RUN arguments %v", cmd.Args)
 	}
 
-	err = i.validateRunHeredocs(cmd, args)
+	err = i.validateRunHeredocs(cmd, processed, args)
 	if err != nil {
 		return err
 	}
@@ -929,14 +931,50 @@ func (i *Interpreter) handleRun(ctx context.Context, cmd earthfile.Command) erro
 	return nil
 }
 
-func (i *Interpreter) validateRunHeredocs(cmd earthfile.Command, args []string) error {
+// rawArgOffset maps the flag-consumed prefix of flagutil.CleanArgs output back
+// to the corresponding index in raw cmd.Args. It relies on CleanArgs joining
+// merged tokens with single ASCII spaces and cmdopts.Run preprocessing
+// preserving slice length, failing closed (0, false) on any mismatch.
+func rawArgOffset(raw, consumed []string) (int, bool) {
+	rawStart := 0
+
+	for _, p := range consumed {
+		rem := p
+
+		for {
+			if rawStart >= len(raw) {
+				return 0, false
+			}
+
+			var ok bool
+
+			rem, ok = strings.CutPrefix(rem, raw[rawStart])
+			if !ok {
+				return 0, false
+			}
+
+			rawStart++
+
+			if rem == "" {
+				break
+			}
+
+			rem, ok = strings.CutPrefix(rem, " ")
+			if !ok {
+				return 0, false
+			}
+		}
+	}
+
+	return rawStart, true
+}
+
+func (i *Interpreter) validateRunHeredocs(cmd earthfile.Command, processed, args []string) error {
 	if len(cmd.Heredocs) == 0 {
 		return nil
 	}
 
-	processed := flagutil.CleanArgs(string(earthfile.CmdRun), cmd.Args)
-
-	if len(args) == 0 || len(args) > len(processed) {
+	if len(args) == 0 {
 		return i.errorf(
 			cmd.SourceLocation,
 			"RUN heredoc count (%d) does not match remaining declarations (0)",
@@ -944,42 +982,13 @@ func (i *Interpreter) validateRunHeredocs(cmd earthfile.Command, args []string) 
 		)
 	}
 
-	consumedProcessed := len(processed) - len(args)
-	rawStart := 0
+	if len(args) > len(processed) {
+		return i.errorf(cmd.SourceLocation, "failed to align RUN arguments with parsed heredocs")
+	}
 
-	for _, p := range processed[:consumedProcessed] {
-		rem := p
-		matched := false
-
-		for rawStart < len(cmd.Args) {
-			var ok bool
-
-			rem, ok = strings.CutPrefix(rem, cmd.Args[rawStart])
-			if !ok {
-				break
-			}
-
-			rawStart++
-
-			if rem == "" {
-				matched = true
-
-				break
-			}
-
-			rem, ok = strings.CutPrefix(rem, " ")
-			if !ok {
-				break
-			}
-		}
-
-		if !matched {
-			return i.errorf(
-				cmd.SourceLocation,
-				"RUN heredoc count (%d) does not match remaining declarations (0)",
-				len(cmd.Heredocs),
-			)
-		}
+	rawStart, ok := rawArgOffset(cmd.Args, processed[:len(processed)-len(args)])
+	if !ok {
+		return i.errorf(cmd.SourceLocation, "failed to align RUN arguments with parsed heredocs")
 	}
 
 	heredocIdx := 0

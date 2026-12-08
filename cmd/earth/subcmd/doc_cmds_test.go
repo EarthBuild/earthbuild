@@ -627,6 +627,7 @@ ARG --global --description="Run flagged quoted arg" RUN_FLAGGED_QUOTED="b2"
 ARG --global --description="Run bool flag arg" RUN_BOOL_FLAG="true"
 ARG --global --description="Run dynamic flag quoted arg" RUN_DYN_FLAG_QUOTED="b3"
 ARG --global --description="Run double-dash quoted arg" RUN_DOUBLE_DASH_QUOTED="b4"
+ARG --global --description="Run unknown flag quoted arg" RUN_UNKNOWN_FLAG_QUOTED="b6"
 ARG --global --description="Run fd quoted arg" RUN_FD_QUOTED="b5"
 ARG --global --description="Copy unquoted arg" COPY_UNQUOTED="c"
 ARG --global --description="Copy single-quoted arg" COPY_SQUOTED="d"
@@ -653,6 +654,9 @@ echo "$RUN_DYN_FLAG_QUOTED"
 EOF
     RUN -- <<'EOF'
 echo "$RUN_DOUBLE_DASH_QUOTED"
+EOF
+    RUN --nonexistent-flag <<'EOF'
+echo "$RUN_UNKNOWN_FLAG_QUOTED"
 EOF
     RUN 3<<'EOF' cat <&3
 echo "$RUN_FD_QUOTED"
@@ -695,6 +699,7 @@ $COPY_DELIM
 	require.Contains(t, out, "--RUN_BOOL_FLAG (global)")
 	require.Contains(t, out, "--RUN_DYN_FLAG_QUOTED (global)")
 	require.Contains(t, out, "--RUN_DOUBLE_DASH_QUOTED (global)")
+	require.Contains(t, out, "--RUN_UNKNOWN_FLAG_QUOTED (global)")
 	require.NotContains(t, out, "--RUN_FD_QUOTED")
 	require.Contains(t, out, "--COPY_UNQUOTED (global)")
 	require.NotContains(t, out, "--COPY_SQUOTED")

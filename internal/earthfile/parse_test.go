@@ -1863,6 +1863,86 @@ test:
 			},
 		},
 		{
+			name: "line continuations inside double-quoted strings with inline comment",
+			input: `VERSION 0.8
+test:
+  RUN echo "foo \ # comment
+    bar"
+`,
+			want: Tree{
+				Version: &Version{
+					Args: []string{"0.8"},
+				},
+				Targets: []Target{
+					{
+						Name: "test",
+						Recipe: Block{
+							{
+								Command: &Command{
+									Name: "RUN",
+									Args: []string{"echo", `"foo bar"`},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "line continuations inside double-quoted strings with comment-only line",
+			input: `VERSION 0.8
+test:
+  RUN echo "foo \
+    # comment
+    bar"
+`,
+			want: Tree{
+				Version: &Version{
+					Args: []string{"0.8"},
+				},
+				Targets: []Target{
+					{
+						Name: "test",
+						Recipe: Block{
+							{
+								Command: &Command{
+									Name: "RUN",
+									Args: []string{"echo", `"foo bar"`},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "line continuations inside double-quoted strings with blank continuation line",
+			input: `VERSION 0.8
+test:
+  RUN echo "foo \
+
+    bar"
+`,
+			want: Tree{
+				Version: &Version{
+					Args: []string{"0.8"},
+				},
+				Targets: []Target{
+					{
+						Name: "test",
+						Recipe: Block{
+							{
+								Command: &Command{
+									Name: "RUN",
+									Args: []string{"echo", `"foo bar"`},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
 			name: "nested WITH inside IF",
 			input: `VERSION 0.8
 build:
@@ -3068,15 +3148,6 @@ build:
 			},
 		},
 		{
-			name:        "RUN with double-quoted heredoc delimiter continuation and comment",
-			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"EO\\ # comment\nF\"\nbody\nEOF\n",
-			wantCmdName: CmdRun,
-			wantArgs:    []string{"<<\"EOF\""},
-			wantHeredocs: []Heredoc{
-				{Name: "EOF", Content: "body\n", Expand: false},
-			},
-		},
-		{
 			name:        "RUN with double-quoted heredoc delimiter CRLF continuation",
 			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"EO\\\r\nF\"\nbody\nEOF\n",
 			wantCmdName: CmdRun,
@@ -3084,6 +3155,507 @@ build:
 			wantHeredocs: []Heredoc{
 				{Name: "EOF", Content: "body\n", Expand: false},
 			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter containing backslash-hash",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\"\nbody\na\\#b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\#b\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#b", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter containing backslash-space-hash",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\ #b\"\nbody\na\\ #b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\ #b\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\ #b", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY with double-quoted heredoc delimiter containing backslash-hash",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<\"a\\#b\" /dest\nbody\na\\#b\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<\"a\\#b\"", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#b", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter containing backslash-hash and quoted body",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\"\necho \"hi\"\na\\#b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\#b\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#b", Content: "echo \"hi\"\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter containing backslash-hash and continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\\\nc\"\nbody\na\\#bc\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\#bc\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#bc", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter followed by unquoted continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\"\\\nc\nbody\na\\#bc\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\#b\"c"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#bc", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY with double-quoted heredoc delimiter followed by unquoted continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<\"a\\#b\"\\\n.conf /dest\nbody\na\\#b.conf\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<\"a\\#b\".conf", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#b.conf", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted backslash-space-hash delimiter and unquoted continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\ #b\"\\\nc\nbody\na\\ #bc\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\ #b\"c"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\ #bc", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter preserves hash on continued line",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\\n#b\"\nbody\na#b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a#b\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a#b", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with mixed POSIX single and double quotes and unquoted continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'a\\'\"b\\#c\"\\\nd\nbody\na\\b\\#cd\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'a\\'\"b\\#c\"d"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\b\\#cd", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter and unquoted continuation comment containing <",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\"\\ # comment with <\n'c\\'\nbody\na\\#bc\\\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\#b\"'c\\'"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#bc\\", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with single-quoted heredoc delimiter continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'E\\\nOF'\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'EOF'"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY with single-quoted heredoc delimiter continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<'E\\\nOF' /dest\nbody\nEOF\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<'EOF'", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with single-quoted heredoc delimiter continuation and trailing space",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'E\\ \nOF'\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'EOF'"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with single-quoted heredoc delimiter CRLF continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'E\\\r\nOF'\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'EOF'"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with single-quoted heredoc delimiter literal backslash before continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'a\\\\\nb'\nbody\na\\b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`<<'a\b'`},
+			wantHeredocs: []Heredoc{
+				{Name: `a\b`, Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter escaped backslash followed by continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\\\\\\nb\"\nbody\na\\b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`<<"a\\b"`},
+			wantHeredocs: []Heredoc{
+				{Name: `a\b`, Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with space before hyphen heredoc delimiter preserves literal hyphen",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN << -EOF\nbody\n-EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<< -EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "-EOF", Content: "body\n", Chomp: false, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation before hyphen heredoc delimiter enables chomp",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\\\n-EOF\n\tbody\n\tEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<-EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "\tbody\n", Chomp: true, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with indented continuation before hyphen heredoc delimiter enables chomp",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\\\n  -EOF\n\tbody\n\tEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<-EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "\tbody\n", Chomp: true, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation before hyphen and space-separated delimiter enables chomp",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\\\n- EOF\n\tbody\n\tEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<- EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "\tbody\n", Chomp: true, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with chomp before continuation preserves chomp",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<-\\\nEOF\n\tbody\n\tEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<-EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "\tbody\n", Chomp: true, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with escaped backslash before hyphen heredoc delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\\\\-EOF\nbody\n\\-EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`<<\\-EOF`},
+			wantHeredocs: []Heredoc{
+				{Name: `\-EOF`, Content: "body\n", Chomp: false, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation between fd and lt-lt is a valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN 3\\\n<<EOF\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"3<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", FileDescriptor: 3, Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation after fd and space before delimiter is a valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN 3\\\n<< EOF\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"3<< EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", FileDescriptor: 3, Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation between lt bytes is a valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <\\\n<EOF\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation between lt bytes and space before delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <\\\n< EOF\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<< EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation between lt bytes and double-quoted delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <\\\n<\"EOF\"\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`<<"EOF"`},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with continuation after fd and single-quoted trailing backslash delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN 3\\\n<<'a\\'\nbody\na\\\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`3<<'a\'`},
+			wantHeredocs: []Heredoc{
+				{Name: `a\`, FileDescriptor: 3, Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with continuation between lt bytes and dollar-paren delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <\\\n<$(EOF\nbody\n$(EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<$(EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "$(EOF", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN echo with continuation heredoc before second heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN echo <\\\n<FAKE <<REAL\none\nFAKE\ntwo\nREAL\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"echo", "<<FAKE", "<<REAL"},
+			wantHeredocs: []Heredoc{
+				{Name: "FAKE", Content: "one\n", Expand: true},
+				{Name: "REAL", Content: "two\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN with empty delimiter after continuation is not a heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN <<\\\n\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "COPY with trailing escaped space heredoc delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<a\\  /dest\nbody\na \n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{`<<a\ `, "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "a ", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with escaped backslash before literal hash delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<a\\\\#b\nbody\na\\#b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`<<a\\#b`},
+			wantHeredocs: []Heredoc{
+				{Name: `a\#b`, Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN with delimiter backslash-hash comment at EOF is not a heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN <<a\\#comment",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{`<<a\#comment`},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN with delimiter backslash-space-hash comment at EOF is not a heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN <<a\\ #comment",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{`<<a\ #comment`},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN with continued-line comment at EOF does not leak into heredoc operator",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN <<\\\n#comment",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN with continued-line comment at EOF does not leak into preceding arg",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo a\\\n#comment",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "a"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN double-quoted string with continued-line comment at EOF keeps closing quote",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo \"foo \\\n    #bar\"",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", `"foo #bar"`},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN with CRLF heredoc header and terminator succeeds",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<EOF\r\nbody\r\nEOF\r\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\r\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN heredoc operator with space and blank continuation has no heredocs",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN << \\\n\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN heredoc operator with space and continuation before real heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN << \\\n# comment\n<<REAL\nhi\nREAL\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<", "<<REAL"},
+			wantHeredocs: []Heredoc{
+				{Name: "REAL", Content: "hi\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN heredoc operator with space backslash space comment at EOF",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN << \\ # comment",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN heredoc operator with space backslash space comment before bare CR",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN << \\ # comment\r",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN heredoc operator with space and trailing spaces at EOF",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN << \\   ",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN heredoc operator with space and escaped lt is not a heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN << \\<EOF",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<", "\\<EOF"},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "COPY heredoc operator with space and escaped space delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY << \\  /dest\nhi\n \n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<< \\ ", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: " ", Content: "hi\n", Expand: true},
+			},
+		},
+		{
+			name:        "COPY chained heredocs with space after op and escaped space delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY << \\  <<EOF /dest\nfirst\n \nsecond\nEOF\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<< \\ ", "<<EOF", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: " ", Content: "first\n", Expand: true},
+				{Name: "EOF", Content: "second\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN heredoc with space after op and escaped space delimiter before lt redirection",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN cat << \\  <input.txt\nhi\n \n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"cat", "<< \\ ", "<input.txt"},
+			wantHeredocs: []Heredoc{
+				{Name: " ", Content: "hi\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN heredoc space before continuation and hyphen delimiter keeps chomp false",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN << \\\n-EOF\n\tbody\n-EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<< -EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "-EOF", Content: "\tbody\n", Chomp: false, Expand: true},
+			},
+		},
+		{
+			name:        "RUN heredoc single-quoted trailing backslash followed by unquoted continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'a\\'\\\nb\nhi\na\\b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'a\\'b"},
+			wantHeredocs: []Heredoc{
+				{Name: `a\b`, Content: "hi\n", Expand: false},
+			},
+		},
+		{
+			name:         "RUN single-quoted non-heredoc lt inside continuation preserves literal text without phantom heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a\\\n#<bad\\\nb'\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a#<badb'"},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN single-quoted non-heredoc lt inside continuation paired with valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN cat <<'a\\\n#<bad\\\nb' <<EOF\nhello\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"cat", "<<'a#<badb'", "<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "hello\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN double-quoted non-heredoc lt inside continuation preserves literal text without phantom heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<\"a\\\n#<bad\\\nb\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<\"a#<badb\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN double-quoted non-heredoc lt inside continuation paired with valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN cat <<\"a\\\n#<bad\\\nb\" <<EOF\nhello\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"cat", "<<\"a#<badb\"", "<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "hello\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN control byte inside quoted continuation preserves literal text without phantom heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a\\\n#\x01\\\nb'\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a#\x01b'"},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN control byte inside quoted continuation paired with valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN cat <<'a\\\n#\x01\\\nb' <<EOF\nhello\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"cat", "<<'a#\x01b'", "<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "hello\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN escaped quote before lt strips comment continuation via legacy replaceEscape",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<\\\"<a\"b\\\n#comment\nc\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<\\\"<a\"bc\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN here-string strips comment continuation via legacy replaceEscape",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN cat <<<'a\\\n#comment\nb'\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"cat", "<<<'ab'"},
+			wantHeredocs: nil,
 		},
 	}
 
@@ -3196,6 +3768,96 @@ func TestParse_HeredocTerminatorRules(t *testing.T) {
 			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"EO\\\nF\"\nbody\nEOF\n",
 			wantContent: "body\n",
 			wantExpand:  false,
+		},
+		{
+			name:      "run heredoc double-quoted delimiter rejects continuation with comment",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\"EO\\ # comment\nF\"\nbody\nEOF\n",
+			wantErr:   "unclosed double quote",
+		},
+		{
+			name:      "run heredoc double-quoted delimiter with backslash-hash rejects unclosed quote before quoted body",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\necho \"hi\"\n",
+			wantErr:   "unclosed double quote",
+		},
+		{
+			name:      "run heredoc single-quoted delimiter rejects backslash followed by bare CR",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<'E\\\rOF'\nbody\n",
+			wantErr:   "unclosed single quote",
+		},
+		{
+			name:      "run heredoc double-quoted delimiter rejects escaped backslash before newline",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\"a\\\\\nb\"\nbody\n",
+			wantErr:   "unclosed double quote",
+		},
+		{
+			name:      "run bare CR after unquoted backslash does not swallow CR into continuation",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<a\\\rb\n",
+			wantErr:   `unknown command keyword: "b"`,
+		},
+		{
+			name:      "run bare CR after backslash-hash comment is not a heredoc",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\\#comment\rbody\n#comment\n",
+			wantErr:   `unknown command keyword: "body"`,
+		},
+		{
+			name:      "run bare CR after delimiter backslash-hash comment is not a heredoc",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<a\\#comment\rb\n",
+			wantErr:   `unknown command keyword: "b"`,
+		},
+		{
+			name:      "run bare CR after continuation comment does not act as continuation line break",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<a\\ # comment\rb\n",
+			wantErr:   `unknown command keyword: "b"`,
+		},
+		{
+			name:      "run bare CR after multi-space continuation comment is not a heredoc",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<a\\   #comment\rb\n",
+			wantErr:   `unknown command keyword: "b"`,
+		},
+		{
+			name:      "copy rejects continuation heredoc as destination",
+			earthfile: "VERSION 0.8\nbuild:\n  COPY <<REAL <\\\n<dest\nbody\nREAL\ndestbody\ndest\n",
+			wantErr:   "COPY cannot accept a heredoc as a destination",
+		},
+		{
+			name:      "run continued-line comment before bare CR breaks line instead of forming heredoc",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\\\n  #comment\rb\n",
+			wantErr:   `unknown command keyword: "b"`,
+		},
+		{
+			name:      "run heredoc continued-line comment at EOF reports original delimiter",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF\\\n#comment",
+			wantErr:   `unterminated heredoc "EOF"`,
+		},
+		{
+			name:      "run two heredocs with continued-line comment before body delimiter reports body unterminated",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<REAL <<\\\n#comment\nbody\nREAL\n",
+			wantErr:   `unterminated heredoc "body" (opened at line 3)`,
+		},
+		{
+			name:      "run two heredocs with continued-line comment ending in bare CR errors via header check",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<REAL <<\\\n#comment\rb\nREAL\n",
+			wantErr:   `heredoc "REAL" header must end with LF or CRLF (opened at line 3)`,
+		},
+		{
+			name:      "run heredoc header ending with bare CR rejected",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF\rbody\nEOF\n",
+			wantErr:   `heredoc "EOF" header must end with LF or CRLF (opened at line 3)`,
+		},
+		{
+			name:      "run heredoc header with comment ending with bare CR rejected",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF # comment\rbody\nEOF\n",
+			wantErr:   `heredoc "EOF" header must end with LF or CRLF (opened at line 3)`,
+		},
+		{
+			name:      "run heredoc continued-line comment ending with bare CR rejected",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF\\\n  #comment\rb\n",
+			wantErr:   `heredoc "EOF" header must end with LF or CRLF (opened at line 3)`,
+		},
+		{
+			name:      "run heredoc escaped space delimiter ending with bare CR rejected",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN << \\ \rb\n \n",
+			wantErr:   `heredoc " " header must end with LF or CRLF (opened at line 3)`,
 		},
 	}
 

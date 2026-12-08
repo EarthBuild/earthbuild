@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -268,36 +269,436 @@ func TestNormalizeHeredocFilePath(t *testing.T) {
 	}
 }
 
+func hasWildcardsForTest(name string) bool {
+	for i := 0; i < len(name); i++ {
+		switch name[i] {
+		case '\\':
+			i++
+		case '*', '?', '[':
+			return true
+		}
+	}
+
+	return false
+}
+
+// splitWildcardsForTest mirrors github.com/tonistiigi/fsutil/copy.ResolveWildcards
+// because importing fsutil/copy directly would add transitive dependency
+// github.com/tonistiigi/dchapes-mode to go.mod.
+func splitWildcardsForTest(src string) (d1, d2 string) {
+	parts := strings.Split(path.Join("/", src), "/")
+
+	var (
+		p1, p2 []string
+		found  bool
+	)
+
+	for _, part := range parts[1:] {
+		if part == "" {
+			continue
+		}
+
+		if !found && hasWildcardsForTest(part) {
+			found = true
+		}
+
+		if !found {
+			p1 = append(p1, part)
+		} else {
+			p2 = append(p2, part)
+		}
+	}
+
+	return path.Join(p1...), path.Join(p2...)
+}
+
+func resolveWildcardsForTest(root, src string) ([]string, error) {
+	d1, d2 := splitWildcardsForTest(src)
+	basePath := filepath.Join(root, filepath.FromSlash(d1))
+
+	if d2 == "" {
+		_, err := os.Lstat(basePath)
+		if err != nil {
+			return nil, err
+		}
+
+		return []string{d1}, nil
+	}
+
+	var matches []string
+
+	err := filepath.Walk(basePath, func(p string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		rel, relErr := filepath.Rel(basePath, p)
+		if relErr != nil {
+			return relErr
+		}
+
+		if rel == "." {
+			return nil
+		}
+
+		match, matchErr := path.Match(d2, filepath.ToSlash(rel))
+		if matchErr != nil {
+			return matchErr
+		}
+
+		if !match {
+			return nil
+		}
+
+		matches = append(matches, path.Join(d1, filepath.ToSlash(rel)))
+
+		if info.IsDir() {
+			return filepath.SkipDir
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return matches, nil
+}
+
+func writeTestFixtureFiles(t *testing.T, root string, relPaths []string) {
+	t.Helper()
+
+	for _, rel := range relPaths {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
+		require.NoError(t, os.WriteFile(full, []byte("x"), 0o600))
+	}
+}
+
+func TestEscapeIfExistsLocalSrc(t *testing.T) {
+	t.Parallel()
+
+	emptyRoot := t.TempDir()
+
+	tests := []struct {
+		name        string
+		src         string
+		want        string
+		createFiles []string
+		distractors []string
+		skipFS      bool
+	}{
+		{name: "empty", src: "", want: "", skipFS: true},
+		{name: "dot", src: ".", want: "", skipFS: true},
+		{name: "dotdot", src: "..", want: "", skipFS: true},
+		{name: "dot slash dot", src: "./.", want: "", skipFS: true},
+		{name: "slash dot", src: "/.", want: "", skipFS: true},
+		{
+			name:        "directory with trailing slash",
+			src:         "dir/",
+			want:        "[d]ir",
+			createFiles: []string{path.Join("dir", "inside.txt")},
+			distractors: []string{path.Join("xir", "inside.txt")},
+		},
+		{
+			name:        "cleaned interior dotdot",
+			src:         "a/b/../c",
+			want:        "[a]/c",
+			createFiles: []string{path.Join("a", "c")},
+			distractors: []string{path.Join("x", "c")},
+		},
+		{
+			name:        "cleaned wildcard before dotdot",
+			src:         "a/*/../missing.txt",
+			want:        "[a]/missing.txt",
+			createFiles: []string{path.Join("a", "missing.txt")},
+			distractors: []string{path.Join("b", "missing.txt")},
+		},
+		{
+			name:        "literal file",
+			src:         "foo.txt",
+			want:        "[f]oo.txt",
+			createFiles: []string{"foo.txt"},
+			distractors: []string{"xoo.txt"},
+		},
+		{
+			name:        "nested literal file",
+			src:         "a/b.txt",
+			want:        "[a]/b.txt",
+			createFiles: []string{path.Join("a", "b.txt")},
+			distractors: []string{path.Join("x", "b.txt")},
+		},
+		{
+			name:        "top-level star wildcard",
+			src:         "*.txt",
+			want:        "*.txt",
+			createFiles: []string{"one.txt", "two.txt"},
+			distractors: []string{"one.md"},
+		},
+		{
+			name:        "subdir wildcard",
+			src:         "a/*.txt",
+			want:        "[a]/*.txt",
+			createFiles: []string{path.Join("a", "one.txt")},
+			distractors: []string{path.Join("b", "one.txt"), path.Join("a", "one.md")},
+		},
+		{
+			name:        "subdir missing wildcard",
+			src:         "missingdir/*.txt",
+			want:        "[m]issingdir/*.txt",
+			createFiles: []string{path.Join("missingdir", "a.txt")},
+			distractors: []string{path.Join("xissingdir", "a.txt"), path.Join("missingdir", "a.md")},
+		},
+		{
+			name:        "backslash dir before wildcard",
+			src:         `a/b\c/*.txt`,
+			want:        `[a]/b\\c/*.txt`,
+			createFiles: []string{path.Join("a", `b\c`, "one.txt")},
+			distractors: []string{path.Join("a", "bc", "one.txt"), path.Join("a", `b\c`, "one.md")},
+		},
+		{
+			name:        "nested backslash directory literal",
+			src:         `dir/a\b/x.txt`,
+			want:        `[d]ir/a\\b/x.txt`,
+			createFiles: []string{path.Join("dir", `a\b`, "x.txt")},
+			distractors: []string{path.Join("dir", "ab", "x.txt")},
+		},
+		{
+			name:        "literal containing backslash",
+			src:         `foo\bar`,
+			want:        `[f]oo\\bar`,
+			createFiles: []string{`foo\bar`},
+			distractors: []string{"foobar", `foo\`},
+		},
+		{
+			name:        "literal with trailing single backslash",
+			src:         `foo\`,
+			want:        `[f]oo\\`,
+			createFiles: []string{`foo\`},
+			distractors: []string{"foo", `foo\\`},
+		},
+		{
+			name:        "literal with trailing double backslash",
+			src:         `foo\\`,
+			want:        `[f]oo\\\\`,
+			createFiles: []string{`foo\\`},
+			distractors: []string{`foo\`, "foo"},
+		},
+		{
+			name:        "lone backslash",
+			src:         `\`,
+			want:        `[\\]`,
+			createFiles: []string{`\`},
+			distractors: []string{"a", `\\`},
+		},
+		{
+			name:        "double backslash",
+			src:         `\\`,
+			want:        `[\\]\\`,
+			createFiles: []string{`\\`},
+			distractors: []string{`\`, "a"},
+		},
+		{
+			name:        "backslash dir containing foo",
+			src:         `\/foo`,
+			want:        `[\\]/foo`,
+			createFiles: []string{path.Join(`\`, "foo")},
+			distractors: []string{"foo", path.Join("x", "foo")},
+		},
+		{
+			name:        "backslash dot literal",
+			src:         `\.`,
+			want:        `[\\].`,
+			createFiles: []string{`\.`},
+			distractors: []string{"x", `\.foo`},
+		},
+		{
+			name:        "backslash dotdot literal",
+			src:         `\..`,
+			want:        `[\\]..`,
+			createFiles: []string{`\..`},
+			distractors: []string{"x", `\.`},
+		},
+		{
+			name:        "backslash dot prefix literal",
+			src:         `\.foo`,
+			want:        `[\\].foo`,
+			createFiles: []string{`\.foo`},
+			distractors: []string{".foo", "xfoo"},
+		},
+		{
+			name:        "backslash star prefix literal",
+			src:         `\*foo`,
+			want:        `[\\]\*foo`,
+			createFiles: []string{`\*foo`},
+			distractors: []string{"*foo", "xfoo"},
+		},
+		{
+			name:        "backslash bracket prefix literal",
+			src:         `\[foo`,
+			want:        `[\\]\[foo`,
+			createFiles: []string{`\[foo`},
+			distractors: []string{"[foo", "afoo"},
+		},
+		{
+			name:        "backslash question prefix literal",
+			src:         `\?foo`,
+			want:        `[\\]\?foo`,
+			createFiles: []string{`\?foo`},
+			distractors: []string{"?foo", `\xfoo`},
+		},
+		{
+			name:        "nested backslash question literal",
+			src:         `dir/a\?b`,
+			want:        `[d]ir/a\\\?b`,
+			createFiles: []string{path.Join("dir", `a\?b`)},
+			distractors: []string{path.Join("dir", "a?b"), path.Join("dir", `a\xb`)},
+		},
+		{
+			name:        "even backslash before live wildcard",
+			src:         `a\\*`,
+			want:        `a\\*`,
+			createFiles: []string{`a\x`},
+			distractors: []string{"ax", "bx"},
+		},
+		{
+			name:        "nested even backslash before live wildcard",
+			src:         `dir/a\\*`,
+			want:        `[d]ir/a\\*`,
+			createFiles: []string{path.Join("dir", `a\x`)},
+			distractors: []string{path.Join("dir", "ax")},
+		},
+		{
+			name:        "nested trailing backslash dir entry",
+			src:         `a/\/`,
+			want:        `[a]/\\`,
+			createFiles: []string{path.Join("a", `\`)},
+			distractors: []string{path.Join("a", "b")},
+		},
+		{
+			name:        "nested escaped wildcard before live wildcard",
+			src:         `dir/a\*b/*.txt`,
+			want:        `[d]ir/a\\\*b/*.txt`,
+			createFiles: []string{path.Join("dir", `a\*b`, "x.txt")},
+			distractors: []string{path.Join("dir", "axb", "x.txt"), path.Join("dir", "a*b", "x.txt")},
+		},
+		{
+			name:        "nested non-leading close bracket literal",
+			src:         "dir/a]b",
+			want:        "[d]ir/a]b",
+			createFiles: []string{path.Join("dir", "a]b")},
+			distractors: []string{path.Join("dir", "ab")},
+		},
+		{
+			name:        "leading caret literal",
+			src:         "^file",
+			want:        `[\^]file`,
+			createFiles: []string{"^file"},
+			distractors: []string{"afile"},
+		},
+		{
+			name:        "leading close bracket literal",
+			src:         "]file",
+			want:        `[\]]file`,
+			createFiles: []string{"]file"},
+			distractors: []string{"afile"},
+		},
+		{
+			name:        "leading hyphen literal",
+			src:         "-file",
+			want:        `[\-]file`,
+			createFiles: []string{"-file"},
+			distractors: []string{"afile"},
+		},
+		{
+			name:        "leading bang literal",
+			src:         "!file",
+			want:        "[!]file",
+			createFiles: []string{"!file"},
+			distractors: []string{"afile"},
+		},
+		{
+			name:        "utf8 literal",
+			src:         "файл.txt",
+			want:        "[ф]айл.txt",
+			createFiles: []string{"файл.txt"},
+			distractors: []string{"xайл.txt"},
+		},
+		{
+			name:   "invalid leading utf8",
+			src:    "\xfffoo",
+			want:   "[\xff]foo",
+			skipFS: true,
+		},
+	}
+
+	hasWindowsIllegalFilenameChar := func(paths []string) bool {
+		return slices.ContainsFunc(paths, func(p string) bool {
+			return strings.ContainsAny(p, `\*?<>|:"`)
+		})
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := escapeIfExistsLocalSrc(tt.src)
+			assert.Equal(t, tt.want, got)
+
+			if tt.skipFS || (runtime.GOOS == "windows" &&
+				(hasWindowsIllegalFilenameChar(tt.createFiles) || hasWindowsIllegalFilenameChar(tt.distractors))) {
+				return
+			}
+
+			presentRoot := t.TempDir()
+			writeTestFixtureFiles(t, presentRoot, tt.createFiles)
+			writeTestFixtureFiles(t, presentRoot, tt.distractors)
+
+			wantMatches, wantErr := resolveWildcardsForTest(presentRoot, tt.src)
+			require.NoError(t, wantErr)
+
+			gotPresentMatches, gotPresentErr := resolveWildcardsForTest(presentRoot, got)
+			require.NoError(t, gotPresentErr)
+			assert.Equal(t, wantMatches, gotPresentMatches)
+
+			gotMissingMatches, gotMissingErr := resolveWildcardsForTest(emptyRoot, got)
+			require.NoError(t, gotMissingErr)
+			assert.Empty(t, gotMissingMatches)
+		})
+	}
+}
+
 func TestCopyHeredoc_LLBOps(t *testing.T) {
 	t.Parallel()
 
 	chmod600 := fs.FileMode(0o600)
 
 	tests := []struct {
-		chmod              *fs.FileMode
-		name               string
-		workdir            string
-		dest               string
-		imageUser          string
-		chown              string
-		wantUser           string
-		wantGroup          string
-		wantCustomName     string
-		wantMatchTarget    string
-		wantNoMatchTargets []string
-		wantErr            string
-		files              []HeredocFile
-		localSrcs          []string
-		displaySrcs        []string
-		wantMkdirs         []string
-		wantMkfiles        []string
-		wantCopySrcs       []string
-		wantCopyDests      []string
-		wantLocalInclude   []string
-		wantFileOpCount    int
-		ifExists           bool
-		useInclude         bool
-		nonScratchBase     bool
+		chmod            *fs.FileMode
+		name             string
+		workdir          string
+		dest             string
+		imageUser        string
+		chown            string
+		wantUser         string
+		wantGroup        string
+		wantCustomName   string
+		wantErr          string
+		files            []HeredocFile
+		localSrcs        []string
+		displaySrcs      []string
+		wantMkdirs       []string
+		wantMkfiles      []string
+		wantCopySrcs     []string
+		wantCopyDests    []string
+		wantLocalInclude []string
+		wantFileOpCount  int
+		ifExists         bool
+		keepTs           bool
+		useInclude       bool
+		disableChmod     bool
+		nonScratchBase   bool
+		wantMergeOp      bool
 	}{
 		{
 			name:    "rejects empty files slice",
@@ -346,6 +747,14 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			},
 			dest:    "/etc/",
 			wantErr: `conflicting heredoc file and directory path "/sub"`,
+		},
+		{
+			name:         "rejects chmod when UseChmod feature is disabled",
+			files:        []HeredocFile{{Name: "app.conf", Content: "k=v\n"}},
+			dest:         "/etc/",
+			chmod:        &chmod600,
+			disableChmod: true,
+			wantErr:      "COPY --chmod is not supported in this version",
 		},
 		{
 			name:            "copy heredoc into dot directory preserves delimiter filename",
@@ -502,6 +911,19 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 		{
 			name:            "non-scratch UseCopyLink attaches custom name only to MergeOp",
 			nonScratchBase:  true,
+			wantMergeOp:     true,
+			files:           []HeredocFile{{Name: "app.conf", Content: "k=v\n"}},
+			dest:            "/etc/app.conf",
+			wantMkdirs:      []string{"/base"},
+			wantMkfiles:     []string{"/app.conf"},
+			wantCopySrcs:    []string{"/app.conf"},
+			wantCopyDests:   []string{"/etc/app.conf"},
+			wantCustomName:  "COPY <<app.conf /etc/app.conf",
+			wantFileOpCount: 3,
+		},
+		{
+			name:            "non-scratch UseCopyLink with chmod bypasses MergeOp to preserve parent dir modes",
+			nonScratchBase:  true,
 			files:           []HeredocFile{{Name: "app.conf", Content: "k=v\n"}},
 			dest:            "/etc/app.conf",
 			chmod:           &chmod600,
@@ -536,6 +958,19 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			wantFileOpCount: 2,
 		},
 		{
+			name:            "if-exists wraps literal file in mixed local and heredoc copy",
+			localSrcs:       []string{"local.txt"},
+			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
+			displaySrcs:     []string{"local.txt", "<<EOF"},
+			dest:            "/dest/",
+			ifExists:        true,
+			wantMkfiles:     []string{"/EOF"},
+			wantCopySrcs:    []string{"/[l]ocal.txt", "/EOF"},
+			wantCopyDests:   []string{"/dest/", "/dest/"},
+			wantCustomName:  "COPY --if-exists local.txt <<EOF /dest/",
+			wantFileOpCount: 2,
+		},
+		{
 			name:            "if-exists preserves star wildcard in mixed local and heredoc copy",
 			localSrcs:       []string{"*.txt"},
 			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
@@ -549,394 +984,67 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			wantFileOpCount: 2,
 		},
 		{
-			name:            "if-exists preserves character class wildcard in mixed local and heredoc copy",
-			localSrcs:       []string{"[a-z].txt"},
+			name:            "if-exists wraps first segment when subdirectory has wildcard",
+			localSrcs:       []string{"missingdir/*.txt"},
 			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{"[a-z].txt", "<<EOF"},
+			displaySrcs:     []string{"missingdir/*.txt", "<<EOF"},
 			dest:            "/dest/",
 			ifExists:        true,
 			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{"/[a-z].txt", "/EOF"},
+			wantCopySrcs:    []string{"/[m]issingdir/*.txt", "/EOF"},
 			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  "COPY --if-exists [a-z].txt <<EOF /dest/",
+			wantCustomName:  "COPY --if-exists missingdir/*.txt <<EOF /dest/",
 			wantFileOpCount: 2,
 		},
 		{
-			name:            "if-exists preserves utf8 rune when wrapping literal local src",
-			localSrcs:       []string{"файл.txt"},
+			name:            "if-exists escapes backslash and preserves utf8 in mixed local and heredoc copy",
+			localSrcs:       []string{`foo\bar`, "файл.txt"},
 			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{"файл.txt", "<<EOF"},
+			displaySrcs:     []string{`foo\bar`, "файл.txt", "<<EOF"},
 			dest:            "/dest/",
 			ifExists:        true,
 			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{"/[ф]айл.txt", "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  "COPY --if-exists файл.txt <<EOF /dest/",
+			wantCopySrcs:    []string{`/[f]oo\\bar`, "/[ф]айл.txt", "/EOF"},
+			wantCopyDests:   []string{"/dest/", "/dest/", "/dest/"},
+			wantCustomName:  `COPY --if-exists foo\bar файл.txt <<EOF /dest/`,
 			wantFileOpCount: 2,
 		},
 		{
-			name:            "if-exists escapes leading caret in literal local src",
-			localSrcs:       []string{"^file.txt"},
+			name:            "if-exists preserves root context dot sources in mixed local and heredoc copy",
+			localSrcs:       []string{".", "./.", "/."},
 			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{"^file.txt", "<<EOF"},
+			displaySrcs:     []string{".", "./.", "/.", "<<EOF"},
 			dest:            "/dest/",
 			ifExists:        true,
 			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{`/[\^]file.txt`, "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  "COPY --if-exists ^file.txt <<EOF /dest/",
-			wantMatchTarget: "^file.txt",
+			wantCopySrcs:    []string{"/", "/", "/", "/EOF"},
+			wantCopyDests:   []string{"/dest/", "/dest/", "/dest/", "/dest/"},
+			wantCustomName:  "COPY --if-exists . ./. /. <<EOF /dest/",
 			wantFileOpCount: 2,
 		},
 		{
-			name:               "if-exists unwraps escaped star wildcard in literal local src",
-			localSrcs:          []string{`\*foo`},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{`\*foo`, "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{"/[*]foo", "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     `COPY --if-exists \*foo <<EOF /dest/`,
-			wantMatchTarget:    "*foo",
-			wantNoMatchTargets: []string{"xfoo", `\xfoo`},
-			wantFileOpCount:    2,
-		},
-		{
-			name:               "if-exists unwraps escaped open bracket in literal local src",
-			localSrcs:          []string{`\[foo`},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{`\[foo`, "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{"/[[]foo", "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     `COPY --if-exists \[foo <<EOF /dest/`,
-			wantMatchTarget:    "[foo",
-			wantNoMatchTargets: []string{"afoo", `\[foo`},
-			wantFileOpCount:    2,
-		},
-		{
-			name:               "if-exists unwraps escaped backslash in literal local src",
-			localSrcs:          []string{`\\foo`},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{`\\foo`, "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{`/[\\]foo`, "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     `COPY --if-exists \\foo <<EOF /dest/`,
-			wantMatchTarget:    `\foo`,
-			wantNoMatchTargets: []string{"foo", `\\foo`},
-			wantFileOpCount:    2,
-		},
-		{
-			name:               "if-exists unwraps escaped caret in literal local src",
-			localSrcs:          []string{`\^foo`},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{`\^foo`, "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{`/[\^]foo`, "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     `COPY --if-exists \^foo <<EOF /dest/`,
-			wantMatchTarget:    "^foo",
-			wantNoMatchTargets: []string{"afoo", `\^foo`},
-			wantFileOpCount:    2,
-		},
-		{
-			name:               "if-exists unwraps escaped close bracket in literal local src",
-			localSrcs:          []string{`\]foo`},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{`\]foo`, "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{`/[\]]foo`, "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     `COPY --if-exists \]foo <<EOF /dest/`,
-			wantMatchTarget:    "]foo",
-			wantNoMatchTargets: []string{"afoo", `\]foo`},
-			wantFileOpCount:    2,
-		},
-		{
-			name:               "if-exists unwraps escaped letter in literal local src",
-			localSrcs:          []string{`\a`},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{`\a`, "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{"/[a]", "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     `COPY --if-exists \a <<EOF /dest/`,
-			wantMatchTarget:    "a",
-			wantNoMatchTargets: []string{"b", `\a`},
-			wantFileOpCount:    2,
-		},
-		{
-			name:            "if-exists leaves lone trailing backslash unchanged",
-			localSrcs:       []string{`\`},
+			name:            "keep-ts leaves timestamp unset on both local and heredoc copy actions",
+			localSrcs:       []string{"local.txt"},
 			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{`\`, "<<EOF"},
+			displaySrcs:     []string{"local.txt", "<<EOF"},
 			dest:            "/dest/",
-			ifExists:        true,
+			keepTs:          true,
 			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{`/\`, "/EOF"},
+			wantCopySrcs:    []string{"/local.txt", "/EOF"},
 			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  `COPY --if-exists \ <<EOF /dest/`,
+			wantCustomName:  "COPY local.txt <<EOF /dest/",
 			wantFileOpCount: 2,
 		},
 		{
-			name:            "if-exists leaves single trailing backslash after filename unchanged",
-			localSrcs:       []string{`foo\`},
-			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{`foo\`, "<<EOF"},
-			dest:            "/dest/",
-			ifExists:        true,
-			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{`/foo\`, "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  `COPY --if-exists foo\ <<EOF /dest/`,
-			wantFileOpCount: 2,
-		},
-		{
-			name:            "if-exists leaves three trailing backslashes unchanged",
-			localSrcs:       []string{`\\\`},
-			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{`\\\`, "<<EOF"},
-			dest:            "/dest/",
-			ifExists:        true,
-			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{`/\\\`, "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  `COPY --if-exists \\\ <<EOF /dest/`,
-			wantFileOpCount: 2,
-		},
-		{
-			name:               "if-exists wraps literal with even trailing backslashes",
-			localSrcs:          []string{`foo\\`},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{`foo\\`, "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{`/[f]oo\\`, "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     `COPY --if-exists foo\\ <<EOF /dest/`,
-			wantMatchTarget:    `foo\`,
-			wantNoMatchTargets: []string{"foo", `foo\\`, `boo\`},
-			wantFileOpCount:    2,
-		},
-		{
-			name:               "if-exists escapes backslash before slash in literal local src",
-			localSrcs:          []string{`\/foo`},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{`\/foo`, "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{`/[\\]/foo`, "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     `COPY --if-exists \/foo <<EOF /dest/`,
-			wantMatchTarget:    `\/foo`,
-			wantNoMatchTargets: []string{"foo", "x/foo"},
-			wantFileOpCount:    2,
-		},
-		{
-			name:               "if-exists escapes backslash before trailing slash in literal local src",
-			localSrcs:          []string{`\/`},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{`\/`, "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{`/[\\]`, "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     `COPY --if-exists \/ <<EOF /dest/`,
-			wantMatchTarget:    `\`,
-			wantNoMatchTargets: []string{"/", "a/"},
-			wantFileOpCount:    2,
-		},
-		{
-			name:               "if-exists strips repeated leading dot-slash prefixes in literal local src",
-			localSrcs:          []string{"././foo.txt"},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{"././foo.txt", "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{"/[f]oo.txt", "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     "COPY --if-exists ././foo.txt <<EOF /dest/",
-			wantMatchTarget:    "foo.txt",
-			wantNoMatchTargets: []string{"xoo.txt"},
-			wantFileOpCount:    2,
-		},
-		{
-			name:               "if-exists strips leading slash-dot-slash prefixes in literal local src",
-			localSrcs:          []string{"/./foo.txt"},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{"/./foo.txt", "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{"/[f]oo.txt", "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     "COPY --if-exists /./foo.txt <<EOF /dest/",
-			wantMatchTarget:    "foo.txt",
-			wantNoMatchTargets: []string{"xoo.txt"},
-			wantFileOpCount:    2,
-		},
-		{
-			name:               "if-exists strips repeated leading slashes in literal local src",
-			localSrcs:          []string{"//foo.txt"},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{"//foo.txt", "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{"/[f]oo.txt", "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     "COPY --if-exists //foo.txt <<EOF /dest/",
-			wantMatchTarget:    "foo.txt",
-			wantNoMatchTargets: []string{"xoo.txt"},
-			wantFileOpCount:    2,
-		},
-		{
-			name:            "if-exists preserves dot local src",
-			localSrcs:       []string{"."},
-			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{".", "<<EOF"},
-			dest:            "/dest/",
-			ifExists:        true,
-			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{"/", "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  "COPY --if-exists . <<EOF /dest/",
-			wantFileOpCount: 2,
-		},
-		{
-			name:            "if-exists preserves dot-slash-dot local src",
-			localSrcs:       []string{"./."},
-			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{"./.", "<<EOF"},
-			dest:            "/dest/",
-			ifExists:        true,
-			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{"/", "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  "COPY --if-exists ./. <<EOF /dest/",
-			wantFileOpCount: 2,
-		},
-		{
-			name:            "if-exists preserves slash-dot local src",
-			localSrcs:       []string{"/."},
-			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{"/.", "<<EOF"},
-			dest:            "/dest/",
-			ifExists:        true,
-			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{"/", "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  "COPY --if-exists /. <<EOF /dest/",
-			wantFileOpCount: 2,
-		},
-		{
-			name:            "if-exists leaves interior backslash-slash segment unchanged",
-			localSrcs:       []string{`foo\/bar`},
-			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{`foo\/bar`, "<<EOF"},
-			dest:            "/dest/",
-			ifExists:        true,
-			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{`/foo\/bar`, "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  `COPY --if-exists foo\/bar <<EOF /dest/`,
-			wantFileOpCount: 2,
-		},
-		{
-			name:            "if-exists leaves triple backslash-slash segment unchanged",
-			localSrcs:       []string{`\\\/foo`},
-			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{`\\\/foo`, "<<EOF"},
-			dest:            "/dest/",
-			ifExists:        true,
-			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{`/\\\/foo`, "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  `COPY --if-exists \\\/foo <<EOF /dest/`,
-			wantFileOpCount: 2,
-		},
-		{
-			name:            "if-exists leaves leading and interior backslash-slash segments unchanged",
-			localSrcs:       []string{`\/foo\/bar`},
-			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{`\/foo\/bar`, "<<EOF"},
-			dest:            "/dest/",
-			ifExists:        true,
-			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{`/\/foo\/bar`, "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  `COPY --if-exists \/foo\/bar <<EOF /dest/`,
-			wantFileOpCount: 2,
-		},
-		{
-			name:               "if-exists wraps literal with even segment backslashes",
-			localSrcs:          []string{`foo\\/bar`},
-			files:              []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:        []string{`foo\\/bar`, "<<EOF"},
-			dest:               "/dest/",
-			ifExists:           true,
-			wantMkfiles:        []string{"/EOF"},
-			wantCopySrcs:       []string{`/[f]oo\\/bar`, "/EOF"},
-			wantCopyDests:      []string{"/dest/", "/dest/"},
-			wantCustomName:     `COPY --if-exists foo\\/bar <<EOF /dest/`,
-			wantMatchTarget:    `foo\/bar`,
-			wantNoMatchTargets: []string{"foo/bar", `boo\/bar`},
-			wantFileOpCount:    2,
-		},
-		{
-			name:            "if-exists preserves dotdot local src",
-			localSrcs:       []string{".."},
-			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{"..", "<<EOF"},
-			dest:            "/dest/",
-			ifExists:        true,
-			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{"/", "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  "COPY --if-exists .. <<EOF /dest/",
-			wantFileOpCount: 2,
-		},
-		{
-			name:            "if-exists preserves dot-slash-dotdot local src",
-			localSrcs:       []string{"./.."},
-			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{"./..", "<<EOF"},
-			dest:            "/dest/",
-			ifExists:        true,
-			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{"/", "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  "COPY --if-exists ./.. <<EOF /dest/",
-			wantFileOpCount: 2,
-		},
-		{
-			name:            "if-exists preserves slash-dotdot local src",
-			localSrcs:       []string{"/.."},
-			files:           []HeredocFile{{Name: "EOF", Content: "inline\n"}},
-			displaySrcs:     []string{"/..", "<<EOF"},
-			dest:            "/dest/",
-			ifExists:        true,
-			wantMkfiles:     []string{"/EOF"},
-			wantCopySrcs:    []string{"/", "/EOF"},
-			wantCopyDests:   []string{"/dest/", "/dest/"},
-			wantCustomName:  "COPY --if-exists /.. <<EOF /dest/",
+			name:            "nested delimiter path into relative directory preserves relative hierarchy under WORKDIR",
+			workdir:         "/app",
+			files:           []HeredocFile{{Name: "sub/app.conf", Content: "nested\n"}},
+			dest:            "sub2/",
+			wantMkdirs:      []string{"/sub"},
+			wantMkfiles:     []string{"/sub/app.conf"},
+			wantCopySrcs:    []string{"/sub/app.conf"},
+			wantCopyDests:   []string{"/app/sub2/sub/app.conf"},
+			wantCustomName:  "COPY <<sub/app.conf sub2/",
 			wantFileOpCount: 2,
 		},
 	}
@@ -948,6 +1056,10 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			c := newTestConverter(t)
 			c.mts.Final.MainImage.Config.User = tt.imageUser
 			c.ftrs.UseCopyIncludePatterns = tt.useInclude
+
+			if tt.disableChmod {
+				c.ftrs.UseChmod = false
+			}
 
 			if tt.nonScratchBase {
 				c.mts.Final.MainState = pllb.Scratch().File(pllb.Mkdir("/base", 0o755, llb.WithParents(true)))
@@ -969,6 +1081,7 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 				Chown:       tt.chown,
 				Chmod:       tt.chmod,
 				IfExists:    tt.ifExists,
+				KeepTs:      tt.keepTs,
 			})
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
@@ -1007,6 +1120,12 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 					assert.Equal(t, int64(*tt.chmod), int64(cp.GetMode()))
 				}
 
+				if tt.keepTs {
+					assert.Equal(t, int64(-1), cp.GetTimestamp())
+				} else {
+					assert.Equal(t, defaultCopyTs.UnixNano(), cp.GetTimestamp())
+				}
+
 				assertCopyOwner(t, cp.GetOwner(), tt.wantUser, tt.wantGroup)
 			}
 
@@ -1014,22 +1133,6 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			assert.Equal(t, tt.wantMkfiles, gotMkfiles)
 			assert.Equal(t, tt.wantCopySrcs, gotCopySrcs)
 			assert.Equal(t, tt.wantCopyDests, gotCopyDests)
-
-			if tt.wantMatchTarget != "" {
-				require.NotEmpty(t, gotCopySrcs)
-
-				matched, matchErr := path.Match(strings.TrimPrefix(gotCopySrcs[0], "/"), tt.wantMatchTarget)
-				require.NoError(t, matchErr)
-				assert.True(t, matched)
-			}
-
-			for _, noMatch := range tt.wantNoMatchTargets {
-				require.NotEmpty(t, gotCopySrcs)
-
-				matched, matchErr := path.Match(strings.TrimPrefix(gotCopySrcs[0], "/"), noMatch)
-				require.NoError(t, matchErr)
-				assert.False(t, matched, "pattern %q should not match %q", gotCopySrcs[0], noMatch)
-			}
 
 			if tt.wantFileOpCount > 0 {
 				assert.Equal(t, tt.wantFileOpCount, ops.fileOpVertices)
@@ -1057,7 +1160,7 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 				tt.wantCustomName,
 			)
 
-			if tt.nonScratchBase && tt.chown == "" && tt.imageUser == "" {
+			if tt.wantMergeOp {
 				assert.True(
 					t,
 					slices.ContainsFunc(ops.mergeCustomNames, func(cn string) bool {
@@ -1265,10 +1368,38 @@ func TestSetupHeredocRun(t *testing.T) {
 			wantScriptMount: "echo a\x00b\n",
 		},
 		{
+			name:            "complex heredoc containing embedded NUL byte mounts script",
+			args:            []string{"cat", "<<EOF"},
+			heredocs:        []RunHeredoc{{Name: "EOF", Content: "a\x00b\n"}},
+			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
+			wantScriptMount: "cat <<EOF\na\x00b\nEOF",
+		},
+		{
 			name:          "piped quoted heredoc preserves complex POSIX lowering and body verbatim",
 			args:          []string{"<<'EOF'", "|", "python"},
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: "print(\"hi\")\n"}},
 			wantFinalArgs: []string{"<<'EOF' | python\nprint(\"hi\")\nEOF"},
+		},
+		{
+			name:          "empty complex heredoc preserves newline before closing delimiter",
+			args:          []string{"cat", "<<EOF"},
+			heredocs:      []RunHeredoc{{Name: "EOF", Content: ""}},
+			wantFinalArgs: []string{"cat <<EOF\nEOF"},
+		},
+		{
+			name: "multi-heredoc with empty first body omits extra blank line before first delimiter",
+			args: []string{"cat", "<<EOF1;", "cat", "<<EOF2"},
+			heredocs: []RunHeredoc{
+				{Name: "EOF1", Content: ""},
+				{Name: "EOF2", Content: "hi\n"},
+			},
+			wantFinalArgs: []string{"cat <<EOF1; cat <<EOF2\nEOF1\nhi\nEOF2"},
+		},
+		{
+			name:          "complex chomped heredoc preserves raw leading tabs for shell chomp",
+			args:          []string{"cat", "<<-EOF"},
+			heredocs:      []RunHeredoc{{Name: "EOF", Content: "\thello\n", Chomp: true}},
+			wantFinalArgs: []string{"cat <<-EOF\n\thello\nEOF"},
 		},
 	}
 
@@ -1300,7 +1431,9 @@ func TestSetupHeredocRun(t *testing.T) {
 }
 
 func TestSetupHeredocRun_Locally(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell and 0o700 mode assumptions")
+	}
 
 	bigBody := strings.Repeat("echo local\n", 3500)
 
@@ -1789,7 +1922,9 @@ func TestWithDockerRun_Heredoc(t *testing.T) {
 }
 
 func TestWithDockerRun_HeredocLocally(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell and 0o700 mode assumptions")
+	}
 
 	tests := []struct {
 		name             string

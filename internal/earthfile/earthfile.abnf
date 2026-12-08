@@ -228,6 +228,11 @@ run-arg             = WORD / QUOTED-STRING
 
 heredoc-decl        = [ 1*DIGIT ] "<<" [ "-" ] *( WSP / line-continuation ) heredoc-delim-spec
                        ; Semantic constraints:
+                       ; - Unquoted line-continuation sequences anywhere inside
+                       ;   heredoc-decl (including inside [ 1*DIGIT ], "<<", or
+                       ;   before "-") are elided before heredoc operator and
+                       ;   delimiter recognition, matching Earthfile's logical
+                       ;   line-continuation model and Moby/BuildKit parity.
                        ; - Optional 1*DIGIT file descriptor must fit in an
                        ;   unsigned 32-bit integer (0..4294967295).
                        ; - When whitespace or continuation is present,
@@ -248,16 +253,28 @@ heredoc-delim-char  = %x21 / %x23-26 / %x28-3B / %x3D-5B / %x5D-7E / %x80-10FFFF
                        ; WSP, control chars, DQUOTE, SQUOTE, "<", "\"
 
 heredoc-unquoted-escape = "\" ( %x09 / %x20-22 / %x24-3B / %x3D-7E / %x80-10FFFF )
-                       ; Unquoted "\" followed by *WSP and "#" or EOL is
-                       ; lexed as a line-continuation rather than an escape.
+                       ; Unquoted "\" followed by *WSP [ comment ] [ CR ] LF is
+                       ; lexed as a line-continuation; "\" followed by *WSP "#"
+                       ; before bare CR or EOF is rejected as an invalid delimiter;
+                       ; "\" followed by 1*WSP at EOF (without "#") escapes one
+                       ; space/tab.
+
+heredoc-quoted-continuation = "\" *WSP [ CR ] LF *WSP
+                       ; Quoted line continuations allow only optional
+                       ; horizontal whitespace around the line break; "#"
+                       ; comments are NOT stripped inside quoted delimiters.
 
 heredoc-dquote-char = %x09 / %x20-21 / %x23-3B / %x3D-5B / %x5D-7E / %x80-10FFFF
                     / ( "\" ( %x09 / %x20-3B / %x3D-7E / %x80-10FFFF ) )
-                    / line-continuation
+                    / heredoc-quoted-continuation
                        ; Unescaped CR/LF, or "\" followed by bare CR or EOF,
                        ; terminates as an unclosed double-quote error.
 
 heredoc-squote-char = %x09 / %x20-26 / %x28-3B / %x3D-7E / %x80-10FFFF
+                    / heredoc-quoted-continuation
+                       ; Unescaped CR/LF or EOF terminates as an unclosed
+                       ; single-quote error; "\" not followed by *WSP [ CR ] LF
+                       ; is literal per POSIX single-quote rules.
 
 heredoc-body        = *heredoc-line heredoc-end
                        ; Semantic constraint: *TAB is permitted on
@@ -333,12 +350,14 @@ copy-instr          = "COPY" WSP *( copy-option WSP ) [ "--" WSP ] copy-sources 
 copy-heredoc-header = "COPY" arg-sep *( copy-heredoc-option arg-sep ) [ "--" arg-sep ] *( copy-heredoc-src arg-sep ) heredoc-decl arg-sep *( copy-heredoc-src arg-sep ) copy-dest
 
 copy-heredoc-src    = heredoc-decl / path
+                       ; Any optional [ 1*DIGIT ] file descriptor prefix on
+                       ; heredoc-decl is ignored for COPY.
 
 copy-heredoc-option = "--dir"                ; requires at least one local path source
                      / "--keep-own"           ; requires at least one local path source
                      / "--keep-ts"
-                     / "--chmod" ( "=" / WSP ) octal-mode
-                     / "--chown" ( "=" / WSP ) option-value
+                     / "--chmod" ( "=" / arg-sep ) octal-mode
+                     / "--chown" ( "=" / arg-sep ) option-value
                      / "--if-exists"
 
 copy-option         = "--dir"

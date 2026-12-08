@@ -836,15 +836,12 @@ func TestLex(t *testing.T) {
 			},
 		},
 		{
-			name:  "run heredoc double-quoted delimiter allows continuation with comment",
+			name:  "run heredoc double-quoted delimiter rejects continuation with comment",
 			input: "RUN <<\"EO\\ # comment\nF\"\nbody\nEOF\n",
 			want: []item{
 				makeItemRun(),
 				makeItemSpace(),
-				makeItemAtom("<<\"EO\\ # comment\nF\""),
-				makeItemNL(),
-				makeItemHeredoc("body\n"),
-				makeItemEOF(),
+				makeItemError("unclosed double quote"),
 			},
 		},
 		{
@@ -875,6 +872,799 @@ func TestLex(t *testing.T) {
 				makeItemRun(),
 				makeItemSpace(),
 				makeItemError("unclosed double quote"),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter keeps backslash-hash before closing quote",
+			input: "RUN <<\"a\\#b\"\nbody\na\\#b\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\#b\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter keeps backslash-space-hash before closing quote",
+			input: "RUN <<\"a\\ #b\"\nbody\na\\ #b\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\ #b\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy heredoc double-quoted delimiter keeps backslash-hash before closing quote and dest",
+			input: "COPY <<\"a\\#b\" /dest\nbody\na\\#b\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\#b\""),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter with backslash-hash preserves quoted body",
+			input: "RUN <<\"a\\#b\"\necho \"hi\"\na\\#b\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\#b\""),
+				makeItemNL(),
+				makeItemHeredoc("echo \"hi\"\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter with backslash-hash and continuation",
+			input: "RUN <<\"a\\#b\\\nc\"\nbody\na\\#bc\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\#b\\\nc\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter followed by unquoted continuation",
+			input: "RUN <<\"a\\#b\"\\\nc\nbody\na\\#bc\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\#b\"\\\nc"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy heredoc double-quoted delimiter followed by unquoted continuation and dest",
+			input: "COPY <<\"a\\#b\"\\\n.conf /dest\nbody\na\\#b.conf\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\#b\"\\\n.conf"),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter with backslash-space-hash followed by unquoted continuation",
+			input: "RUN <<\"a\\ #b\"\\\nc\nbody\na\\ #bc\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\ #b\"\\\nc"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter preserves hash on continued line",
+			input: "RUN <<\"a\\\n#b\"\nbody\na#b\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\\n#b\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter with backslash-hash rejects unclosed quote before quoted body",
+			input: "RUN <<\"a\\#b\necho \"hi\"\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemError("unclosed double quote"),
+			},
+		},
+		{
+			name:  "run heredoc mixed posix single and double quotes with unquoted continuation",
+			input: "RUN <<'a\\'\"b\\#c\"\\\nd\nbody\na\\b\\#cd\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'a\\'\"b\\#c\"\\\nd"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter followed by unquoted continuation with comment containing <",
+			input: "RUN <<\"a\\#b\"\\ # comment with <\n'c\\'\nbody\na\\#bc\\\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\#b\"\\ # comment with <\n'c\\'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc single-quoted delimiter allows backslash line continuation",
+			input: "RUN <<'E\\\nOF'\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'E\\\nOF'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy heredoc single-quoted delimiter allows backslash line continuation",
+			input: "COPY <<'E\\\nOF' /dest\nbody\nEOF\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<'E\\\nOF'"),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc single-quoted delimiter allows continuation with trailing space",
+			input: "RUN <<'E\\ \nOF'\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'E\\ \nOF'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc single-quoted delimiter allows CRLF continuation",
+			input: "RUN <<'E\\\r\nOF'\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'E\\\r\nOF'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc single-quoted delimiter rejects backslash followed by bare CR",
+			input: "RUN <<'E\\\rOF'\nbody\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemError("unclosed single quote"),
+			},
+		},
+		{
+			name:  "run heredoc single-quoted delimiter preserves literal backslash before continuation",
+			input: "RUN <<'a\\\\\nb'\nbody\na\\b\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'a\\\\\nb'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter rejects escaped backslash before newline",
+			input: "RUN <<\"a\\\\\nb\"\nbody\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemError("unclosed double quote"),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter allows escaped backslash followed by continuation",
+			input: "RUN <<\"a\\\\\\\nb\"\nbody\na\\b\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\\\\\\nb\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc continuation before hyphen delimiter enables chomp",
+			input: "RUN <<\\\n-EOF\n\tbody\n\tEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\\\n-EOF"),
+				makeItemNL(),
+				makeItemHeredoc("\tbody\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc continuation with indent before hyphen delimiter enables chomp",
+			input: "RUN <<\\\n  -EOF\n\tbody\n\tEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\\\n  -EOF"),
+				makeItemNL(),
+				makeItemHeredoc("\tbody\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc continuation between hyphen and space-separated delimiter enables chomp",
+			input: "RUN <<\\\n- EOF\n\tbody\n\tEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\\\n- EOF"),
+				makeItemNL(),
+				makeItemHeredoc("\tbody\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc chomp before continuation keeps chomp",
+			input: "RUN <<-\\\nEOF\n\tbody\n\tEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<-\\\nEOF"),
+				makeItemNL(),
+				makeItemHeredoc("\tbody\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc escaped backslash before hyphen delimiter",
+			input: "RUN <<\\\\-EOF\nbody\n\\-EOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\\\\-EOF"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc continuation between fd and lt-lt is a valid heredoc",
+			input: "RUN 3\\\n<<EOF\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("3\\\n<<EOF"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc continuation between fd and space-separated delimiter is a valid heredoc",
+			input: "RUN 3\\\n<< EOF\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("3\\\n<< EOF"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc continuation between lt bytes is a valid heredoc",
+			input: "RUN <\\\n<EOF\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<\\\n<EOF"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc continuation between lt bytes with space before delimiter",
+			input: "RUN <\\\n< EOF\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<\\\n< EOF"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc continuation between lt bytes with double-quoted delimiter",
+			input: "RUN <\\\n<\"EOF\"\nbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<\\\n<\"EOF\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc continuation after fd with single-quoted trailing backslash delimiter",
+			input: "RUN 3\\\n<<'a\\'\nbody\na\\\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("3\\\n<<'a\\'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc continuation between lt bytes with dollar-paren delimiter",
+			input: "RUN <\\\n<$(EOF\nbody\n$(EOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<\\\n<$(EOF"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc empty delimiter after continuation is not a heredoc",
+			input: "RUN <<\\\n\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\\\n\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy heredoc trailing escaped space delimiter",
+			input: "COPY <<a\\  /dest\nbody\na \n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<a\\ "),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc escaped backslash before literal hash delimiter",
+			input: "RUN <<a\\\\#b\nbody\na\\#b\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<a\\\\#b"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run bare CR after unquoted backslash does not swallow CR into continuation",
+			input: "RUN <<a\\\rb\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<a\\"),
+				{Typ: itemNL, Val: "\r"},
+				makeItemError(`unknown command keyword: "b"`),
+			},
+		},
+		{
+			name:  "run bare CR after backslash-hash comment is not a heredoc",
+			input: "RUN <<\\#comment\rbody\n#comment\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\\#comment"),
+				{Typ: itemNL, Val: "\r"},
+				makeItemError(`unknown command keyword: "body"`),
+			},
+		},
+		{
+			name:  "run bare CR after delimiter backslash-hash comment is not a heredoc",
+			input: "RUN <<a\\#comment\rb\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<a\\#comment"),
+				{Typ: itemNL, Val: "\r"},
+				makeItemError(`unknown command keyword: "b"`),
+			},
+		},
+		{
+			name:  "run bare CR after continuation comment does not continue line",
+			input: "RUN <<a\\ # comment\rb\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<a\\ # comment"),
+				{Typ: itemNL, Val: "\r"},
+				makeItemError(`unknown command keyword: "b"`),
+			},
+		},
+		{
+			name:  "run bare CR after multi-space continuation comment is not a heredoc",
+			input: "RUN <<a\\   #comment\rb\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<a\\   #comment"),
+				{Typ: itemNL, Val: "\r"},
+				makeItemError(`unknown command keyword: "b"`),
+			},
+		},
+		{
+			name:  "run delimiter backslash-hash comment at EOF is not a heredoc",
+			input: "RUN <<a\\#comment",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<a\\#comment"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run delimiter backslash-space-hash comment at EOF is not a heredoc",
+			input: "RUN <<a\\ #comment",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<a\\ #comment"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run continued-line comment at EOF does not leak into heredoc operator",
+			input: "RUN <<\\\n#comment",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\\\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run continued-line comment before bare CR does not leak into heredoc operator",
+			input: "RUN <<\\\n  #comment\rb\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\\\n  "),
+				{Typ: itemNL, Val: "\r"},
+				makeItemError(`unknown command keyword: "b"`),
+			},
+		},
+		{
+			name:  "run heredoc continued-line comment at EOF preserves delimiter name",
+			input: "RUN <<EOF\\\n#comment",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF\\\n"),
+				makeItemError(`unterminated heredoc "EOF" (opened at line 1)`),
+			},
+		},
+		{
+			name:  "run continued-line comment at EOF does not leak into preceding arg",
+			input: "RUN echo a\\\n#comment",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("echo"),
+				makeItemSpace(),
+				makeItemAtom("a\\\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc header bare CR rejected",
+			input: "RUN <<EOF\rbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemError(`heredoc "EOF" header must end with LF or CRLF (opened at line 1)`),
+			},
+		},
+		{
+			name:  "run heredoc header with comment and bare CR rejected",
+			input: "RUN <<EOF # comment\rbody\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemSpace(),
+				makeItemEOLComment("# comment"),
+				makeItemError(`heredoc "EOF" header must end with LF or CRLF (opened at line 1)`),
+			},
+		},
+		{
+			name:  "run heredoc continued-line comment ending in bare CR rejected",
+			input: "RUN <<EOF\\\n  #comment\rb\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF\\\n  "),
+				makeItemError(`heredoc "EOF" header must end with LF or CRLF (opened at line 1)`),
+			},
+		},
+		{
+			name:  "run heredoc escaped space delimiter followed by bare CR rejected",
+			input: "RUN << \\ \rb\n \n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<< \\ "),
+				makeItemError(`heredoc " " header must end with LF or CRLF (opened at line 1)`),
+			},
+		},
+		{
+			name:  "run heredoc escaped space delimiter and trailing space followed by bare CR rejected",
+			input: "RUN << \\  \rb\n \n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<< \\ "),
+				makeItemSpace(),
+				makeItemError(`heredoc " " header must end with LF or CRLF (opened at line 1)`),
+			},
+		},
+		{
+			name:  "run heredoc header with CRLF succeeds",
+			input: "RUN <<EOF\r\nbody\r\nEOF\r\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				{Typ: itemNL, Val: "\r\n"},
+				makeItemHeredoc("body\r\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc double-quoted delimiter unescapes backtick",
+			input: "RUN <<\"a\\`b\"\nbody\na`b\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<\"a\\`b\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc operator followed by space and blank continuation is not merged",
+			input: "RUN << \\\n\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<"),
+				makeItemSpace(),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc operator followed by space and continuation before real heredoc",
+			input: "RUN << \\\n# comment\n<<REAL\nhi\nREAL\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<"),
+				makeItemSpace(),
+				makeItemAtom("<<REAL"),
+				makeItemNL(),
+				makeItemHeredoc("hi\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc operator followed by space backslash space comment at EOF",
+			input: "RUN << \\ # comment",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<"),
+				makeItemSpace(),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc operator followed by space backslash space comment before bare CR",
+			input: "RUN << \\ # comment\rb\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<"),
+				makeItemSpace(),
+				{Typ: itemNL, Val: "\r"},
+				makeItemError(`unknown command keyword: "b"`),
+			},
+		},
+		{
+			name:  "run heredoc operator followed by space and trailing spaces at EOF",
+			input: "RUN << \\   ",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<"),
+				makeItemSpace(),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc operator followed by space and escaped lt is not merged",
+			input: "RUN << \\<EOF",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<"),
+				makeItemSpace(),
+				makeItemAtom("\\<EOF"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc operator followed by space and SOH control byte is not merged",
+			input: "RUN echo << \x01foo",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("echo"),
+				makeItemSpace(),
+				makeItemAtom("<<"),
+				makeItemSpace(),
+				makeItemAtom("\x01foo"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc operator followed by space and DEL control byte is not merged",
+			input: "RUN echo << \x7ffoo",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("echo"),
+				makeItemSpace(),
+				makeItemAtom("<<"),
+				makeItemSpace(),
+				makeItemAtom("\x7ffoo"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy heredoc operator followed by space and escaped space delimiter",
+			input: "COPY << \\  /dest\nhi\n \n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<< \\ "),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("hi\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy chained heredocs with space after op and escaped space delimiter",
+			input: "COPY << \\  <<EOF /dest\nfirst\n \nsecond\nEOF\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<< \\ "),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("first\n"),
+				makeItemHeredoc("second\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with space after op and escaped space delimiter before lt redirection",
+			input: "RUN cat << \\  <input.txt\nhi\n \n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("cat"),
+				makeItemSpace(),
+				makeItemAtom("<< \\ "),
+				makeItemSpace(),
+				makeItemAtom("<input.txt"),
+				makeItemNL(),
+				makeItemHeredoc("hi\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc space before continuation and hyphen delimiter keeps chomp false",
+			input: "RUN << \\\n-EOF\n\tbody\n-EOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<< \\\n-EOF"),
+				makeItemNL(),
+				makeItemHeredoc("\tbody\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc single-quoted trailing backslash followed by unquoted continuation",
+			input: "RUN <<'a\\'\\\nb\nhi\na\\b\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'a\\'\\\nb"),
+				makeItemNL(),
+				makeItemHeredoc("hi\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run delimiter escaped space followed by trailing space at EOF is unterminated heredoc",
+			input: "RUN <<a\\  ",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<a\\ "),
+				makeItemSpace(),
+				makeItemError(`unterminated heredoc "a " (opened at line 1)`),
 			},
 		},
 	}
@@ -1043,6 +1833,7 @@ func TestParseHeredocDecl(t *testing.T) {
 		{src: "<<\"a\\$b\"", wantName: "a$b", wantChomp: false, wantExp: false, wantOk: true},
 		{src: "<<\"a\\\"b\"", wantName: "a\"b", wantChomp: false, wantExp: false, wantOk: true},
 		{src: "<<\"a\\\\b\"", wantName: "a\\b", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<\"a\\`b\"", wantName: "a`b", wantChomp: false, wantExp: false, wantOk: true},
 		{src: "<<\"a\\xb\"", wantName: "a\\xb", wantChomp: false, wantExp: false, wantOk: true},
 		{src: "<<app.conf", wantName: "app.conf", wantChomp: false, wantExp: true, wantOk: true},
 		{src: "<<'sub/app.conf'", wantName: "sub/app.conf", wantChomp: false, wantExp: false, wantOk: true},
@@ -1052,7 +1843,11 @@ func TestParseHeredocDecl(t *testing.T) {
 		{src: "<<'a\tb'", wantName: "a\tb", wantChomp: false, wantExp: false, wantOk: true},
 		{src: "<<\"a\tb\"", wantName: "a\tb", wantChomp: false, wantExp: false, wantOk: true},
 		{src: "<<a\\\tb", wantName: "a\tb", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<a\\ ", wantName: "a ", wantChomp: false, wantExp: true, wantOk: true},
 		{src: "1<<2", wantName: "2", wantFD: 1, wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<\\#foo", wantOk: false},
+		{src: "<<a\\#b", wantOk: false},
+		{src: "<<a\\ #foo", wantOk: false},
 		{src: "<<a\tb", wantOk: false},
 		{src: "<<", wantOk: false},
 		{src: "<<-", wantOk: false},
@@ -1101,6 +1896,181 @@ func TestParseHeredocDecl(t *testing.T) {
 				Chomp:          tt.wantChomp,
 				Expand:         tt.wantExp,
 			}, decl)
+		})
+	}
+}
+
+func TestCleanHeredocAtom(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name             string
+		raw              string
+		wantCleaned      string
+		wantParseCleaned string
+		wantDecl         HeredocDecl
+		wantOk           bool
+	}{
+		{
+			name:             "space before hyphen delimiter",
+			raw:              "<< -EOF",
+			wantCleaned:      "<< -EOF",
+			wantParseCleaned: "<< -EOF",
+			wantDecl:         HeredocDecl{Name: "-EOF", Expand: true},
+			wantOk:           true,
+		},
+		{
+			name:             "continuation before hyphen delimiter enables chomp",
+			raw:              "<<\\\n-EOF",
+			wantCleaned:      "<<-EOF",
+			wantParseCleaned: "<<-EOF",
+			wantDecl:         HeredocDecl{Name: "EOF", Chomp: true, Expand: true},
+			wantOk:           true,
+		},
+		{
+			name:             "continuation with indent before hyphen delimiter enables chomp",
+			raw:              "<<\\\n  -EOF",
+			wantCleaned:      "<<-EOF",
+			wantParseCleaned: "<<-EOF",
+			wantDecl:         HeredocDecl{Name: "EOF", Chomp: true, Expand: true},
+			wantOk:           true,
+		},
+		{
+			name:             "chomp before continuation keeps chomp",
+			raw:              "<<-\\\nEOF",
+			wantCleaned:      "<<-EOF",
+			wantParseCleaned: "<<-EOF",
+			wantDecl:         HeredocDecl{Name: "EOF", Chomp: true, Expand: true},
+			wantOk:           true,
+		},
+		{
+			name:             "escaped backslash before hyphen delimiter",
+			raw:              `<<\\-EOF`,
+			wantCleaned:      `<<\\-EOF`,
+			wantParseCleaned: `<<\\-EOF`,
+			wantDecl:         HeredocDecl{Name: `\-EOF`, Expand: true},
+			wantOk:           true,
+		},
+		{
+			name:             "empty delimiter after continuation rejected",
+			raw:              "<<\\\n",
+			wantParseCleaned: "<<",
+			wantOk:           false,
+		},
+		{
+			name:             "continuation after fd accepted",
+			raw:              "3\\\n<<EOF",
+			wantCleaned:      "3<<EOF",
+			wantParseCleaned: "3<<EOF",
+			wantDecl:         HeredocDecl{Name: "EOF", FileDescriptor: 3, Expand: true},
+			wantOk:           true,
+		},
+		{
+			name:             "continuation inside fd accepted",
+			raw:              "1\\\n2<<EOF",
+			wantCleaned:      "12<<EOF",
+			wantParseCleaned: "12<<EOF",
+			wantDecl:         HeredocDecl{Name: "EOF", FileDescriptor: 12, Expand: true},
+			wantOk:           true,
+		},
+		{
+			name:             "continuation between lt bytes accepted",
+			raw:              "<\\\n<EOF",
+			wantCleaned:      "<<EOF",
+			wantParseCleaned: "<<EOF",
+			wantDecl:         HeredocDecl{Name: "EOF", Expand: true},
+			wantOk:           true,
+		},
+		{
+			name:             "unquoted backslash-hash rejected",
+			raw:              `<<a\#b`,
+			wantParseCleaned: `<<a\#b`,
+			wantOk:           false,
+		},
+		{
+			name:             "unquoted backslash-space-hash rejected",
+			raw:              `<<a\ #b`,
+			wantParseCleaned: `<<a\ #b`,
+			wantOk:           false,
+		},
+		{
+			name:             "trailing escaped space accepted",
+			raw:              `<<a\ `,
+			wantCleaned:      `<<a\ `,
+			wantParseCleaned: `<<a\ `,
+			wantDecl:         HeredocDecl{Name: "a ", Expand: true},
+			wantOk:           true,
+		},
+		{
+			name:             "single-quoted lt inside continuation is preserved without resurrection",
+			raw:              "<<'a\\\n#<bad\\\nb'",
+			wantParseCleaned: "<<'a#<badb'",
+			wantOk:           false,
+		},
+		{
+			name:             "double-quoted lt inside continuation is preserved without resurrection",
+			raw:              "<<\"a\\\n#<bad\\\nb\"",
+			wantParseCleaned: "<<\"a#<badb\"",
+			wantOk:           false,
+		},
+		{
+			name:             "control byte inside quoted continuation is preserved without resurrection",
+			raw:              "<<'a\\\n#\x01\\\nb'",
+			wantParseCleaned: "<<'a#\x01b'",
+			wantOk:           false,
+		},
+		{
+			name:             "escaped quote before lt uses legacy replaceEscape without resurrection",
+			raw:              "<<\\\"<a\"b\\\n#comment\nc\"",
+			wantParseCleaned: "<<\\\"<a\"bc\"",
+			wantOk:           false,
+		},
+		{
+			name:             "here-string uses legacy replaceEscape without resurrection",
+			raw:              "<<<'a\\\n#comment\nb'",
+			wantParseCleaned: "<<<'ab'",
+			wantOk:           false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cleaned, rem, atomOk := cleanHeredocAtom(tt.raw)
+
+			parseCmdCleaned := replaceEscape(tt.raw)
+			if atomOk && hasHeredocQuotePrefix(rem) {
+				parseCmdCleaned = cleaned
+			}
+
+			assert.Equal(t, tt.wantParseCleaned, parseCmdCleaned)
+
+			var decl HeredocDecl
+
+			var ok bool
+
+			if atomOk {
+				decl, ok = ParseHeredocDecl(cleaned)
+			}
+
+			require.Equal(t, tt.wantOk, ok)
+
+			if !ok {
+				assert.Zero(t, decl)
+
+				_, resurrected := ParseHeredocDecl(parseCmdCleaned)
+				assert.False(t, resurrected, "parseCommand cleaning %q must not resurrect heredoc", parseCmdCleaned)
+
+				return
+			}
+
+			assert.Equal(t, tt.wantCleaned, cleaned)
+			assert.Equal(t, tt.wantDecl, decl)
+
+			reParsed, reOk := ParseHeredocDecl(parseCmdCleaned)
+			require.True(t, reOk, "cleaned %q must re-parse cleanly", parseCmdCleaned)
+			assert.Equal(t, decl, reParsed)
 		})
 	}
 }

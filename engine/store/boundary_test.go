@@ -70,6 +70,8 @@ var knowsTheLayout = map[string]string{
 	"engine/store/collect.go":     sideStore,
 	"engine/store/partials.go":    sideStore,
 	"engine/store/freecollect.go": sideStore,
+	// Drops what a machine crash may have torn, at start, before serving.
+	"engine/store/unsynced.go": sideStore,
 
 	// Inside the sandbox, which is where all of this ends up.
 	"engine/guest/guest.go": sideGuest,

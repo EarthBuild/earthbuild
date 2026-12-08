@@ -5,9 +5,12 @@ package guestd
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/EarthBuild/earthbuild/engine/core"
 	"github.com/EarthBuild/earthbuild/engine/mat/overlay"
+	"github.com/EarthBuild/earthbuild/engine/store"
+	"golang.org/x/sys/unix"
 )
 
 // newMaterialiser returns the real thing: overlayfs over the layer store.
@@ -58,4 +61,22 @@ func newMaterialiser(root, scratch string) (core.Materialiser, func(), error) {
 	}
 
 	return m, cleanup, nil
+}
+
+// syncStore flushes the store's filesystem and moves its unsynced marker up to
+// when the flush began. Meant for a goroutine: nothing waits for it, and a
+// process that exits first leaves the marker where it was, which is safe.
+func syncStore(root string) {
+	d, err := os.Open(root) //nolint:gosec // the store's own root
+	if err != nil {
+		return
+	}
+
+	defer func() { _ = d.Close() }()
+
+	began := time.Now()
+
+	if unix.Syncfs(int(d.Fd())) == nil {
+		_ = store.SyncedSince(root, began)
+	}
 }

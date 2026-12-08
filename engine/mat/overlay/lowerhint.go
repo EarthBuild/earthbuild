@@ -86,8 +86,9 @@ func dirExists(p string) bool {
 // to record a redirect it may not write and returns EIO, which `dpkg` reports as
 // `Invalid cross-device link` for any package owning a directory.
 func mountOptions(lower []string, upper, work string, userxattr bool) string {
-	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s",
-		strings.Join(lower, ":"), upper, work)
+	// volatile first: every mount wants it, and the fallback strips it by name.
+	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,%s",
+		strings.Join(lower, ":"), upper, work, volatile)
 
 	if userxattr {
 		opts += ",userxattr"
@@ -125,6 +126,21 @@ func mountOptions(lower []string, upper, work string, userxattr bool) string {
 	// build found parity-db's pack index all zeros.
 	return opts + "," + redirectDir + "," + noMetacopy
 }
+
+// volatile skips every sync of the upper directory, the unmount's included.
+//
+// **An upper is captured and thrown away, so syncing it buys nothing** - and the
+// unmount's syncfs was 0.4s of the OpenTelemetry catalog build on bare metal,
+// flushing the Go build cache a compile wrote, on the critical path. The plan
+// measured 3% inside a VM ("Measured and not taken") and left it off for
+// durability: the same syncfs was what made a freshly placed layer durable,
+// since the upper shares the store's filesystem and the store fsyncs nothing.
+// That guarantee now lives in the store's unsynced marker, which drops what a
+// crash may have torn.
+//
+// Linux 5.10 and later; an older kernel refuses the word and is asked again
+// without it.
+const volatile = "volatile"
 
 // redirectDir is the option that lets a directory be renamed out of a lower
 // layer, named once because the mount asks for it and the fallback removes it,

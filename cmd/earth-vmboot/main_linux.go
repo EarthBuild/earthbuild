@@ -26,6 +26,7 @@ import (
 	"github.com/EarthBuild/earthbuild/engine/bulk"
 	"github.com/EarthBuild/earthbuild/engine/guest"
 	"github.com/EarthBuild/earthbuild/engine/ir"
+	"github.com/EarthBuild/earthbuild/engine/store"
 	"golang.org/x/sys/unix"
 )
 
@@ -377,6 +378,13 @@ func halt() {
 	// the next build may find short, and that is the difference between a slow
 	// cache and a wrong one.
 	unix.Sync()
+
+	// Synced, and nothing more will be written: so the next boot - always
+	// another kernel, for a VM - has nothing to drop. Left in place by a VMM
+	// that was killed, which is exactly the case it exists for.
+	if mounted {
+		_ = store.ClearUnsynced(storeAt)
+	}
 
 	putStoreDown()
 

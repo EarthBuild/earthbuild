@@ -16,3 +16,6 @@ import (
 func newMaterialiser(_, _ string) (core.Materialiser, func(), error) {
 	return nil, nil, errors.New("the sandbox agent requires Linux: it assembles layers with overlayfs")
 }
+
+// syncStore has nothing to sync where there is no store.
+func syncStore(string) {}

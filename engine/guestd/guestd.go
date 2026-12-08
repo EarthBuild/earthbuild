@@ -213,8 +213,13 @@ func run() error {
 	ready := make(chan struct{})
 
 	go func() {
+		recoverUnsynced(root)
 		reclaim(root)
 		close(ready)
+
+		// What earlier runs left dirty, flushed now that nothing waits on it,
+		// so a crash later in this run drops only this run's layers.
+		go syncStore(root)
 
 		// After serving starts: a trim only discards free blocks, so it
 		// cannot disturb a build, and nothing should wait on it.
@@ -568,6 +573,27 @@ func reclaim(root string) {
 			" collecting, and the rest is left for the next build\n"+
 			"  a build may yet run out of room\n%s",
 			label(), want>>30, budget, adviceFor(root))
+	}
+}
+
+// recoverUnsynced drops what a machine crash may have torn, before the store
+// serves anything. See store.RecoverUnsynced: step uppers are mounted volatile,
+// so nothing else makes a freshly placed layer durable.
+//
+// A failure is said, not fatal: the store still works, it has merely lost the
+// protection, and a build stopped over it would be a worse outcome than the
+// risk it guards.
+func recoverUnsynced(root string) {
+	dropped, err := store.RecoverUnsynced(root)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s: could not check the store for what a crash may have"+
+			" torn: %v\n  a layer written just before a power cut may be served short\n",
+			label(), err)
+	}
+
+	if dropped > 0 {
+		fmt.Fprintf(os.Stderr, "%s: the machine stopped before %d layers were on disk;"+
+			" they were dropped and will be rebuilt\n", label(), dropped)
 	}
 }
 

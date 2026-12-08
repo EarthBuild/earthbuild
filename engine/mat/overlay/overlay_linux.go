@@ -330,6 +330,12 @@ func (m *Materialiser) Materialise(ctx context.Context, stack []ir.NodeID) (core
 
 	err = unix.Mount("overlay", merged, "overlay", 0, opts)
 
+	// A kernel older than 5.10 has no volatile, and syncs as it always did.
+	if err != nil && strings.Contains(opts, ","+volatile) {
+		opts = strings.Replace(opts, ","+volatile, "", 1)
+		err = unix.Mount("overlay", merged, "overlay", 0, opts)
+	}
+
 	// A kernel older than the option has no metacopy to turn off, so the mount
 	// it refuses is the same mount without the words.
 	if err != nil && strings.Contains(opts, noMetacopy) {

@@ -9374,6 +9374,16 @@ step's upper is the definition of recreatable. On a write-heavy step (240 MB of
 5.40s - about 3%, and inside the noise of a VM whose disk is a host file. Not
 worth the durability argument, and worth recording so nobody re-derives it.
 
+**Reversed 2026-12-08, on bare metal.** On the x86 box the unmount's syncfs was
+0.38s of a 0.49s release after the OpenTelemetry catalog compile - the Go build
+cache the step wrote, flushed on the critical path - and the margin Kiri Forge
+led by. With `volatile` the release is 0.005s and rth leads on both Go edits
+(golang 517ms against 542ms, catalog 8.62s against 8.66s). The durability that
+syncfs gave a placed layer by accident moved to `store.RecoverUnsynced`: a
+marker naming the kernel's `boot_id` and the time of the last completed sync, and
+on a different boot every layer changed since then is dropped - a miss, never a
+torn hit (I5). A clean VM stop syncs and clears it; a killed VMM leaves it.
+
 Also not taken, for the same reason: the mount itself is no longer a cost.
 `mat:stack` measures 0.1ms per step, so option tuning aimed at the *mount* is
 aimed at the wrong thing. What remains expensive is what happens *through* the

@@ -202,3 +202,25 @@ func TestASiblingOfAMountPointIsStillAnInput(t *testing.T) {
 			" the match is on path components, not on characters")
 	}
 }
+
+// The kernel's filesystems are the runtime's, not the base's: /sys as much as
+// /proc.
+//
+// Every Go program reads `/sys/kernel/mm/transparent_hugepage/hpage_pmd_size`
+// as it starts. Recorded as a read of the base, a step running anything built
+// with Go - `go build` itself - was stale on every later build: "1 of 5
+// predictions stale (/sys/kernel/mm/transparent_hugepage/hpage_pmd_size is gone
+// from the base)", so editing a file the compile never reads recompiled anyway,
+// and the tracing that pays for the observed tier bought nothing. Found timing
+// edits against Kiri Forge.
+func TestTheKernelsFilesystemsAreNotInputs(t *testing.T) {
+	t.Parallel()
+
+	points := mountPoints(nil)
+
+	for _, p := range []string{"/proc/self/status", "/sys/kernel/mm/transparent_hugepage/hpage_pmd_size"} {
+		if !under(p, points) {
+			t.Errorf("%s is not excluded from what a step read (excluded: %q)", p, points)
+		}
+	}
+}

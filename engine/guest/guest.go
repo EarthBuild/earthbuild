@@ -3876,16 +3876,19 @@ func runStep(
 // without anybody remembering to come back - which is how the list in question
 // would otherwise rot (E222).
 //
-// `/proc` is here because `mountProc` makes it separately and is not in this
-// list; it is the runtime's, and a step reading `/proc/self/status` has read
-// nothing the base carries.
+// `/proc` and `/sys` are here because `mountProc` and `mountSys` make them
+// separately and they are not in this list; they are the kernel's, and a step
+// reading `/proc/self/status` has read nothing the base carries. `/sys` was
+// missed, and every Go program reads
+// `/sys/kernel/mm/transparent_hugepage/hpage_pmd_size` as it starts - so every
+// step running one was stale on every build after its first.
 func mountPoints(mounts []Mount) []string {
-	out := make([]string, 0, len(mounts)+1)
+	out := make([]string, 0, len(mounts)+2)
 	for _, m := range mounts {
 		out = append(out, m.Target)
 	}
 
-	return append(out, "/proc")
+	return append(out, "/proc", "/sys")
 }
 
 // declaredBy is what this step's base says about how it should run.

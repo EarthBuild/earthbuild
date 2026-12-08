@@ -94,6 +94,15 @@ func NewSplit(layerDir, scratchDir string) (*Materialiser, error) {
 		return nil, fmt.Errorf("prepare the scratch directory: %w", err)
 	}
 
+	// What a previous run was still removing when it ended. Best effort, in
+	// the background: it is waste, not state, and nothing waits for it.
+	discards := filepath.Join(scratchDir, "mounts", discardDir)
+
+	err = os.MkdirAll(discards, 0o700)
+	if err == nil {
+		go removeEach(discards)
+	}
+
 	return &Materialiser{root: layerDir, scratch: scratchDir, tmpfs: opts}, nil
 }
 
@@ -516,12 +525,45 @@ func (h *handle) Release() error {
 		}
 	}
 
+	// **Renamed aside and removed behind the caller.** The directory holds the
+	// step's whole upper, and a compile's upper is its build cache: removing it
+	// in line was 0.49s of the OpenTelemetry catalog build, after the step had
+	// finished, on the critical path. A rename is one call; what is under it is
+	// nobody's business any more, and a process that exits before it is gone
+	// leaves it for the next one's NewSplit.
+	//
+	// In line still when the rename fails - a scratch without the discard
+	// directory, say - because a directory left in mounts/ is never collected.
+	aside := filepath.Join(filepath.Dir(h.base), discardDir, filepath.Base(h.base))
+	if os.Rename(h.base, aside) == nil {
+		go func() { _ = os.RemoveAll(aside) }()
+
+		return nil
+	}
+
 	err := os.RemoveAll(h.base)
 	if err != nil {
 		return fmt.Errorf("remove mount dirs: %w", err)
 	}
 
 	return nil
+}
+
+// discardDir is where released handles wait to be removed, inside mounts/ so a
+// rename into it never crosses a filesystem. A leading dot, so it can never be
+// a handle's own name.
+const discardDir = ".discard"
+
+// removeEach removes everything inside dir, keeping dir.
+func removeEach(dir string) {
+	left, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+
+	for _, e := range left {
+		_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+	}
 }
 
 // translator prepares deletions for overlayfs, once per materialiser.

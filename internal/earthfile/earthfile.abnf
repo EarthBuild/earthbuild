@@ -281,8 +281,12 @@ heredoc-body        = *heredoc-line heredoc-end
                        ; heredoc-end ONLY when heredoc-decl uses "<<-";
                        ; otherwise heredoc-end must match <active-delimiter>
                        ; at column 0 with no leading or trailing whitespace
-                       ; (WSP). Any line not matching heredoc-end under
-                       ; these rules is a heredoc-line.
+                       ; (WSP). With "<<-", all leading TAB characters are
+                       ; stripped prior to comparing against
+                       ; <active-delimiter> (so a chomped delimiter starting
+                       ; with TAB cannot terminate, matching POSIX/BuildKit).
+                       ; Any line not matching heredoc-end under these rules
+                       ; is a heredoc-line.
 
 heredoc-line        = *( %x00-09 / %x0B-10FFFF ) LF
                        ; lexHeredocBodies splits lines on LF only, so

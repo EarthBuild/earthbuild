@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/EarthBuild/earthbuild/cleanup"
@@ -1750,17 +1751,26 @@ func TestEndToEndHeredoc_CRLF(t *testing.T) {
 		name             string
 		earthfile        string
 		wantMkfileData   string
+		wantCustomName   string
 		wantExecContains []string
 	}{
 		{
 			name:             "quoted bare RUN heredoc normalizes CRLF to LF",
 			earthfile:        "VERSION 0.8\r\nFROM scratch\r\nRUN <<'EOF'\r\ntrue\r\nEOF\r\n",
+			wantCustomName:   "RUN <<'EOF' (true)",
 			wantExecContains: []string{"'true\n'"},
 		},
 		{
 			name:             "unquoted bare RUN heredoc exports ARG to shell and normalizes CRLF to LF",
 			earthfile:        "VERSION 0.8\r\nFROM scratch\r\nARG MSG=hello\r\nRUN <<EOF\r\necho $MSG\r\nEOF\r\n",
+			wantCustomName:   "RUN <<EOF (echo $MSG)",
 			wantExecContains: []string{"MSG=hello", "'echo $MSG\n'"},
+		},
+		{
+			name:             "complex RUN heredoc omits summary from custom name",
+			earthfile:        "VERSION 0.8\r\nFROM scratch\r\nRUN sh <<EOF\r\necho hi\r\nEOF\r\n",
+			wantCustomName:   "RUN sh <<EOF",
+			wantExecContains: []string{"'sh <<EOF\necho hi\nEOF\n'"},
 		},
 		{
 			name:           "quoted COPY heredoc preserves raw CRLF bytes",
@@ -1794,6 +1804,18 @@ func TestEndToEndHeredoc_CRLF(t *testing.T) {
 			require.NoError(t, interp.Run(t.Context(), ef))
 
 			ops := marshalStateOps(t, c.mts.Final.MainState)
+
+			if tt.wantCustomName != "" {
+				assert.True(
+					t,
+					slices.ContainsFunc(ops.customNames, func(cn string) bool {
+						return strings.HasSuffix(cn, tt.wantCustomName)
+					}),
+					"custom names %v did not contain %q",
+					ops.customNames,
+					tt.wantCustomName,
+				)
+			}
 
 			if len(tt.wantExecContains) > 0 {
 				require.Len(t, ops.execs, 1)
@@ -1842,7 +1864,7 @@ func TestWithDockerRun_Heredoc(t *testing.T) {
 				"    RUN <<'EOF'\r\ntrue\r\nEOF\r\nEND\r\n",
 			useRegistry:    false,
 			wantUserCmd:    "'true\n'",
-			wantCustomName: "WITH DOCKER RUN  --privileged <<'EOF'",
+			wantCustomName: "WITH DOCKER RUN  --privileged <<'EOF' (true)",
 		},
 		{
 			name: "tar runner bare shebang heredoc mounts script and normalizes CRLF",
@@ -1851,7 +1873,7 @@ func TestWithDockerRun_Heredoc(t *testing.T) {
 			useRegistry:     false,
 			wantScriptMount: "#!/bin/sh\necho ok\n",
 			wantUserCmd:     "'/dev/pipes/earth-heredoc-script'",
-			wantCustomName:  "WITH DOCKER RUN  --privileged <<'EOF'",
+			wantCustomName:  "WITH DOCKER RUN  --privileged <<'EOF' (#!/bin/sh...)",
 		},
 		{
 			name: "registry runner POSIX sh -s heredoc reconstitutes command and normalizes CRLF",
@@ -2010,17 +2032,93 @@ func TestWithDockerRun_HeredocLocally(t *testing.T) {
 			assert.True(
 				t,
 				slices.ContainsFunc(ops.customNames, func(cn string) bool {
-					return strings.HasSuffix(cn, "WITH DOCKER RUN  <<-EOF")
+					return strings.HasSuffix(cn, "WITH DOCKER RUN  <<-EOF (#!/bin/sh...)")
 				}),
 				"custom names %v did not contain %q",
 				ops.customNames,
-				"WITH DOCKER RUN  <<-EOF",
+				"WITH DOCKER RUN  <<-EOF (#!/bin/sh...)",
 			)
 
 			assert.Empty(t, c.opt.CleanCollection.Close())
 
 			_, statErr := os.Stat(tmpPath)
 			assert.ErrorIs(t, statErr, os.ErrNotExist)
+		})
+	}
+}
+
+func TestSummarizeHeredoc(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		doc  string
+		want string
+	}{
+		{
+			name: "single line",
+			doc:  "echo hello",
+			want: "echo hello",
+		},
+		{
+			name: "multi-line LF",
+			doc:  "#!/bin/sh\necho ok\n",
+			want: "#!/bin/sh...",
+		},
+		{
+			name: "multi-line CRLF",
+			doc:  "#!/bin/sh\r\necho ok\r\n",
+			want: "#!/bin/sh...",
+		},
+		{
+			name: "tab-chomped leading tabs",
+			doc:  "\t\t#!/bin/sh\n\techo ok\n",
+			want: "#!/bin/sh...",
+		},
+		{
+			name: "empty body",
+			doc:  "",
+			want: "",
+		},
+		{
+			name: "whitespace-only body",
+			doc:  " \t\r\n\t ",
+			want: "",
+		},
+		{
+			name: "control bytes NUL, ANSI ESC, and mid-line CR sanitized",
+			doc:  "a\x00b\x1b[31mred\rc\t\x7fd",
+			want: "ab[31mred c d",
+		},
+		{
+			name: "control-only body",
+			doc:  "\x00\x01\x1b\x7f",
+			want: "",
+		},
+		{
+			name: "exact 80-rune boundary",
+			doc:  strings.Repeat("a", 80),
+			want: strings.Repeat("a", 80),
+		},
+		{
+			name: "over 80 ASCII runes truncated",
+			doc:  strings.Repeat("a", 81),
+			want: strings.Repeat("a", 80) + "...",
+		},
+		{
+			name: "over 80 multi-byte UTF-8 runes truncated cleanly",
+			doc:  strings.Repeat("é", 81),
+			want: strings.Repeat("é", 80) + "...",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := summarizeHeredoc(tt.doc)
+			assert.Equal(t, tt.want, got)
+			assert.True(t, utf8.ValidString(got))
 		})
 	}
 }

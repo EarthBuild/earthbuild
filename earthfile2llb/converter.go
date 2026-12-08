@@ -3064,6 +3064,12 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 		strings.Join(opts.Args, " "),
 	)
 
+	if len(opts.Heredocs) == 1 && isBareRunHeredocArg(opts.Args, opts.Heredocs[0].Name) {
+		if summary := summarizeHeredoc(opts.Heredocs[0].Content); summary != "" {
+			commandStr += fmt.Sprintf(" (%s)", summary)
+		}
+	}
+
 	prefix, _, err := c.newVertexMeta(ctx, opts.Locally, isInteractive, false, opts.Secrets)
 	if err != nil {
 		return pllb.State{}, err
@@ -4125,4 +4131,51 @@ func setupContainerHeredocScript(opts *ConvertRunOpts, content string) string {
 	opts.extraRunOpts = append(opts.extraRunOpts, mount)
 
 	return scriptPath
+}
+
+const maxHeredocSummaryRunes = 80
+
+func summarizeHeredoc(doc string) string {
+	trimmed := strings.TrimSpace(doc)
+	if trimmed == "" {
+		return ""
+	}
+
+	firstLine, _, multiline := strings.Cut(trimmed, "\n")
+	firstLine = strings.TrimSpace(firstLine)
+
+	var (
+		sb        strings.Builder
+		runes     int
+		truncated bool
+	)
+
+	for _, r := range firstLine {
+		switch {
+		case r == '\t' || r == '\r':
+			r = ' '
+		case r < 0x20 || r == 0x7f:
+			continue
+		}
+
+		if runes >= maxHeredocSummaryRunes {
+			truncated = true
+			break
+		}
+
+		sb.WriteRune(r)
+
+		runes++
+	}
+
+	summary := strings.TrimSpace(sb.String())
+	if summary == "" {
+		return ""
+	}
+
+	if multiline || truncated {
+		return summary + "..."
+	}
+
+	return summary
 }

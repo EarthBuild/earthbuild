@@ -974,14 +974,6 @@ func (i *Interpreter) validateRunHeredocs(cmd earthfile.Command, processed, args
 		return nil
 	}
 
-	if len(args) == 0 {
-		return i.errorf(
-			cmd.SourceLocation,
-			"RUN heredoc count (%d) does not match remaining declarations (0)",
-			len(cmd.Heredocs),
-		)
-	}
-
 	if len(args) > len(processed) {
 		return i.errorf(cmd.SourceLocation, "failed to align RUN arguments with parsed heredocs")
 	}
@@ -2724,10 +2716,14 @@ func (i *Interpreter) processCopyHeredoc(
 		return i.errorf(cmd.SourceLocation, "%s", err)
 	}
 
+	hasLocalSrcs := len(matched) > len(cmd.Heredocs)
+
 	unsupportedFlags := []struct {
 		flag        string
 		unsupported bool
 	}{
+		{"--dir", !hasLocalSrcs && opts.IsDirCopy},
+		{"--keep-own", !hasLocalSrcs && opts.KeepOwn},
 		{"--symlink-no-follow", opts.SymlinkNoFollow},
 		{"--build-arg", len(opts.BuildArgs) > 0},
 		{"--platform", opts.Platform != ""},
@@ -2768,16 +2764,6 @@ func (i *Interpreter) processCopyHeredoc(
 
 		heredocFiles = append(heredocFiles, file)
 		displaySrcs = append(displaySrcs, "<<"+file.Name)
-	}
-
-	if len(localSrcs) == 0 {
-		if opts.IsDirCopy {
-			return i.errorf(cmd.SourceLocation, "COPY --dir is not supported with heredoc")
-		}
-
-		if opts.KeepOwn {
-			return i.errorf(cmd.SourceLocation, "COPY --keep-own is not supported with heredoc")
-		}
 	}
 
 	dest, err := i.expandArgs(ctx, destArg, false, false)

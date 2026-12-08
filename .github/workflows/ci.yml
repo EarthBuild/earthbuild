@@ -139,6 +139,25 @@ jobs:
           path: ./artifacts-standard/
           retention-days: 1
 
+  # --- Buildkit fork pin ---
+  # Fails while go.mod and buildkitd/Earthfile disagree, or while they pin a
+  # commit that is not on the fork's main branch. Nothing else needs this job,
+  # so a PR that temporarily pins a fork PR branch still gets its full test run;
+  # only the merge gate stays red until the pin is moved to fork main.
+  buildkit-pin:
+    name: Buildkit Pin
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Check buildkit pin is on fork main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/ci/check-buildkit-pin.sh
+
   # --- Docker Suite ---
   docker-tests:
     name: Docker
@@ -225,6 +244,7 @@ jobs:
     if: always()
     needs:
       - fast-check-and-build
+      - buildkit-pin
       - docker-tests
       - docker-examples
       - docker-integrations

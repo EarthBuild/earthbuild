@@ -2091,6 +2091,11 @@ func TestSummarizeHeredoc(t *testing.T) {
 			want: "ab[31mred c d",
 		},
 		{
+			name: "C1 control runes sanitized",
+			doc:  "\u0080\u009b31mred\u009d0;title\x07ok",
+			want: "31mred0;titleok",
+		},
+		{
 			name: "control-only body",
 			doc:  "\x00\x01\x1b\x7f",
 			want: "",
@@ -2121,4 +2126,17 @@ func TestSummarizeHeredoc(t *testing.T) {
 			assert.True(t, utf8.ValidString(got))
 		})
 	}
+}
+
+func TestSetupLocalHeredocScript_CleanupIgnoresAlreadyRemoved(t *testing.T) {
+	t.Parallel()
+
+	c := newTestConverter(t)
+	tmpPath, err := c.setupLocalHeredocScript("#!/bin/sh\necho ok\n")
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = os.Remove(tmpPath) })
+
+	require.NoError(t, os.Remove(tmpPath))
+	assert.Empty(t, c.opt.CleanCollection.Close())
 }

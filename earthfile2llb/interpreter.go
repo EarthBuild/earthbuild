@@ -993,7 +993,9 @@ func (i *Interpreter) validateRunHeredocs(cmd earthfile.Command, processed, args
 
 		if heredocIdx >= len(cmd.Heredocs) ||
 			cmd.Heredocs[heredocIdx].Name != decl.Name ||
-			cmd.Heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor {
+			cmd.Heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor ||
+			cmd.Heredocs[heredocIdx].Chomp != decl.Chomp ||
+			cmd.Heredocs[heredocIdx].Expand != decl.Expand {
 			return i.errorf(cmd.SourceLocation, "RUN heredoc declaration %q does not match parsed heredoc", arg)
 		}
 

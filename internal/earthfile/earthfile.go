@@ -138,7 +138,9 @@ func MatchCopyHeredocs(srcs []string, dest string, heredocs []Heredoc) ([]CopySo
 
 		if heredocIdx >= len(heredocs) ||
 			heredocs[heredocIdx].Name != decl.Name ||
-			heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor {
+			heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor ||
+			heredocs[heredocIdx].Chomp != decl.Chomp ||
+			heredocs[heredocIdx].Expand != decl.Expand {
 			return nil, fmt.Errorf("heredoc declaration %q does not match parsed heredoc", src)
 		}
 

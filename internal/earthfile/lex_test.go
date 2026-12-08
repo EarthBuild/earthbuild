@@ -2096,8 +2096,8 @@ func TestCleanHeredocAtom(t *testing.T) {
 func TestMatchCopyHeredocs(t *testing.T) {
 	t.Parallel()
 
-	h1 := Heredoc{Name: "EOF1", Content: "one\n"}
-	h2 := Heredoc{Name: "IN", FileDescriptor: 3, Content: "two\n"}
+	h1 := Heredoc{Name: "EOF1", Content: "one\n", Expand: true}
+	h2 := Heredoc{Name: "IN", FileDescriptor: 3, Content: "two\n", Expand: true}
 
 	tests := []struct {
 		name      string
@@ -2130,15 +2130,29 @@ func TestMatchCopyHeredocs(t *testing.T) {
 			name:      "mismatched heredoc name rejected",
 			srcs:      []string{"<<EOF1"},
 			dest:      "/dest/",
-			heredocs:  []Heredoc{{Name: "OTHER", Content: "one\n"}},
+			heredocs:  []Heredoc{{Name: "OTHER", Content: "one\n", Expand: true}},
 			wantErrIs: `heredoc declaration "<<EOF1" does not match parsed heredoc`,
 		},
 		{
 			name:      "mismatched heredoc file descriptor rejected",
 			srcs:      []string{"3<<IN"},
 			dest:      "/dest/",
-			heredocs:  []Heredoc{{Name: "IN", FileDescriptor: 4, Content: "two\n"}},
+			heredocs:  []Heredoc{{Name: "IN", FileDescriptor: 4, Content: "two\n", Expand: true}},
 			wantErrIs: `heredoc declaration "3<<IN" does not match parsed heredoc`,
+		},
+		{
+			name:      "mismatched heredoc chomp rejected",
+			srcs:      []string{"<<-EOF1"},
+			dest:      "/dest/",
+			heredocs:  []Heredoc{{Name: "EOF1", Content: "one\n", Expand: true}},
+			wantErrIs: `heredoc declaration "<<-EOF1" does not match parsed heredoc`,
+		},
+		{
+			name:      "mismatched heredoc expand rejected",
+			srcs:      []string{"<<'EOF1'"},
+			dest:      "/dest/",
+			heredocs:  []Heredoc{{Name: "EOF1", Content: "one\n", Expand: true}},
+			wantErrIs: `heredoc declaration "<<'EOF1'" does not match parsed heredoc`,
 		},
 		{
 			name:      "more declarations than heredocs rejected",

@@ -209,7 +209,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Name: earthfile.CmdCopy,
 				Args: []string{"<<EOF", "/dest/path"},
 				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "echo hello\n"},
+					{Name: "EOF", Content: "echo hello\n", Expand: true},
 				},
 			},
 		},
@@ -219,7 +219,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Name: earthfile.CmdCopy,
 				Args: []string{"<<app.conf", "<<'init.sh'", "/etc/"},
 				Heredocs: []earthfile.Heredoc{
-					{Name: "app.conf", Content: "key=v1\n"},
+					{Name: "app.conf", Content: "key=v1\n", Expand: true},
 					{Name: "init.sh", Content: "#!/bin/sh\n"},
 				},
 			},
@@ -231,7 +231,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Name: earthfile.CmdCopy,
 				Args: []string{"local.txt", "<<EOF", "/dest/"},
 				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "inline\n"},
+					{Name: "EOF", Content: "inline\n", Expand: true},
 				},
 			},
 		},
@@ -242,7 +242,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Name: earthfile.CmdCopy,
 				Args: []string{"missing.txt", "<<EOF", "/dest/"},
 				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "inline\n"},
+					{Name: "EOF", Content: "inline\n", Expand: true},
 				},
 			},
 		},
@@ -252,7 +252,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Name: earthfile.CmdCopy,
 				Args: []string{"--if-exists", "<<-EOF", "/dest/path"},
 				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "\thi\n", Chomp: true},
+					{Name: "EOF", Content: "\thi\n", Chomp: true, Expand: true},
 				},
 			},
 		},
@@ -271,7 +271,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Name: earthfile.CmdCopy,
 				Args: []string{"--from=alpine", "<<EOF", "/dest/path"},
 				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "echo hello\n"},
+					{Name: "EOF", Content: "echo hello\n", Expand: true},
 				},
 			},
 		},
@@ -282,7 +282,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Name: earthfile.CmdCopy,
 				Args: []string{"<<EOF"},
 				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF"},
+					{Name: "EOF", Expand: true},
 				},
 			},
 		},
@@ -294,7 +294,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Name: earthfile.CmdCopy,
 				Args: []string{"local.txt", "<<EOF"},
 				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "hello\n"},
+					{Name: "EOF", Content: "hello\n", Expand: true},
 				},
 			},
 		},
@@ -305,7 +305,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Name: earthfile.CmdCopy,
 				Args: []string{"--chown", "<<EOF", "missing.txt", "/dest/"},
 				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", Content: "inline\n"},
+					{Name: "EOF", Content: "inline\n", Expand: true},
 				},
 			},
 		},
@@ -316,7 +316,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Name: earthfile.CmdCopy,
 				Args: []string{"<<EOF", "/dest/"},
 				Heredocs: []earthfile.Heredoc{
-					{Name: "OTHER", Content: "inline\n"},
+					{Name: "OTHER", Content: "inline\n", Expand: true},
 				},
 			},
 		},
@@ -327,7 +327,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 				Name: earthfile.CmdCopy,
 				Args: []string{"3<<EOF", "/dest/"},
 				Heredocs: []earthfile.Heredoc{
-					{Name: "EOF", FileDescriptor: 0, Content: "inline\n"},
+					{Name: "EOF", FileDescriptor: 0, Content: "inline\n", Expand: true},
 				},
 			},
 		},

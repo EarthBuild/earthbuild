@@ -2497,6 +2497,31 @@ target:
   ARG arg_var = val
 `)
 
+	f.Add(`VERSION 0.8
+target:
+  RUN <<EOF
+echo bare
+EOF
+  RUN \
+    <<EOF 3<<IN1 4<<-'IN2' cat
+hello
+EOF
+fd3
+IN1
+	fd4
+	IN2
+`)
+
+	f.Add(`VERSION 0.8
+target:
+  COPY <<EOF1 <<-'EOF2' \
+    /dest/
+line1
+EOF1
+	line2
+	EOF2
+`)
+
 	f.Fuzz(func(_ *testing.T, input string) {
 		_, _ = Parse("Earthfile", input)
 	})
@@ -2639,6 +2664,13 @@ func TestCommand_Clone(t *testing.T) {
 		original := Command{
 			Name: "RUN",
 			Args: []string{"echo", "hello"},
+			Heredocs: []Heredoc{
+				{
+					Name:    "EOF",
+					Content: "echo hello\n",
+					Expand:  true,
+				},
+			},
 			SourceLocation: SourceLocation{
 				File:        "Earthfile",
 				StartLine:   10,
@@ -2652,10 +2684,17 @@ func TestCommand_Clone(t *testing.T) {
 		cloned := original.Clone()
 		require.Equal(t, original, cloned)
 
-		// Mutate cloned slice to verify independence
+		// Mutate cloned slices to verify independence
 		cloned.Args[0] = "printf"
+		cloned.Heredocs[0].Name = "END"
+		cloned.Heredocs[0].Content = "printf world\n"
+
 		require.Equal(t, "echo", original.Args[0])
 		require.Equal(t, "printf", cloned.Args[0])
+		require.Equal(t, "EOF", original.Heredocs[0].Name)
+		require.Equal(t, "echo hello\n", original.Heredocs[0].Content)
+		require.Equal(t, "END", cloned.Heredocs[0].Name)
+		require.Equal(t, "printf world\n", cloned.Heredocs[0].Content)
 	})
 
 	t.Run("handles nil args", func(t *testing.T) {
@@ -2667,6 +2706,7 @@ func TestCommand_Clone(t *testing.T) {
 
 		cloned := original.Clone()
 		require.Nil(t, cloned.Args)
+		require.Nil(t, cloned.Heredocs)
 	})
 }
 

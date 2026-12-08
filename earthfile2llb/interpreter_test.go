@@ -368,8 +368,8 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 			name: "mismatched heredoc slice count fails",
 			args: []string{"regular-file.txt", "<<EOF", "/dest/"},
 			heredocs: []earthfile.Heredoc{
-				{Name: "unused", Content: "x\n"},
-				{Name: "EOF", Content: "hello\n"},
+				{Name: "unused", Content: "x\n", Expand: true},
+				{Name: "EOF", Content: "hello\n", Expand: true},
 			},
 			wantErr: "heredoc declaration",
 		},
@@ -417,7 +417,7 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 			heredocs := tt.heredocs
 			if heredocs == nil {
 				heredocs = []earthfile.Heredoc{
-					{Name: "EOF", Content: "hello\n"},
+					{Name: "EOF", Content: "hello\n", Expand: true},
 				}
 			}
 
@@ -487,11 +487,13 @@ func TestProcessCopyHeredoc_PreservesCRLF(t *testing.T) {
 
 	tests := []struct {
 		name        string
+		decl        string
 		wantContent string
 		heredoc     earthfile.Heredoc
 	}{
 		{
 			name: "quoted raw CRLF preserved",
+			decl: "<<'EOF'",
 			heredoc: earthfile.Heredoc{
 				Name:    "EOF",
 				Content: "a=1\r\nb=2\r\n",
@@ -500,6 +502,7 @@ func TestProcessCopyHeredoc_PreservesCRLF(t *testing.T) {
 		},
 		{
 			name: "unquoted expanded CRLF preserved",
+			decl: "<<EOF",
 			heredoc: earthfile.Heredoc{
 				Name:    "EOF",
 				Content: "k=$FOO\r\n",
@@ -509,6 +512,7 @@ func TestProcessCopyHeredoc_PreservesCRLF(t *testing.T) {
 		},
 		{
 			name: "tab-chomped CRLF preserved",
+			decl: "<<-'EOF'",
 			heredoc: earthfile.Heredoc{
 				Name:    "EOF",
 				Content: "\ta=1\r\n\tb=2\r\n",
@@ -518,6 +522,7 @@ func TestProcessCopyHeredoc_PreservesCRLF(t *testing.T) {
 		},
 		{
 			name: "unquoted dockerfile escapes and shell-outs preserved",
+			decl: "<<EOF",
 			heredoc: earthfile.Heredoc{
 				Name:    "EOF",
 				Content: "\"$FOO\" $(CC) \\\\ \\$\n",
@@ -542,11 +547,11 @@ func TestProcessCopyHeredoc_PreservesCRLF(t *testing.T) {
 			i := &Interpreter{converter: c}
 			cmd := earthfile.Command{
 				Name:     earthfile.CmdCopy,
-				Args:     []string{"<<EOF", "/etc/app.conf"},
+				Args:     []string{tt.decl, "/etc/app.conf"},
 				Heredocs: []earthfile.Heredoc{tt.heredoc},
 			}
 
-			err = i.processCopyHeredoc(t.Context(), cmd, cmdopts.Copy{}, []string{"<<EOF"}, "/etc/app.conf")
+			err = i.processCopyHeredoc(t.Context(), cmd, cmdopts.Copy{}, []string{tt.decl}, "/etc/app.conf")
 			require.NoError(t, err)
 
 			ops := marshalStateOps(t, c.mts.Final.MainState)
@@ -856,7 +861,7 @@ func TestValidateRunHeredocs_AlignmentErrors(t *testing.T) {
 			Name: earthfile.CmdRun,
 			Args: []string{"--no-cache", "<<EOF"},
 			Heredocs: []earthfile.Heredoc{
-				{Name: "EOF", Content: "hi\n"},
+				{Name: "EOF", Content: "hi\n", Expand: true},
 			},
 		}
 
@@ -865,6 +870,48 @@ func TestValidateRunHeredocs_AlignmentErrors(t *testing.T) {
 
 		err = i.validateRunHeredocs(cmd, []string{"--other", "<<EOF"}, []string{"<<EOF"})
 		require.ErrorContains(t, err, "failed to align RUN arguments with parsed heredocs")
+	})
+
+	t.Run("validateRunHeredocs rejects mismatched chomp and expand", func(t *testing.T) {
+		t.Parallel()
+
+		i := &Interpreter{converter: newTestConverter(t)}
+
+		err := i.validateRunHeredocs(
+			earthfile.Command{
+				Name:     earthfile.CmdRun,
+				Args:     []string{"<<-EOF"},
+				Heredocs: []earthfile.Heredoc{{Name: "EOF", Content: "hi\n", Expand: true}},
+			},
+			[]string{"<<-EOF"},
+			[]string{"<<-EOF"},
+		)
+		require.ErrorContains(t, err, `RUN heredoc declaration "<<-EOF" does not match parsed heredoc`)
+
+		err = i.validateRunHeredocs(
+			earthfile.Command{
+				Name:     earthfile.CmdRun,
+				Args:     []string{"<<'EOF'"},
+				Heredocs: []earthfile.Heredoc{{Name: "EOF", Content: "hi\n", Expand: true}},
+			},
+			[]string{"<<'EOF'"},
+			[]string{"<<'EOF'"},
+		)
+		require.ErrorContains(t, err, `RUN heredoc declaration "<<'EOF'" does not match parsed heredoc`)
+
+		err = i.validateRunHeredocs(
+			earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"--secret", "<<EOF", "cat", "<<'EOF'"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "a\n", Expand: true},
+					{Name: "EOF", Content: "b\n", Expand: false},
+				},
+			},
+			[]string{"--secret", "<<EOF", "cat", "<<'EOF'"},
+			[]string{"cat", "<<'EOF'"},
+		)
+		require.ErrorContains(t, err, `RUN heredoc declaration "<<'EOF'" does not match parsed heredoc`)
 	})
 }
 

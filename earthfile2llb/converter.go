@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 	"uuid"
 
@@ -3066,7 +3067,7 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 
 	if len(opts.Heredocs) == 1 && isBareRunHeredocArg(opts.Args, opts.Heredocs[0].Name) {
 		if summary := summarizeHeredoc(opts.Heredocs[0].Content); summary != "" {
-			commandStr += fmt.Sprintf(" (%s)", summary)
+			commandStr += " (" + summary + ")"
 		}
 	}
 
@@ -4114,7 +4115,12 @@ func (c *Converter) setupLocalHeredocScript(content string) (string, error) {
 
 	if c.opt.CleanCollection != nil {
 		c.opt.CleanCollection.Add(func() error {
-			return os.Remove(tmpPath)
+			err := os.Remove(tmpPath)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+
+			return nil
 		})
 	}
 
@@ -4154,7 +4160,7 @@ func summarizeHeredoc(doc string) string {
 		switch {
 		case r == '\t' || r == '\r':
 			r = ' '
-		case r < 0x20 || r == 0x7f:
+		case unicode.IsControl(r):
 			continue
 		}
 

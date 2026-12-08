@@ -1642,15 +1642,14 @@ func replaceHeredocEscape(str string) string {
 
 	var (
 		sb         strings.Builder
-		inDouble   bool
-		inSingle   bool
+		quote      byte
 		sawExtraLT bool
 	)
 
 	sb.Grow(len(str))
 
 	for i := 0; i < len(str); {
-		if !inDouble && !inSingle && sawExtraLT {
+		if quote == 0 && sawExtraLT {
 			sb.WriteString(replaceEscape(str[i:]))
 
 			break
@@ -1661,7 +1660,7 @@ func replaceHeredocEscape(str string) string {
 		switch {
 		case c == '\\':
 			var n int
-			if inDouble || inSingle {
+			if quote != 0 {
 				n = matchQuotedLineContinuationFrom(str, i)
 			} else {
 				n = matchLineContinuationFrom(str, i)
@@ -1677,7 +1676,7 @@ func replaceHeredocEscape(str string) string {
 
 			i++
 
-			if inSingle {
+			if quote == '\'' {
 				continue
 			}
 
@@ -1691,15 +1690,12 @@ func replaceHeredocEscape(str string) string {
 				i++
 			}
 
-		case c == '"' && !inSingle:
-			inDouble = !inDouble
-
-			sb.WriteByte(c)
-
-			i++
-
-		case c == '\'' && !inDouble:
-			inSingle = !inSingle
+		case (c == '"' || c == '\'') && (quote == 0 || quote == c):
+			if quote == 0 {
+				quote = c
+			} else {
+				quote = 0
+			}
 
 			sb.WriteByte(c)
 

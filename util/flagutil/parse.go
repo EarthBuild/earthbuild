@@ -28,23 +28,17 @@ func ParseArgs(command string, data any, args []string) ([]string, error) {
 	return ParseArgsWithValueModifier(command, data, args, nil)
 }
 
-func isHeredocDecl(arg string) bool {
-	_, ok := earthfile.ParseHeredocDecl(arg)
-	return ok
-}
-
-func atomicArgMatcher(cmdName string) func(string) bool {
-	if earthfile.CanContainHeredoc(earthfile.Cmd(cmdName)) {
-		return isHeredocDecl
-	}
-
-	return nil
-}
-
 // CleanArgs merges quoted and parenthesized tokens in args while keeping
 // heredoc declarations atomic for commands that support heredocs.
 func CleanArgs(cmdName string, args []string) []string {
-	return stringutil.ProcessParamsAndQuotesWithAtomic(args, atomicArgMatcher(cmdName))
+	if !earthfile.CanContainHeredoc(earthfile.Cmd(cmdName)) {
+		return stringutil.ProcessParamsAndQuotes(args)
+	}
+
+	return stringutil.ProcessParamsAndQuotesWithAtomic(args, func(arg string) bool {
+		_, ok := earthfile.ParseHeredocDecl(arg)
+		return ok
+	})
 }
 
 // ParseArgsCleaned parses arguments properly handling quoting rules.
@@ -61,8 +55,10 @@ func ParseArgsWithValueModifierCleaned(
 
 // ParseArgsCleanedSilent parses cleaned command arguments without printing flag
 // errors or help to stderr, preserving valid boolean literals (such as
-// --flag=false) while treating dynamic boolean flag values (such as
-// --flag=$VAR) as flag-present for static AST inspection.
+// --flag=false) while treating dynamic long boolean flag values (such as
+// --flag=$VAR) as flag-present for static AST inspection (such as
+// earthfile2llb.IsBareRunHeredoc). Dynamic-value coercion inherits
+// preprocessArgs behavior and applies only to long boolean flags.
 func ParseArgsCleanedSilent(cmdName string, opts any, args []string) ([]string, error) {
 	return ParseArgsWithValueModifierAndOptions(
 		cmdName,

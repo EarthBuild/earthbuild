@@ -143,3 +143,28 @@ func TestPinsWithNowhereToLiveWriteNothing(t *testing.T) {
 		t.Errorf("it wrote %v into the working directory", names)
 	}
 }
+
+// TestLatestIsNeverRemembered.
+//
+// `latest` is the tag that exists to move, and `FROM alpine` means it without
+// saying so. A window over it is a window over the reference most likely to
+// have changed, so it is asked about every build, window or not.
+func TestLatestIsNeverRemembered(t *testing.T) {
+	t.Parallel()
+
+	pins := image.NewPins(t.TempDir(), time.Hour)
+
+	for _, ref := range []string{"alpine", "alpine:latest", "docker.io/library/alpine:latest", "ghcr.io/o/r"} {
+		pins.Put(ref, "linux/amd64", "alpine@sha256:aaa")
+
+		if _, ok := pins.Get(ref, "linux/amd64"); ok {
+			t.Errorf("%s was answered from the pin cache; it names latest", ref)
+		}
+	}
+
+	pins.Put("alpine:3.22", "linux/amd64", "alpine@sha256:bbb")
+
+	if _, ok := pins.Get("alpine:3.22", "linux/amd64"); !ok {
+		t.Error("a versioned tag was not remembered, so the test above proves nothing")
+	}
+}

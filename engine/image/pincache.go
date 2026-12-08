@@ -24,10 +24,9 @@ import (
 // it is a digest a registry published, so it can be written down.
 //
 // **The window is the whole of the trade.** A tag that moves is not noticed
-// until the pin expires. That is a real change to which image a build gets, so
-// it is off unless a window is asked for, and a stale pin is still strictly
-// better than the alternative when resolution fails - which is to use the
-// reference as written and get no pinning at all.
+// until the pin expires, which changes which image a build gets - so the
+// default is an hour and not forever, and `latest`, the tag that exists to
+// move, is never remembered at all.
 type Pins struct {
 	dir string
 	ttl time.Duration
@@ -51,7 +50,7 @@ func NewPins(dir string, ttl time.Duration) *Pins {
 
 // Get is what this reference resolved to within the window, if anything did.
 func (p *Pins) Get(ref, platform string) (string, bool) {
-	if p == nil || p.ttl <= 0 || p.dir == "" {
+	if p == nil || p.ttl <= 0 || p.dir == "" || namesLatest(ref) {
 		return "", false
 	}
 
@@ -86,7 +85,7 @@ func (p *Pins) Get(ref, platform string) (string, bool) {
 // A pin that could not be written costs the round trip it would have saved next
 // time and nothing else, which is what happened before any of this existed.
 func (p *Pins) Put(ref, platform, to string) {
-	if p == nil || p.ttl <= 0 || p.dir == "" || to == "" {
+	if p == nil || p.ttl <= 0 || p.dir == "" || to == "" || namesLatest(ref) {
 		return
 	}
 
@@ -97,6 +96,15 @@ func (p *Pins) Put(ref, platform, to string) {
 
 	_ = os.WriteFile(p.at(ref, platform),
 		[]byte(to+"\n"+strconv.FormatInt(time.Now().Unix(), 10)+"\n"), 0o600)
+}
+
+// namesLatest reports a reference to `latest`, written or implied. One that
+// cannot be parsed counts too: nothing is remembered about what is not
+// understood.
+func namesLatest(ref string) bool {
+	r, err := ParseRef(ref)
+
+	return err != nil || (r.Digest == "" && r.Tag == "latest")
 }
 
 // at is where one reference's pin lives.
@@ -112,19 +120,28 @@ func (p *Pins) at(ref, platform string) string {
 // EnvPinTTL is how long a resolved reference may be reused without asking the
 // registry again.
 //
-// A Go duration - `5m`, `90s`. Empty, zero, negative or unparseable is off,
-// which is the default: a window is a period during which a tag that has moved
-// is not noticed, and that changes which image a build gets. Nobody should get
-// it without having asked.
+// A Go duration - `5m`, `90s`. Unset or blank is DefaultPinTTL. Zero, negative
+// or unparseable is off: a mistyped setting must not quietly buy a window, nor
+// quietly keep the default one.
 //
-// What it buys: `plan` is 0.664s of a 0.69s no-op build and almost all of it is
-// this (E703).
+// What it buys: of a 0.68s no-change rebuild on three tagged bases, 0.45s was
+// asking whether the tags had moved; with a window it is 0.22s. Kiri Forge,
+// which does not ask, answers in 23ms.
 const EnvPinTTL = "EARTH_PIN_TTL"
+
+// DefaultPinTTL is the window when none is set. Decided 2026-12-08: an hour, and
+// never for `latest` (see namesLatest).
+const DefaultPinTTL = time.Hour
 
 // PinTTLFromEnv reads EnvPinTTL. Anything that is not a positive duration is
 // off, because a mistyped setting must not quietly buy a staleness window.
 func PinTTLFromEnv() time.Duration {
-	d, err := time.ParseDuration(strings.TrimSpace(os.Getenv(EnvPinTTL)))
+	set := strings.TrimSpace(os.Getenv(EnvPinTTL))
+	if set == "" {
+		return DefaultPinTTL
+	}
+
+	d, err := time.ParseDuration(set)
 	if err != nil || d <= 0 {
 		return 0
 	}

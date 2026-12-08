@@ -9,10 +9,11 @@ import (
 
 // TestThePinWindowIsReadFromTheEnvironment.
 //
-// Off unless asked, because a window is a period during which a moved tag is
-// not noticed - which changes which image a build gets, and nobody should get
-// that without having said so. Nonsense reads as off rather than as an error: a
-// mistyped duration must not silently buy a staleness window.
+// An hour unless told otherwise (decided 2026-12-08, after Kiri Forge's
+// no-change rebuild came in at 23ms against our 0.68s, of which 0.45s was
+// asking registries whether tags had moved). `0` is off. Nonsense reads as off
+// rather than as an error: a mistyped duration must not silently buy a window,
+// and must not silently keep the default one either.
 //
 //nolint:paralleltest // t.Setenv, which the runtime refuses in a parallel test
 func TestThePinWindowIsReadFromTheEnvironment(t *testing.T) {
@@ -20,7 +21,8 @@ func TestThePinWindowIsReadFromTheEnvironment(t *testing.T) {
 		set  string
 		want time.Duration
 	}{
-		{"", 0},
+		{"", time.Hour},
+		{"  ", time.Hour},
 		{"0", 0},
 		{"5m", 5 * time.Minute},
 		{"90s", 90 * time.Second},

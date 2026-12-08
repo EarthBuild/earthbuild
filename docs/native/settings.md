@@ -92,10 +92,12 @@ Default: unset, so `~/.docker/config.json`, and no credential where there is no 
 How long a resolved image reference may be reused before the registry is asked
 again. A Go duration.
 
-Default: empty - off. Anything that is not a positive duration is also off.
+Default: unset - one hour. `0` turns it off, and so does anything else that is
+not a positive duration. `latest`, written or implied (`FROM alpine`), is never
+remembered: it is the tag that exists to move.
 
 ```sh
-export EARTH_PIN_TTL=10m
+export EARTH_PIN_TTL=0     # ask the registry about every tag, every build
 ```
 
 Every build resolves each `FROM` tag to a digest before anything runs: one token
@@ -104,8 +106,8 @@ nothing to do that is nearly the whole of it - `plan` is 0.585s of a 0.61s no-op
 `+earthly`. With a ten-minute window the same build is 0.21s.
 
 The window is the trade: a tag that moves is not noticed until it expires, so a
-build can use an image the tag no longer names for up to that long. That is why
-it is off unless asked for. Two things bound the damage: the digest is still
+build can use an image the tag no longer names for up to an hour. Three things
+bound the damage: `latest` is always asked about; the digest is still
 recorded and reported, so the build says which image it used; and CI, where
 freshness matters most, starts with an empty cache on every run and so always
 resolves.

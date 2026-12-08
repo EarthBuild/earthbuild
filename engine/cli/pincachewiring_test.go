@@ -63,7 +63,8 @@ func TestTheResolverIgnoresPinsWhenThereIsNoWindow(t *testing.T) {
 	dir := t.TempDir()
 
 	t.Setenv(envImageCacheDir, dir)
-	t.Setenv(image.EnvPinTTL, "")
+	// `0`, not unset: unset is the default hour since 2026-12-08.
+	t.Setenv(image.EnvPinTTL, "0")
 
 	image.NewPins(dir, time.Hour).Put(ref, exec.DefaultPlatform(),
 		"no-such-registry.invalid/library/thing@sha256:"+

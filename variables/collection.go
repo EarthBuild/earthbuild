@@ -3,6 +3,7 @@ package variables
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -208,18 +209,16 @@ func (c *Collection) SortedOverridingVariables() []string {
 	return c.overriding().Sorted()
 }
 
-func (c *Collection) activeDFEnvs() dfShell.EnvGetter {
-	varMap := c.effective().Map(WithActive())
+type mapEnvGetter map[string]string
 
-	envs := make([]string, 0, len(varMap))
-	for k, v := range varMap {
-		envs = append(envs, k+"="+v)
-	}
-	// Sorted so names that collide case-insensitively (Windows) resolve the same way every run.
-	slices.Sort(envs)
+func (m mapEnvGetter) Get(key string) (string, bool) {
+	v, ok := m[key]
 
-	// EnvsFromSlice keeps the lexer's platform key matching (case-insensitive on Windows).
-	return dfShell.EnvsFromSlice(envs)
+	return v, ok
+}
+
+func (m mapEnvGetter) Keys() []string {
+	return slices.Sorted(maps.Keys(m))
 }
 
 // ExpandOld expands variables within the given word, it does not perform shelling-out.
@@ -230,8 +229,17 @@ func (c *Collection) activeDFEnvs() dfShell.EnvGetter {
 // Converter.ExpandArgs, can then always use Expand.
 func (c *Collection) ExpandOld(word string) string {
 	shlex := dfShell.NewLex('\\')
+	varMap := c.effective().Map(WithActive())
 
-	ret, _, err := shlex.ProcessWord(word, c.activeDFEnvs())
+	envs := make([]string, 0, len(varMap))
+	for k, v := range varMap {
+		envs = append(envs, k+"="+v)
+	}
+	// Sorted so names that collide case-insensitively (Windows) resolve the same way every run.
+	slices.Sort(envs)
+
+	// EnvsFromSlice keeps the lexer's platform key matching (case-insensitive on Windows).
+	ret, _, err := shlex.ProcessWord(word, dfShell.EnvsFromSlice(envs))
 	if err != nil {
 		// No effect if there is an error.
 		return word
@@ -250,12 +258,13 @@ func (c *Collection) Expand(word string, shellOut shell.EvalShellOutFn) (string,
 }
 
 // ExpandHeredoc expands active variables in a COPY heredoc body using
-// Dockerfile heredoc rules (quotes preserved verbatim, no $(...) shell-outs).
+// Dockerfile heredoc rules (quotes preserved verbatim, no $(...) shell-outs,
+// and case-sensitive variable lookup across all host operating systems).
 func (c *Collection) ExpandHeredoc(word string) (string, error) {
 	shlex := dfShell.NewLex('\\')
 	shlex.SkipProcessQuotes = true
 
-	ret, _, err := shlex.ProcessWord(word, c.activeDFEnvs())
+	ret, _, err := shlex.ProcessWord(word, mapEnvGetter(c.effective().Map(WithActive())))
 	if err != nil {
 		return "", err
 	}

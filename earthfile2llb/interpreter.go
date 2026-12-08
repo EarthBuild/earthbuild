@@ -991,11 +991,7 @@ func (i *Interpreter) validateRunHeredocs(cmd earthfile.Command, processed, args
 			continue
 		}
 
-		if heredocIdx >= len(cmd.Heredocs) ||
-			cmd.Heredocs[heredocIdx].Name != decl.Name ||
-			cmd.Heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor ||
-			cmd.Heredocs[heredocIdx].Chomp != decl.Chomp ||
-			cmd.Heredocs[heredocIdx].Expand != decl.Expand {
+		if heredocIdx >= len(cmd.Heredocs) || !cmd.Heredocs[heredocIdx].MatchesDecl(decl) {
 			return i.errorf(cmd.SourceLocation, "RUN heredoc declaration %q does not match parsed heredoc", arg)
 		}
 
@@ -2715,7 +2711,7 @@ func (i *Interpreter) processCopyHeredoc(
 
 	matched, err := earthfile.MatchCopyHeredocs(srcs, destArg, cmd.Heredocs)
 	if err != nil {
-		return i.errorf(cmd.SourceLocation, "%s", err)
+		return i.wrapError(err, cmd.SourceLocation, "invalid COPY heredoc")
 	}
 
 	hasLocalSrcs := len(matched) > len(cmd.Heredocs)

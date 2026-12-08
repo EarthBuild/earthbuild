@@ -717,6 +717,51 @@ func TestLex(t *testing.T) {
 			},
 		},
 		{
+			name:  "heredoc prefix rejected when control byte appears before quote",
+			input: "RUN <<a\x01'b\\'c'\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<a\x01'b\\'c'"),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "heredoc prefix transitions to non-heredoc when control byte appears between quotes",
+			input: "RUN <<'a'\x01'b\\'c'\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'a'\x01'b\\'c'"),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "control byte inside line-continuation comment does not invalidate heredoc prefix",
+			input: "RUN <<'a'\\ # \x01comment\n'b\\'\nbody\nab\\\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'a'\\ # \x01comment\n'b\\'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "heredoc prefix rejected when DEL byte appears before quote",
+			input: "RUN <<a\x7f'b\\'c'\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<a\x7f'b\\'c'"),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
+		{
 			name:  "EOF with extra trailing CR inside CRLF heredoc body does not terminate prematurely",
 			input: "RUN <<EOF\r\nbody\r\nEOF\r\r\nEOF\r\n",
 			want: []item{

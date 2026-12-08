@@ -87,6 +87,14 @@ type Heredoc struct {
 	Expand         bool           `json:"expand,omitzero"`
 }
 
+// MatchesDecl reports whether h has the same declaration metadata as d.
+func (h Heredoc) MatchesDecl(d HeredocDecl) bool {
+	return h.Name == d.Name &&
+		h.FileDescriptor == d.FileDescriptor &&
+		h.Chomp == d.Chomp &&
+		h.Expand == d.Expand
+}
+
 // Command is the AST representation of an Earthfile command.
 type Command struct {
 	Name           Cmd            `json:"name"`
@@ -136,11 +144,7 @@ func MatchCopyHeredocs(srcs []string, dest string, heredocs []Heredoc) ([]CopySo
 			continue
 		}
 
-		if heredocIdx >= len(heredocs) ||
-			heredocs[heredocIdx].Name != decl.Name ||
-			heredocs[heredocIdx].FileDescriptor != decl.FileDescriptor ||
-			heredocs[heredocIdx].Chomp != decl.Chomp ||
-			heredocs[heredocIdx].Expand != decl.Expand {
+		if heredocIdx >= len(heredocs) || !heredocs[heredocIdx].MatchesDecl(decl) {
 			return nil, fmt.Errorf("heredoc declaration %q does not match parsed heredoc", src)
 		}
 

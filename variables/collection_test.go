@@ -175,6 +175,7 @@ func TestCollectionExpandHeredoc(t *testing.T) {
 
 		overriding := variables.NewScope()
 		overriding.Add("FOO", "bar", variables.WithActive())
+		overriding.Add("foo", "lower", variables.WithActive())
 
 		return variables.NewCollection(variables.NewCollectionOpt{
 			PlatformResolver: platutil.NewResolver(specs.Platform{OS: "linux", Architecture: "amd64"}),
@@ -198,6 +199,7 @@ func TestCollectionExpandHeredoc(t *testing.T) {
 		{name: "shell-out syntax stays literal", word: "$(CC) $((1+2))\n", want: "$(CC) $((1+2))\n"},
 		{name: "escaped plus handled via dockerfile rules", word: "\\+foo \\\\+bar\n", want: "+foo \\+bar\n"},
 		{name: "active variable and braced modifier expand", word: "$FOO ${FOO} ${MISSING:-dflt}\n", want: "bar bar dflt\n"},
+		{name: "variable lookup is case-sensitive", word: "$foo $FOO ${foo} ${FOO} $Foo\n", want: "lower bar lower bar \n"},
 		{name: "unset variable expands empty", word: "a$MISSING\n", want: "a\n"},
 		{name: "CRLF preserved", word: "k=$FOO\r\n", want: "k=bar\r\n"},
 		{

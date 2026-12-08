@@ -1547,6 +1547,17 @@ func (l *lexer) shouldMergeHeredocOpSpace() bool {
 	return isHeredocMergeByte(nextByte)
 }
 
+func hasInvalidHeredocDelimByte(s string) bool {
+	for i := range len(s) {
+		b := s[i]
+		if b == '<' || (b < 0x20 && b != '\t') || b == 0x7f {
+			return true
+		}
+	}
+
+	return false
+}
+
 func (l *lexer) inHeredocAtomPrefix() bool {
 	if l.heredocPrefix == heredocPrefixNo {
 		return false
@@ -1556,8 +1567,8 @@ func (l *lexer) inHeredocAtomPrefix() bool {
 		seg := l.input[l.heredocCheckedPos:l.pos]
 		l.heredocCheckedPos = l.pos
 
-		// replaceHeredocEscape strips '<' inside unquoted '#' continuation comments.
-		if strings.IndexByte(seg, '<') >= 0 && strings.IndexByte(replaceHeredocEscape(seg), '<') >= 0 {
+		// replaceHeredocEscape strips line continuations and '<' or control bytes inside unquoted '#' continuation comments.
+		if hasInvalidHeredocDelimByte(seg) && hasInvalidHeredocDelimByte(replaceHeredocEscape(seg)) {
 			l.heredocPrefix = heredocPrefixNo
 
 			return false
@@ -1567,7 +1578,7 @@ func (l *lexer) inHeredocAtomPrefix() bool {
 	}
 
 	if CanContainHeredoc(l.currentCmd) {
-		if _, rem, ok := cleanHeredocAtom(l.input[l.start:l.pos]); ok && !strings.ContainsRune(rem, '<') {
+		if _, rem, ok := cleanHeredocAtom(l.input[l.start:l.pos]); ok && !hasInvalidHeredocDelimByte(rem) {
 			l.heredocPrefix = heredocPrefixYes
 			l.heredocCheckedPos = l.pos
 
@@ -1691,15 +1702,8 @@ func ParseHeredocDecl(src string) (HeredocDecl, bool) {
 	rem, chomp := strings.CutPrefix(rem, "-")
 	rem = strings.TrimLeft(rem, " \t")
 
-	if rem == "" || strings.ContainsRune(rem, '<') {
+	if rem == "" || hasInvalidHeredocDelimByte(rem) {
 		return HeredocDecl{}, false
-	}
-
-	for j := range len(rem) {
-		b := rem[j]
-		if (b < 0x20 && b != '\t') || b == 0x7f {
-			return HeredocDecl{}, false
-		}
 	}
 
 	name, hasQuotes, ok := scanHeredocDelimiter(rem)

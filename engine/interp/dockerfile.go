@@ -197,7 +197,7 @@ func (b *dockerfileBuild) reachedImages(sel instructions.Stage, rs *state) []str
 			return
 		}
 
-		if name != "" && !strings.EqualFold(name, "scratch") {
+		if name != "" && name != "scratch" {
 			images[name] = true
 		}
 	}
@@ -783,8 +783,12 @@ func expandWith(in string, vals map[string]string) string {
 // WORKDIR actually names a variable, and refusing a build that never reads the
 // environment - because a registry was briefly unreachable - would be a refusal
 // about nothing.
+//
+// Scratch declares nothing and no registry holds it, as the Earthfile's FROM
+// already knows (E468): asking cost a token and a 404, or under a rate limit
+// four 429s, on every build.
 func (b *dockerfileBuild) declaredBy(ref string, rs *state) (ImageDeclares, error) {
-	if b.plan.opt.imageEnv == nil {
+	if b.plan.opt.imageEnv == nil || ref == "scratch" {
 		return ImageDeclares{}, nil
 	}
 

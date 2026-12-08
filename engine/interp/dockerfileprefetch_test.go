@@ -73,3 +73,41 @@ main:
 		t.Error("the prefetch came after a base had been resolved, which is the serial walk it exists to avoid")
 	}
 }
+
+// A Dockerfile's `FROM scratch` asks nobody what scratch declares.
+//
+// Scratch is no image: it declares nothing and no registry holds it. The
+// Earthfile's FROM knew (E468), and a Dockerfile stage still asked for its
+// environment - `docker.io/library/scratch:latest`, a token and a manifest
+// that 404s, or under Docker Hub's rate limit four 429s and 1.2s of a 2.7s
+// no-change rebuild.
+func TestADockerfilesScratchStageAsksForNoEnvironment(t *testing.T) {
+	t.Parallel()
+
+	dir := withDockerfile(t, "Dockerfile", "FROM alpine:3.22 AS b\nRUN true\nFROM scratch\nCOPY --from=b /x /x\n")
+
+	var (
+		mu    sync.Mutex
+		asked []string
+	)
+
+	_, err := interp.Build(versioned+`
+main:
+    FROM DOCKERFILE .
+`, testMain, interp.WithContext(dir),
+		interp.WithImageEnv(func(ref, _ string) (interp.ImageDeclares, error) {
+			mu.Lock()
+			defer mu.Unlock()
+
+			asked = append(asked, ref)
+
+			return interp.ImageDeclares{}, nil
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if slices.Contains(asked, "scratch") {
+		t.Errorf("the environment of scratch was asked for (asked: %q); scratch declares nothing", asked)
+	}
+}

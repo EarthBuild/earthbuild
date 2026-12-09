@@ -1244,6 +1244,7 @@ func TestSetupHeredocRun(t *testing.T) {
 	tests := []struct {
 		name            string
 		wantScriptMount string
+		wantSummary     string
 		args            []string
 		entrypoint      []string
 		heredocs        []RunHeredoc
@@ -1255,12 +1256,14 @@ func TestSetupHeredocRun(t *testing.T) {
 			args:          []string{"<<EOF"},
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: "echo hello\n"}},
 			wantFinalArgs: []string{"echo hello\n"},
+			wantSummary:   "echo hello",
 		},
 		{
 			name:          "bare FD 0 heredoc runs inline shell",
 			args:          []string{"0<<EOF"},
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: "echo fd0\n"}},
 			wantFinalArgs: []string{"echo fd0\n"},
+			wantSummary:   "echo fd0",
 		},
 		{
 			name:            "bare shebang heredoc mounts script and keeps WithShell true",
@@ -1268,6 +1271,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: "#!/usr/bin/env python3\nprint('ok')\n"}},
 			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script"},
 			wantScriptMount: "#!/usr/bin/env python3\nprint('ok')\n",
+			wantSummary:     "#!/usr/bin/env python3...",
 		},
 		{
 			name: "bare tab-chomped shebang heredoc chomps before shebang detection",
@@ -1279,6 +1283,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			}},
 			wantFinalArgs:   []string{"/dev/pipes/earth-heredoc-script"},
 			wantScriptMount: "#!/bin/sh\necho chomped\n",
+			wantSummary:     "#!/bin/sh...",
 		},
 		{
 			name:            "bare WithEntrypoint mounts raw script without injecting sh shebang or set -e",
@@ -1288,6 +1293,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: "print('entrypoint')\n"}},
 			wantFinalArgs:   []string{"python3", "-u", "/dev/pipes/earth-heredoc-script"},
 			wantScriptMount: "print('entrypoint')\n",
+			wantSummary:     "print('entrypoint')",
 		},
 		{
 			name:           "bare WithEntrypoint with empty entrypoint and no shebang falls back to inline shell",
@@ -1295,12 +1301,14 @@ func TestSetupHeredocRun(t *testing.T) {
 			withEntrypoint: true,
 			heredocs:       []RunHeredoc{{Name: "EOF", Content: "echo fallback\n"}},
 			wantFinalArgs:  []string{"echo fallback\n"},
+			wantSummary:    "echo fallback",
 		},
 		{
 			name:          "bare CRLF heredoc normalizes line endings without injecting set -e",
 			args:          []string{"<<EOF"},
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: "true\r\n"}},
 			wantFinalArgs: []string{"true\n"},
+			wantSummary:   "true",
 		},
 		{
 			name:            "bare shell heredoc exceeding 32 KiB falls back to mounted script",
@@ -1308,6 +1316,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: bigBody}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
 			wantScriptMount: bigBody,
+			wantSummary:     "echo line...",
 		},
 		{
 			name: "complex interpreter command reconstitutes POSIX heredoc inline",
@@ -1367,6 +1376,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: quoteDenseOverCap}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
 			wantScriptMount: quoteDenseOverCap,
+			wantSummary:     strings.Repeat("'", maxHeredocSummaryRunes) + "...",
 		},
 		{
 			name:            "complex quote-dense heredoc exceeding 32 KiB after shell escaping falls back to mounted script",
@@ -1380,6 +1390,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			args:          []string{"<<EOF"},
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: quoteDenseUnderCap}},
 			wantFinalArgs: []string{quoteDenseUnderCap},
+			wantSummary:   strings.Repeat("'", maxHeredocSummaryRunes) + "...",
 		},
 		{
 			name:          "complex quote-dense heredoc within 32 KiB after shell escaping stays inline",
@@ -1392,6 +1403,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			args:          []string{"<<EOF"},
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: exactBoundaryInline}},
 			wantFinalArgs: []string{exactBoundaryInline},
+			wantSummary:   strings.Repeat("'", maxHeredocSummaryRunes) + "...",
 		},
 		{
 			name:            "bare heredoc 1 byte over 32 KiB post-escape boundary mounts script",
@@ -1399,6 +1411,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: exactBoundaryMounted}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
 			wantScriptMount: exactBoundaryMounted,
+			wantSummary:     strings.Repeat("'", maxHeredocSummaryRunes) + "...",
 		},
 		{
 			name:            "bare heredoc containing embedded NUL byte mounts script",
@@ -1406,6 +1419,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			heredocs:        []RunHeredoc{{Name: "EOF", Content: "echo a\x00b\n"}},
 			wantFinalArgs:   []string{shellPath, "/dev/pipes/earth-heredoc-script"},
 			wantScriptMount: "echo a\x00b\n",
+			wantSummary:     "echo ab",
 		},
 		{
 			name:            "complex heredoc containing embedded NUL byte mounts script",
@@ -1470,12 +1484,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, opts.WithShell)
 			assert.Equal(t, tt.wantFinalArgs, finalArgs)
-
-			if len(tt.heredocs) == 1 && isBareRunHeredocArg(tt.args, tt.heredocs[0]) {
-				assert.Equal(t, summarizeHeredoc(tt.heredocs[0].Content), summary)
-			} else {
-				assert.Empty(t, summary)
-			}
+			assert.Equal(t, tt.wantSummary, summary)
 
 			if tt.wantScriptMount == "" {
 				assert.Empty(t, opts.extraRunOpts)
@@ -1484,6 +1493,60 @@ func TestSetupHeredocRun(t *testing.T) {
 
 			require.Len(t, opts.extraRunOpts, 1)
 			assert.Equal(t, tt.wantScriptMount, extractMountedScriptData(t, opts.extraRunOpts))
+		})
+	}
+}
+
+func TestSetupHeredocRun_InvalidOpts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		args     []string
+		heredocs []RunHeredoc
+	}{
+		{
+			name:     "empty args with non-empty heredocs",
+			args:     nil,
+			heredocs: []RunHeredoc{{Name: "EOF", Content: "echo hi\n"}},
+		},
+		{
+			name:     "empty heredoc delimiter name",
+			args:     []string{"cat", "<<EOF"},
+			heredocs: []RunHeredoc{{Name: "", Content: "hi\n"}},
+		},
+		{
+			name:     "heredoc delimiter name containing LF",
+			args:     []string{"cat", "<<EOF"},
+			heredocs: []RunHeredoc{{Name: "EOF\n", Content: "hi\n"}},
+		},
+		{
+			name:     "heredoc delimiter name containing CR",
+			args:     []string{"cat", "<<EOF"},
+			heredocs: []RunHeredoc{{Name: "EOF\r", Content: "hi\n"}},
+		},
+		{
+			name:     "heredoc delimiter name containing NUL",
+			args:     []string{"cat", "<<EOF"},
+			heredocs: []RunHeredoc{{Name: "EOF\x00", Content: "hi\n"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &Converter{}
+			opts := ConvertRunOpts{
+				Args:     tt.args,
+				Heredocs: tt.heredocs,
+			}
+
+			finalArgs, summary, err := c.setupHeredocRun(&opts, nil)
+			require.Error(t, err)
+			assert.Nil(t, finalArgs)
+			assert.Empty(t, summary)
+			assert.False(t, opts.WithShell)
 		})
 	}
 }
@@ -1499,6 +1562,7 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 		name               string
 		tmpSubdir          string
 		wantFileContent    string
+		wantSummary        string
 		args               []string
 		entrypoint         []string
 		heredocs           []RunHeredoc
@@ -1517,6 +1581,7 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 			useCleanCollection: false,
 			wantLeadingArgs:    []string{"python3"},
 			wantFileContent:    "print('local')\n",
+			wantSummary:        "print('local')",
 			wantQuotedDiffers:  true,
 		},
 		{
@@ -1529,6 +1594,7 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 			useCleanCollection: true,
 			wantLeadingArgs:    []string{"python3"},
 			wantFileContent:    "echo cleaned\n",
+			wantSummary:        "echo cleaned",
 			wantQuotedDiffers:  true,
 		},
 		{
@@ -1539,6 +1605,7 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 			heredocs:           []RunHeredoc{{Name: "EOF", Content: bigBody}},
 			wantLeadingArgs:    []string{shellPath},
 			wantFileContent:    bigBody,
+			wantSummary:        "echo local...",
 			wantQuotedDiffers:  false,
 		},
 		{
@@ -1548,6 +1615,7 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 			useCleanCollection: true,
 			heredocs:           []RunHeredoc{{Name: "EOF", Content: "\t#!/bin/sh\r\n\ttrue\r\n", Chomp: true}},
 			wantFileContent:    "#!/bin/sh\ntrue\n",
+			wantSummary:        "#!/bin/sh...",
 			wantQuotedDiffers:  false,
 		},
 	}
@@ -1576,7 +1644,7 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 			finalArgs, summary, err := c.setupHeredocRun(&opts, tt.entrypoint)
 			require.NoError(t, err)
 			assert.True(t, opts.WithShell)
-			assert.Equal(t, summarizeHeredoc(tt.heredocs[0].Content), summary)
+			assert.Equal(t, tt.wantSummary, summary)
 
 			matches, err := filepath.Glob(filepath.Join(tmpDir, "earth-heredoc-script-*"))
 			require.NoError(t, err)
@@ -1606,6 +1674,51 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("relative TMPDIR canonicalizes temp script path to absolute", func(t *testing.T) {
+		baseDir := t.TempDir()
+		otherDir := t.TempDir()
+		t.Chdir(baseDir)
+
+		wd, err := os.Getwd()
+		require.NoError(t, err)
+
+		require.NoError(t, os.MkdirAll("rel-tmp", 0o750))
+		t.Setenv("TMPDIR", "./rel-tmp")
+
+		cleanColl := cleanup.NewCollection()
+		c := &Converter{
+			opt: ConvertOpt{CleanCollection: cleanColl},
+		}
+		opts := ConvertRunOpts{
+			Args:     []string{"<<EOF"},
+			Heredocs: []RunHeredoc{{Name: "EOF", Content: "#!/bin/sh\necho rel\n"}},
+			Locally:  true,
+		}
+
+		finalArgs, summary, err := c.setupHeredocRun(&opts, nil)
+		require.NoError(t, err)
+		assert.True(t, opts.WithShell)
+		assert.Equal(t, "#!/bin/sh...", summary)
+
+		wantTmpDir := filepath.Join(wd, "rel-tmp")
+		matches, err := filepath.Glob(filepath.Join(wantTmpDir, "earth-heredoc-script-*"))
+		require.NoError(t, err)
+		require.Len(t, matches, 1)
+
+		tmpPath := matches[0]
+
+		t.Cleanup(func() { _ = os.Remove(tmpPath) })
+
+		assert.True(t, filepath.IsAbs(tmpPath))
+		assert.Equal(t, []string{shellescape.Quote(tmpPath)}, finalArgs)
+
+		t.Chdir(otherDir)
+		assert.Empty(t, cleanColl.Close())
+
+		_, statErr := os.Stat(tmpPath)
+		assert.ErrorIs(t, statErr, os.ErrNotExist)
+	})
 }
 
 func TestInternalRun_Heredoc(t *testing.T) {

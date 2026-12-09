@@ -2816,7 +2816,7 @@ func (i *Interpreter) buildCopyHeredocFile(cmd earthfile.Command, h earthfile.He
 	if h.Expand {
 		var expandErr error
 
-		content, expandErr = i.converter.ExpandHeredoc(content)
+		content, expandErr = i.converter.varCollection.ExpandHeredoc(content)
 		if expandErr != nil {
 			return HeredocFile{}, i.wrapError(expandErr, cmd.SourceLocation, "failed to expand heredoc %s", h.Name)
 		}

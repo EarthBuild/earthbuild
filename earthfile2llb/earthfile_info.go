@@ -172,7 +172,7 @@ func IsBareRunHeredoc(cmd earthfile.Command) (bool, error) {
 
 	var opts cmdopts.Run
 
-	args, err := flagutil.ParseArgsCleanedSilent(string(earthfile.CmdRun), &opts, cmd.Args)
+	args, err := flagutil.ParseArgsCleanedStatic(string(earthfile.CmdRun), &opts, cmd.Args)
 	if err != nil {
 		return false, err
 	}

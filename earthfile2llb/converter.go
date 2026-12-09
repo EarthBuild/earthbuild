@@ -2310,11 +2310,6 @@ func (c *Converter) ExpandArgs(
 	})
 }
 
-// ExpandHeredoc expands active variables in a COPY heredoc body using Dockerfile heredoc rules.
-func (c *Converter) ExpandHeredoc(word string) (string, error) {
-	return c.varCollection.ExpandHeredoc(word)
-}
-
 func (c *Converter) absolutizeTarget(
 	fullTargetName string, allowPrivileged bool,
 ) (domain.Target, domain.Target, bool, error) {

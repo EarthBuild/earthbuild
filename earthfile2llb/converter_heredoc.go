@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -391,6 +392,16 @@ func isBareRunHeredocArg(args []string, h RunHeredoc) bool {
 }
 
 func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) ([]string, string, error) {
+	if len(opts.Args) == 0 {
+		return nil, "", errors.New("RUN heredoc requires command arguments")
+	}
+
+	for _, h := range opts.Heredocs {
+		if h.Name == "" || strings.ContainsAny(h.Name, "\n\r\x00") {
+			return nil, "", fmt.Errorf("invalid RUN heredoc delimiter %q", h.Name)
+		}
+	}
+
 	opts.WithShell = true
 
 	var quotedEntrypoint []string
@@ -487,7 +498,16 @@ func (c *Converter) setupLocalHeredocScript(content string) (string, error) {
 		return "", fmt.Errorf("create temp heredoc script: %w", err)
 	}
 
-	tmpPath := tmpFile.Name()
+	rawPath := tmpFile.Name()
+
+	tmpPath, err := filepath.Abs(rawPath)
+	if err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(rawPath)
+
+		return "", fmt.Errorf("resolve temp heredoc script path: %w", err)
+	}
+
 	ok := false
 
 	defer func() {

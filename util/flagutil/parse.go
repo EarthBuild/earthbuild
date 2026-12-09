@@ -53,13 +53,13 @@ func ParseArgsWithValueModifierCleaned(
 	return ParseArgsWithValueModifier(cmdName, opts, CleanArgs(cmdName, args), argumentModFunc)
 }
 
-// ParseArgsCleanedSilent parses cleaned command arguments without printing flag
+// ParseArgsCleanedStatic parses cleaned command arguments for static AST
+// inspection (such as earthfile2llb.IsBareRunHeredoc) without printing flag
 // errors or help to stderr, preserving valid boolean literals (such as
 // --flag=false) while treating dynamic long boolean flag values (such as
-// --flag=$VAR) as flag-present for static AST inspection (such as
-// earthfile2llb.IsBareRunHeredoc). Dynamic-value coercion inherits
+// --flag=$VAR) as flag-present. Dynamic-value coercion inherits
 // preprocessArgs behavior and applies only to long boolean flags.
-func ParseArgsCleanedSilent(cmdName string, opts any, args []string) ([]string, error) {
+func ParseArgsCleanedStatic(cmdName string, opts any, args []string) ([]string, error) {
 	return ParseArgsWithValueModifierAndOptions(
 		cmdName,
 		opts,

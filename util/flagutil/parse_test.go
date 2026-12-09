@@ -499,7 +499,7 @@ func TestCleanArgs(t *testing.T) {
 	}
 }
 
-func TestParseArgsCleanedSilent(t *testing.T) {
+func TestParseArgsCleanedStatic(t *testing.T) {
 	t.Parallel()
 
 	t.Run("dynamic boolean flag treated as present", func(t *testing.T) {
@@ -509,7 +509,7 @@ func TestParseArgsCleanedSilent(t *testing.T) {
 			NoCache bool `long:"no-cache"`
 		}
 
-		args, err := ParseArgsCleanedSilent("RUN", &opts, []string{"--no-cache=$VAR", "<<EOF"})
+		args, err := ParseArgsCleanedStatic("RUN", &opts, []string{"--no-cache=$VAR", "<<EOF"})
 		require.NoError(t, err)
 		assert.True(t, opts.NoCache)
 		assert.Equal(t, []string{"<<EOF"}, args)
@@ -522,7 +522,7 @@ func TestParseArgsCleanedSilent(t *testing.T) {
 			NoCache bool `long:"no-cache"`
 		}
 
-		args, err := ParseArgsCleanedSilent("RUN", &opts, []string{"--no-cache=false", "<<EOF"})
+		args, err := ParseArgsCleanedStatic("RUN", &opts, []string{"--no-cache=false", "<<EOF"})
 		require.NoError(t, err)
 		assert.False(t, opts.NoCache)
 		assert.Equal(t, []string{"<<EOF"}, args)

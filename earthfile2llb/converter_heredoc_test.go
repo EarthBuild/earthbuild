@@ -1441,6 +1441,18 @@ func TestSetupHeredocRun(t *testing.T) {
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: "\thello\n", Chomp: true}},
 			wantFinalArgs: []string{"cat <<-EOF\n\thello\nEOF\n"},
 		},
+		{
+			name:          "mismatched chomp <<-EOF with Chomp false reconstitutes via complex branch",
+			args:          []string{"<<-EOF"},
+			heredocs:      []RunHeredoc{{Name: "EOF", Content: "\techo hi\n", Chomp: false}},
+			wantFinalArgs: []string{"<<-EOF\n\techo hi\nEOF\n"},
+		},
+		{
+			name:          "mismatched chomp <<EOF with Chomp true reconstitutes via complex branch",
+			args:          []string{"<<EOF"},
+			heredocs:      []RunHeredoc{{Name: "EOF", Content: "\techo hi\n", Chomp: true}},
+			wantFinalArgs: []string{"<<EOF\n\techo hi\nEOF\n"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -1459,7 +1471,7 @@ func TestSetupHeredocRun(t *testing.T) {
 			assert.True(t, opts.WithShell)
 			assert.Equal(t, tt.wantFinalArgs, finalArgs)
 
-			if len(tt.heredocs) == 1 && isBareRunHeredocArg(tt.args, tt.heredocs[0].Name) {
+			if len(tt.heredocs) == 1 && isBareRunHeredocArg(tt.args, tt.heredocs[0]) {
 				assert.Equal(t, summarizeHeredoc(tt.heredocs[0].Content), summary)
 			} else {
 				assert.Empty(t, summary)

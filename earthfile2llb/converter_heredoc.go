@@ -385,6 +385,11 @@ func (c *Converter) buildLocalCopyActions(
 	return fa, nil
 }
 
+func isBareRunHeredocArg(args []string, h RunHeredoc) bool {
+	decl, ok := parseBareRunHeredocDecl(args, h.Name)
+	return ok && decl.Chomp == h.Chomp
+}
+
 func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) ([]string, string, error) {
 	opts.WithShell = true
 
@@ -396,7 +401,7 @@ func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) (
 		}
 	}
 
-	if len(opts.Heredocs) == 1 && isBareRunHeredocArg(opts.Args, opts.Heredocs[0].Name) {
+	if len(opts.Heredocs) == 1 && isBareRunHeredocArg(opts.Args, opts.Heredocs[0]) {
 		finalArgs, err := c.setupBareHeredocRun(opts, quotedEntrypoint)
 		if err != nil {
 			return nil, "", err

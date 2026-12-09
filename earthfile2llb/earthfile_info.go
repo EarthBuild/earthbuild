@@ -194,8 +194,3 @@ func parseBareRunHeredocDecl(args []string, wantName string) (earthfile.HeredocD
 
 	return decl, true
 }
-
-func isBareRunHeredocArg(args []string, wantName string) bool {
-	_, ok := parseBareRunHeredocDecl(args, wantName)
-	return ok
-}

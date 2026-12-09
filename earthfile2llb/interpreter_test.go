@@ -1,6 +1,7 @@
 package earthfile2llb
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -1081,4 +1082,99 @@ EOF
 	require.Len(t, ops.mkfiles, 2)
 	assert.Equal(t, []byte("env=hello arg=build let=\"updated\" raw=$(echo hi)\n"), ops.mkfiles[0].GetData())
 	assert.Equal(t, []byte("env=$GREETING arg=$KIND let=\"$target\"\n"), ops.mkfiles[1].GetData())
+}
+
+func TestCopyHeredoc_ChmodBounds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		chmod          string
+		wantErrContain string
+		wantMode       int32
+	}{
+		{
+			name:     "valid 0644",
+			chmod:    "0644",
+			wantMode: 0o644,
+		},
+		{
+			name:     "valid leading zeros 0000755",
+			chmod:    "0000755",
+			wantMode: 0o755,
+		},
+		{
+			name:     "valid max mode 07777",
+			chmod:    "07777",
+			wantMode: 0o7777,
+		},
+		{
+			name:     "valid zero mode",
+			chmod:    "0",
+			wantMode: 0,
+		},
+		{
+			name:           "invalid mode 10000",
+			chmod:          "10000",
+			wantErrContain: "must be between 0 and 07777",
+		},
+		{
+			name:           "invalid file type bits 0100000",
+			chmod:          "0100000",
+			wantErrContain: "must be between 0 and 07777",
+		},
+		{
+			name:           "invalid large octal 20000000000",
+			chmod:          "20000000000",
+			wantErrContain: "must be between 0 and 07777",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			efSrc := fmt.Sprintf("VERSION 0.8\nFROM scratch\nCOPY --chmod=%s <<EOF /out.txt\nhello\nEOF\n", tt.chmod)
+
+			ef, err := earthfile.Parse("Earthfile", efSrc)
+			require.NoError(t, err)
+
+			ftrs, _, err := features.Get(ef.Version)
+			require.NoError(t, err)
+
+			_, err = ftrs.ProcessFlags()
+			require.NoError(t, err)
+
+			c := newTestConverter(t)
+			c.ftrs = ftrs
+			c.opt.Features = ftrs
+			c.varCollection = variables.NewCollection(variables.NewCollectionOpt{
+				PlatformResolver: c.platr,
+				OverridingVars:   variables.NewScope(),
+				Features:         ftrs,
+				Target:           c.target,
+			})
+
+			interp := newInterpreter(
+				c,
+				domain.Target{LocalPath: ".", Target: earthfile.TargetBase},
+				true,
+				false,
+				c.opt.Log,
+				nil,
+			)
+
+			err = interp.Run(t.Context(), ef)
+			if tt.wantErrContain != "" {
+				require.ErrorContains(t, err, tt.wantErrContain)
+				return
+			}
+
+			require.NoError(t, err)
+
+			ops := marshalStateOps(t, c.mts.Final.MainState)
+			require.Len(t, ops.copies, 1)
+			assert.Equal(t, tt.wantMode, ops.copies[0].GetMode())
+		})
+	}
 }

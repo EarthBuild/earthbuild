@@ -1442,12 +1442,12 @@ func TestSetupHeredocRun(t *testing.T) {
 		},
 		{
 			name: "multi-heredoc with empty first body omits extra blank line before first delimiter",
-			args: []string{"cat", "<<EOF1;", "cat", "<<EOF2"},
+			args: []string{"cat", "<<EOF1", ";", "cat", "<<EOF2"},
 			heredocs: []RunHeredoc{
 				{Name: "EOF1", Content: ""},
 				{Name: "EOF2", Content: "hi\n"},
 			},
-			wantFinalArgs: []string{"cat <<EOF1; cat <<EOF2\nEOF1\nhi\nEOF2\n"},
+			wantFinalArgs: []string{"cat <<EOF1 ; cat <<EOF2\nEOF1\nhi\nEOF2\n"},
 		},
 		{
 			name:          "complex chomped heredoc preserves raw leading tabs for shell chomp",

@@ -2688,6 +2688,10 @@ func (i *Interpreter) parseCopyChmod(
 		return nil, i.wrapError(err, cmd.SourceLocation, "failed to parse COPY chmod: %v", chmodFlag)
 	}
 
+	if mask > 0o7777 {
+		return nil, i.errorf(cmd.SourceLocation, "invalid COPY chmod %q: mode must be between 0 and 07777", expandedMode)
+	}
+
 	mode := os.FileMode(uint32(mask))
 
 	return &mode, nil

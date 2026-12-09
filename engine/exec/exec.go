@@ -2238,7 +2238,20 @@ func localContextRefusal() error {
 // Both ends resolved, for the reason resolveContext gives: on macOS a root under
 // /var is /private/var once followed. A path that does not resolve is left to
 // the stat after this, which says what is missing.
+//
+// **And both made absolute first.** A context of `.` - a build run from its
+// Earthfile's own directory - put `out` against the prefix `./`, which no
+// cleaned path carries, so every LOCALLY `SAVE ARTIFACT` there was refused as
+// leaving the context through a symlink that did not exist.
 func insideContext(root, src string) error {
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+
+	if abs, err := filepath.Abs(src); err == nil {
+		src = abs
+	}
+
 	base, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		base = root

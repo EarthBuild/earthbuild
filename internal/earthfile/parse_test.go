@@ -2522,9 +2522,100 @@ EOF1
 	EOF2
 `)
 
-	f.Fuzz(func(_ *testing.T, input string) {
-		_, _ = Parse("Earthfile", input)
+	f.Fuzz(func(t *testing.T, input string) {
+		ef, err := Parse("Earthfile", input)
+		if err != nil {
+			return
+		}
+
+		assertBlockHeredocInvariants(t, ef.BaseRecipe)
+
+		for _, target := range ef.Targets {
+			assertBlockHeredocInvariants(t, target.Recipe)
+		}
+
+		for _, fn := range ef.Functions {
+			assertBlockHeredocInvariants(t, fn.Recipe)
+		}
 	})
+}
+
+func assertBlockHeredocInvariants(t *testing.T, block Block) {
+	t.Helper()
+
+	for _, stmt := range block {
+		if stmt.Command != nil {
+			assertCommandHeredocInvariants(t, stmt.Command)
+		}
+
+		if stmt.With != nil {
+			cmd := stmt.With.Command
+			assertCommandHeredocInvariants(t, &cmd)
+			assertBlockHeredocInvariants(t, stmt.With.Body)
+		}
+
+		if stmt.If != nil {
+			assertBlockHeredocInvariants(t, stmt.If.IfBody)
+
+			for _, ei := range stmt.If.ElseIf {
+				assertBlockHeredocInvariants(t, ei.Body)
+			}
+
+			if stmt.If.ElseBody != nil {
+				assertBlockHeredocInvariants(t, *stmt.If.ElseBody)
+			}
+		}
+
+		if stmt.Try != nil {
+			assertBlockHeredocInvariants(t, stmt.Try.TryBody)
+
+			if stmt.Try.CatchBody != nil {
+				assertBlockHeredocInvariants(t, *stmt.Try.CatchBody)
+			}
+
+			if stmt.Try.FinallyBody != nil {
+				assertBlockHeredocInvariants(t, *stmt.Try.FinallyBody)
+			}
+		}
+
+		if stmt.For != nil {
+			assertBlockHeredocInvariants(t, stmt.For.Body)
+		}
+
+		if stmt.Wait != nil {
+			assertBlockHeredocInvariants(t, stmt.Wait.Body)
+		}
+	}
+}
+
+func assertCommandHeredocInvariants(t *testing.T, cmd *Command) {
+	t.Helper()
+
+	if !CanContainHeredoc(cmd.Name) || cmd.ExecMode {
+		assert.Empty(t, cmd.Heredocs)
+
+		return
+	}
+
+	var decls []HeredocDecl
+
+	for _, arg := range cmd.Args {
+		if decl, ok := ParseHeredocDecl(arg); ok {
+			decls = append(decls, decl)
+		}
+	}
+
+	require.Len(t, cmd.Heredocs, len(decls))
+
+	for i, decl := range decls {
+		assert.True(t, cmd.Heredocs[i].MatchesDecl(decl))
+	}
+
+	if cmd.Name == CmdCopy && len(cmd.Heredocs) > 0 {
+		require.NotEmpty(t, cmd.Args)
+		_, lastIsDecl := ParseHeredocDecl(cmd.Args[len(cmd.Args)-1])
+		assert.False(t, lastIsDecl)
+	}
 }
 
 func BenchmarkParse(b *testing.B) {

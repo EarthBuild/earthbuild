@@ -270,19 +270,6 @@ func TestNormalizeHeredocFilePath(t *testing.T) {
 	}
 }
 
-func hasWildcardsForTest(name string) bool {
-	for i := 0; i < len(name); i++ {
-		switch name[i] {
-		case '\\':
-			i++
-		case '*', '?', '[':
-			return true
-		}
-	}
-
-	return false
-}
-
 // splitWildcardsForTest mirrors github.com/tonistiigi/fsutil/copy.ResolveWildcards
 // because importing fsutil/copy directly would add transitive dependency
 // github.com/tonistiigi/dchapes-mode to go.mod.
@@ -299,7 +286,7 @@ func splitWildcardsForTest(src string) (d1, d2 string) {
 			continue
 		}
 
-		if !found && hasWildcardsForTest(part) {
+		if !found && containsWildcards(part) {
 			found = true
 		}
 
@@ -1467,10 +1454,16 @@ func TestSetupHeredocRun(t *testing.T) {
 				WithEntrypoint: tt.withEntrypoint,
 			}
 
-			finalArgs, err := c.setupHeredocRun(&opts, tt.entrypoint)
+			finalArgs, summary, err := c.setupHeredocRun(&opts, tt.entrypoint)
 			require.NoError(t, err)
 			assert.True(t, opts.WithShell)
 			assert.Equal(t, tt.wantFinalArgs, finalArgs)
+
+			if len(tt.heredocs) == 1 && isBareRunHeredocArg(tt.args, tt.heredocs[0].Name) {
+				assert.Equal(t, summarizeHeredoc(tt.heredocs[0].Content), summary)
+			} else {
+				assert.Empty(t, summary)
+			}
 
 			if tt.wantScriptMount == "" {
 				assert.Empty(t, opts.extraRunOpts)
@@ -1568,9 +1561,10 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 				WithEntrypoint: tt.withEntrypoint,
 			}
 
-			finalArgs, err := c.setupHeredocRun(&opts, tt.entrypoint)
+			finalArgs, summary, err := c.setupHeredocRun(&opts, tt.entrypoint)
 			require.NoError(t, err)
 			assert.True(t, opts.WithShell)
+			assert.Equal(t, summarizeHeredoc(tt.heredocs[0].Content), summary)
 
 			matches, err := filepath.Glob(filepath.Join(tmpDir, "earth-heredoc-script-*"))
 			require.NoError(t, err)

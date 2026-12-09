@@ -257,7 +257,8 @@ heredoc-unquoted-escape = "\" ( %x09 / %x20-22 / %x24-3B / %x3D-7E / %x80-10FFFF
                        ; lexed as a line-continuation; "\" followed by *WSP "#"
                        ; before bare CR or EOF is rejected as an invalid delimiter;
                        ; "\" followed by 1*WSP at EOF (without "#") escapes one
-                       ; space/tab.
+                       ; space/tab when attached to an atom, or is ignored as a
+                       ; trailing continuation after WSP.
 
 heredoc-quoted-continuation = "\" *WSP [ CR ] LF *WSP
                        ; Quoted line continuations allow only optional

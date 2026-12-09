@@ -578,6 +578,7 @@ func inspectCommand(cmd *earthfile.Command, refs map[string]bool) {
 }
 
 func scanHeredocVarRefs(cmd *earthfile.Command, refs map[string]bool) {
+	// Bare RUN <<'EOF' runs directly in /bin/sh, where variables expand regardless of delimiter quoting.
 	if cmd.Name == earthfile.CmdRun && len(cmd.Heredocs) == 1 && !cmd.Heredocs[0].Expand {
 		isBare, err := earthfile2llb.IsBareRunHeredoc(*cmd)
 		if err != nil || isBare {

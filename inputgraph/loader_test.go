@@ -2,6 +2,7 @@ package inputgraph
 
 import (
 	"encoding/hex"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -370,7 +371,7 @@ func Test_handleCopy_Heredoc(t *testing.T) {
 func hashEarthfileTarget(t *testing.T, dir string) string {
 	t.Helper()
 
-	cons := conslogging.New(os.Stderr, &sync.Mutex{}, 0, conslogging.Info, false)
+	cons := conslogging.New(io.Discard, &sync.Mutex{}, 0, conslogging.Info, false)
 	hash, _, err := HashTarget(t.Context(), HashOpt{
 		Log: cons,
 		Target: domain.Target{
@@ -989,7 +990,7 @@ EOF
 				require.NoError(t, os.WriteFile(filepath.Join(dir, relPath), []byte(content), 0o600))
 			}
 
-			cons := conslogging.New(os.Stderr, &sync.Mutex{}, 0, conslogging.Info, false)
+			cons := conslogging.New(io.Discard, &sync.Mutex{}, 0, conslogging.Info, false)
 			_, _, err := HashTarget(t.Context(), HashOpt{
 				Log: cons,
 				Target: domain.Target{

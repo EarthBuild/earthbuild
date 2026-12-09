@@ -2643,10 +2643,12 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 
 	finalArgs := opts.Args
 
+	var heredocSummary string
+
 	if len(opts.Heredocs) > 0 {
 		var err error
 
-		finalArgs, err = c.setupHeredocRun(&opts, c.mts.Final.MainImage.Config.Entrypoint)
+		finalArgs, heredocSummary, err = c.setupHeredocRun(&opts, c.mts.Final.MainImage.Config.Entrypoint)
 		if err != nil {
 			return pllb.State{}, err
 		}
@@ -2697,10 +2699,8 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 		strings.Join(opts.Args, " "),
 	)
 
-	if len(opts.Heredocs) == 1 && isBareRunHeredocArg(opts.Args, opts.Heredocs[0].Name) {
-		if summary := summarizeHeredoc(opts.Heredocs[0].Content); summary != "" {
-			commandStr += " (" + summary + ")"
-		}
+	if heredocSummary != "" {
+		commandStr += " (" + heredocSummary + ")"
 	}
 
 	prefix, _, err := c.newVertexMeta(ctx, opts.Locally, isInteractive, false, opts.Secrets)

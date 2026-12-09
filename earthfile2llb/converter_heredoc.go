@@ -30,6 +30,7 @@ func fitsInlineHeredoc(script string) bool {
 		len(script)+4*strings.Count(script, "'") <= maxInlineHeredocBytes
 }
 
+// defaultCopyTs matches util/llbutil's deterministic COPY timestamp.
 var defaultCopyTs = time.Date(2020, 4, 16, 12, 0, 0, 0, time.UTC)
 
 // HeredocFile represents an inline heredoc file to be copied.
@@ -102,6 +103,10 @@ func buildHeredocSourceState(files []HeredocFile) (pllb.State, []string, error) 
 		_, parentAlreadyCreated := seenDirs[parentDir]
 
 		for dir := parentDir; dir != "/"; dir = path.Dir(dir) {
+			if _, seen := seenDirs[dir]; seen {
+				break
+			}
+
 			if _, isFile := seenFiles[dir]; isFile {
 				return pllb.State{}, nil, fmt.Errorf("conflicting heredoc file and directory path %q", dir)
 			}
@@ -178,11 +183,9 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 	var fa *pllb.FileAction
 
 	if len(opts.LocalSrcs) > 0 {
-		var localErr error
-
-		fa, localErr = c.buildLocalCopyActions(opts, destAdjusted, baseCopyOpts)
-		if localErr != nil {
-			return localErr
+		fa, err = c.buildLocalCopyActions(opts, destAdjusted, baseCopyOpts)
+		if err != nil {
+			return err
 		}
 	}
 
@@ -558,7 +561,7 @@ func setupContainerHeredocScript(opts *ConvertRunOpts, content string) string {
 	)
 	scriptPath := "/dev/pipes/" + scriptName
 	mount := pllb.AddMount("/dev/pipes", mountState, llb.Readonly)
-	opts.extraRunOpts = append(opts.extraRunOpts, mount)
+	opts.extraRunOpts = append(slices.Clip(opts.extraRunOpts), mount)
 
 	return scriptPath
 }

@@ -26,6 +26,8 @@ all:
     BUILD +test-run-heredoc-flags
     BUILD +test-run-heredoc-entrypoint
     BUILD +test-run-heredoc-mounted-script
+    BUILD +test-heredoc-empty-body
+    BUILD +test-function-heredoc
     BUILD +test-with-docker-heredoc
 
 test-run-heredoc:
@@ -218,6 +220,11 @@ test-copy-heredoc-tab-chomp:
 	line 2
 EOF
     RUN test "$(cat ./tab-chomped.txt | tr '\n' ' ')" = "line 1 line 2 "
+    COPY <<EOF ./tab-preserved.txt
+	line 1
+	line 2
+EOF
+    RUN test "$(cat ./tab-preserved.txt)" = "$(printf '\tline 1\n\tline 2')"
 
 test-copy-chained-heredocs:
     RUN mkdir -p ./chained/
@@ -370,3 +377,26 @@ test "$0" = "/dev/pipes/earth-heredoc-script"
 echo "mounted ok" > ./mounted.txt
 EOF
     RUN test "$(cat ./mounted.txt)" = "mounted ok"
+
+test-heredoc-empty-body:
+    RUN <<EOF
+EOF
+    COPY <<EOF ./empty.txt
+EOF
+    RUN test -f ./empty.txt && test ! -s ./empty.txt
+
+test-function-heredoc:
+    DO +WRITE_AND_RUN --MSG="from-func"
+    RUN test "$(cat ./func-copy.txt)" = "msg=from-func"
+    RUN test "$(cat ./func-run.txt)" = "ran=from-func"
+
+WRITE_AND_RUN:
+    FUNCTION
+    ARG --required MSG
+    COPY <<EOF ./func-copy.txt
+msg=$MSG
+EOF
+    RUN <<EOF
+set -e
+echo "ran=$MSG" > ./func-run.txt
+EOF

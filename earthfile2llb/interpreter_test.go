@@ -22,7 +22,7 @@ func TestHandleRun_Heredocs(t *testing.T) {
 		t.Parallel()
 
 		c := newTestConverter(t)
-		i := &Interpreter{converter: c}
+		i := &Interpreter{converter: c, log: c.opt.Log}
 		cmd := earthfile.Command{
 			Name: earthfile.CmdRun,
 			Args: []string{"cat", "<<EOF1", ";", "cat", "<<EOF2"},
@@ -50,7 +50,7 @@ func TestHandleRun_Heredocs(t *testing.T) {
 		_, _, err := c.varCollection.DeclareVar("MSG", variables.AsArg(), variables.WithValue("hi"))
 		require.NoError(t, err)
 
-		i := &Interpreter{converter: c}
+		i := &Interpreter{converter: c, log: c.opt.Log}
 		cmd := earthfile.Command{
 			Name: earthfile.CmdRun,
 			Args: []string{"<<EOF"},
@@ -102,6 +102,7 @@ func TestHandleRun_Heredocs(t *testing.T) {
 				c := newTestConverter(t)
 				i := &Interpreter{
 					converter:       c,
+					log:             c.opt.Log,
 					allowPrivileged: tt.allowPrivileged,
 					pushOnlyAllowed: tt.pushOnlyAllowed,
 				}
@@ -426,7 +427,7 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 			c.buildContextFactory = llbfactory.Local("context")
 			c.opt.LocalStateCache = NewSharedLocalStateCache()
 
-			i := &Interpreter{converter: c, local: tt.local}
+			i := &Interpreter{converter: c, local: tt.local, log: c.opt.Log}
 			cmd := earthfile.Command{
 				Name:     earthfile.CmdCopy,
 				Args:     tt.args,
@@ -545,7 +546,7 @@ func TestProcessCopyHeredoc_PreservesCRLF(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			i := &Interpreter{converter: c}
+			i := &Interpreter{converter: c, log: c.opt.Log}
 			cmd := earthfile.Command{
 				Name:     earthfile.CmdCopy,
 				Args:     []string{tt.decl, "/etc/app.conf"},
@@ -857,7 +858,8 @@ func TestValidateRunHeredocs_AlignmentErrors(t *testing.T) {
 	t.Run("validateRunHeredocs returns alignment error on mismatched processed args", func(t *testing.T) {
 		t.Parallel()
 
-		i := &Interpreter{converter: newTestConverter(t)}
+		c := newTestConverter(t)
+		i := &Interpreter{converter: c, log: c.opt.Log}
 		cmd := earthfile.Command{
 			Name: earthfile.CmdRun,
 			Args: []string{"--no-cache", "<<EOF"},
@@ -876,7 +878,8 @@ func TestValidateRunHeredocs_AlignmentErrors(t *testing.T) {
 	t.Run("validateRunHeredocs rejects mismatched chomp and expand", func(t *testing.T) {
 		t.Parallel()
 
-		i := &Interpreter{converter: newTestConverter(t)}
+		c := newTestConverter(t)
+		i := &Interpreter{converter: c, log: c.opt.Log}
 
 		err := i.validateRunHeredocs(
 			earthfile.Command{
@@ -1026,4 +1029,56 @@ END
 	assert.True(t, c.opt.LocalArtifactWhiteList.Exists("out/data"))
 	require.Len(t, c.mts.Final.SeparateArtifactsState, 1)
 	require.Len(t, c.mts.Final.WaitItems, 1)
+}
+
+func TestCopyHeredoc_EnvLetSetExpansion(t *testing.T) {
+	t.Parallel()
+
+	const efSrc = `VERSION 0.8
+FROM scratch
+ENV GREETING=hello
+ARG KIND=build
+LET target = initial
+SET target = updated
+COPY <<EOF /expanded.txt
+env=$GREETING arg=$KIND let="$target" raw=$(echo hi)
+EOF
+COPY <<'EOF' /literal.txt
+env=$GREETING arg=$KIND let="$target"
+EOF
+`
+
+	ef, err := earthfile.Parse("Earthfile", efSrc)
+	require.NoError(t, err)
+
+	ftrs, _, err := features.Get(ef.Version)
+	require.NoError(t, err)
+
+	_, err = ftrs.ProcessFlags()
+	require.NoError(t, err)
+
+	c := newTestConverter(t)
+	c.ftrs = ftrs
+	c.opt.Features = ftrs
+	c.varCollection = variables.NewCollection(variables.NewCollectionOpt{
+		PlatformResolver: c.platr,
+		OverridingVars:   variables.NewScope(),
+		Features:         ftrs,
+		Target:           c.target,
+	})
+
+	interp := newInterpreter(
+		c,
+		domain.Target{LocalPath: ".", Target: earthfile.TargetBase},
+		true,
+		false,
+		c.opt.Log,
+		nil,
+	)
+	require.NoError(t, interp.Run(t.Context(), ef))
+
+	ops := marshalStateOps(t, c.mts.Final.MainState)
+	require.Len(t, ops.mkfiles, 2)
+	assert.Equal(t, []byte("env=hello arg=build let=\"updated\" raw=$(echo hi)\n"), ops.mkfiles[0].GetData())
+	assert.Equal(t, []byte("env=$GREETING arg=$KIND let=\"$target\"\n"), ops.mkfiles[1].GetData())
 }

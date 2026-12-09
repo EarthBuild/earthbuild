@@ -195,6 +195,9 @@ promote-to-dockerhub:
     END
     # ghcr.io/earthbuild/earthbuild:8f307bf7 -> docker.io/earthbuild/earthbuild:${RELEASE_TAG}
     BUILD +copy-img-to-dockerhub --IMG_NAME="earthbuild" --SRC_TAG="${COMMIT_SHA_SHORT}" --RELEASE_TAG="${RELEASE_TAG}"
+    IF [ "$PUSH_LATEST_TAG" == "true" ]
+        BUILD +copy-img-to-dockerhub --IMG_NAME="earthbuild" --SRC_TAG="${COMMIT_SHA_SHORT}" --RELEASE_TAG="latest"
+    END
 
 # Copy staging buildkitd from GHCR to DockerHub for staging releases
 # This is called during CI staging builds to make the buildkitd image available on DockerHub

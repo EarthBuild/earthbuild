@@ -134,7 +134,7 @@ func entriesFromTarKeeping(r io.Reader, keep *keeper, bodies map[ir.NodeID][]byt
 			return nil, fmt.Errorf("read the layer archive: %w", err)
 		}
 
-		name, err := containedName(h.Name)
+		name, err := containedName(rootedName(h.Name))
 		if err != nil {
 			return nil, err
 		}
@@ -502,6 +502,22 @@ func containedName(name string) (string, error) {
 	}
 
 	return clean, nil
+}
+
+// rootedName is an absolute entry name made relative, as the unpacker does
+// (image.unpackInto): `/var` is `var`, and cleaned while still absolute so
+// `/../x` is `x`. The two must agree, or a layer the unpacker builds is one
+// this reader cannot name. A link's target is not rooted, there or here.
+func rootedName(name string) string {
+	if !strings.HasPrefix(name, "/") {
+		return name
+	}
+
+	if rel := strings.TrimPrefix(path.Clean(name), "/"); rel != "" {
+		return rel
+	}
+
+	return "."
 }
 
 // isDir reports whether an entry is a directory, by the same reading of the mode

@@ -472,7 +472,7 @@ func TestLinkedNamesShareWhatTheInodeEndsUpWith(t *testing.T) {
 func TestAnArchiveThatCannotBeUnpackedIsNotDescribed(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"../escape", "/etc/passwd", "usr/../../out", ""} {
+	for _, name := range []string{"../escape", "usr/../../out", ""} {
 		var buf bytes.Buffer
 
 		tw := tar.NewWriter(&buf)
@@ -508,6 +508,60 @@ func TestAnArchiveThatCannotBeUnpackedIsNotDescribed(t *testing.T) {
 			t.Errorf("%q cannot be unpacked and was described anyway:"+
 				"\n  a manifest for a layer that could never exist", name)
 		}
+	}
+}
+
+// **An absolute entry is described where the unpacker puts it.** The unpacker
+// roots `/etc/passwd` at `<root>/etc/passwd`, as containerd does, because
+// ko-built images ship such names (`grpc-health-probe`'s `/var`). A reader that
+// still refused it named no layer for a tree that exists, so the fleet could
+// never serve one.
+func TestAnAbsoluteEntryIsDescribedWhereTheUnpackerPutsIt(t *testing.T) {
+	t.Parallel()
+
+	archive := func(name string) []byte {
+		var buf bytes.Buffer
+
+		tw := tar.NewWriter(&buf)
+
+		err := tw.WriteHeader(&tar.Header{
+			Typeflag: tar.TypeReg, Name: name, Mode: 0o644,
+			Size: 2, ModTime: time.Unix(1700000000, 0),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = tw.Write([]byte("hi"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		err = tw.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return buf.Bytes()
+	}
+
+	_, err := image.UnpackApart(bytes.NewReader(archive("/etc/passwd")), t.TempDir())
+	if err != nil {
+		t.Fatalf("the unpacker refuses an absolute entry, so this test no longer describes it: %v", err)
+	}
+
+	got, err := layer.ManifestFromTar(bytes.NewReader(archive("/etc/passwd")))
+	if err != nil {
+		t.Fatalf("an entry the unpacker places was not described: %v", err)
+	}
+
+	want, err := layer.ManifestFromTar(bytes.NewReader(archive("etc/passwd")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(got, want) {
+		t.Errorf("/etc/passwd was described somewhere other than etc/passwd, where it is unpacked")
 	}
 }
 

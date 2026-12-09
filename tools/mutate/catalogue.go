@@ -1383,8 +1383,8 @@ var Mutants = []Mutant{
 	{
 		Name:        "guest: a directory observed without its listing (E794)",
 		File:        "engine/guest/sightings.go",
-		Anchor:      "\t\t\t\tw.list(p, listing)",
-		Replacement: "\t\t\t\t_ = listing",
+		Anchor:      "\t\t\t\tw.list(p, got.listing)",
+		Replacement: "\t\t\t\t_ = got.listing",
 		Package:     "./engine/guest/",
 	},
 	{

@@ -307,6 +307,12 @@ sub/app.conf
     RUN test "$(cat /nested-chmod/sub/app.conf)" = "nested=1"
     RUN test "$(stat -c '%a' /nested-chmod/sub/app.conf)" = "600"
     RUN test "$(stat -c '%a' /nested-chmod/sub)" = "755"
+    COPY --chmod 600 <<sub/app.conf /nested-chmod-new/
+nested=1
+sub/app.conf
+    RUN test "$(cat /nested-chmod-new/sub/app.conf)" = "nested=1"
+    RUN test "$(stat -c '%a' /nested-chmod-new/sub/app.conf)" = "600"
+    RUN test "$(stat -c '%a' /nested-chmod-new/sub)" = "755"
 
 test-run-heredoc-entrypoint:
     ENTRYPOINT ["/bin/sh"]

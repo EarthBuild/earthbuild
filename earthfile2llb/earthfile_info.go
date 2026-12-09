@@ -177,18 +177,18 @@ func IsBareRunHeredoc(cmd earthfile.Command) (bool, error) {
 		return false, err
 	}
 
-	decl, ok := parseBareRunHeredocDecl(args, cmd.Heredocs[0].Name)
+	decl, ok := parseBareRunHeredocDecl(args)
 
 	return ok && cmd.Heredocs[0].MatchesDecl(decl), nil
 }
 
-func parseBareRunHeredocDecl(args []string, wantName string) (earthfile.HeredocDecl, bool) {
+func parseBareRunHeredocDecl(args []string) (earthfile.HeredocDecl, bool) {
 	if len(args) != 1 {
 		return earthfile.HeredocDecl{}, false
 	}
 
 	decl, ok := earthfile.ParseHeredocDecl(args[0])
-	if !ok || decl.FileDescriptor != 0 || decl.Name != wantName {
+	if !ok || decl.FileDescriptor != 0 {
 		return earthfile.HeredocDecl{}, false
 	}
 

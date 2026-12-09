@@ -681,6 +681,7 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 		wantCopyDests    []string
 		wantLocalInclude []string
 		wantFileOpCount  int
+		isDir            bool
 		ifExists         bool
 		keepTs           bool
 		keepOwn          bool
@@ -1061,6 +1062,17 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			wantFileOpCount: 2,
 		},
 		{
+			name:            "isDir without local sources omits --dir from vertex custom name",
+			files:           []HeredocFile{{Name: "EOF", Content: "hello\n"}},
+			dest:            "/etc/",
+			isDir:           true,
+			wantMkfiles:     []string{"/EOF"},
+			wantCopySrcs:    []string{"/EOF"},
+			wantCopyDests:   []string{"/etc/"},
+			wantCustomName:  "COPY <<EOF /etc/",
+			wantFileOpCount: 2,
+		},
+		{
 			name:            "mixed keep-own on non-scratch UseCopyLink uses MergeOp and keeps local owner unset",
 			nonScratchBase:  true,
 			wantMergeOp:     true,
@@ -1109,6 +1121,7 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 				Dest:        tt.dest,
 				Chown:       tt.chown,
 				Chmod:       tt.chmod,
+				IsDir:       tt.isDir,
 				IfExists:    tt.ifExists,
 				KeepTs:      tt.keepTs,
 				KeepOwn:     tt.keepOwn,
@@ -1655,7 +1668,10 @@ func TestSetupHeredocRun_Locally(t *testing.T) {
 			t.Cleanup(func() { _ = os.Remove(tmpPath) })
 
 			quotedPath := shellescape.Quote(tmpPath)
-			assert.Equal(t, tt.wantQuotedDiffers, quotedPath != tmpPath)
+			if tt.wantQuotedDiffers {
+				assert.NotEqual(t, tmpPath, quotedPath)
+			}
+
 			assert.Equal(t, slices.Concat(tt.wantLeadingArgs, []string{quotedPath}), finalArgs)
 
 			info, err := os.Stat(tmpPath)

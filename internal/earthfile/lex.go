@@ -1876,9 +1876,5 @@ func lexHeredocBodies(l *lexer) stateFn {
 
 			return lexRecipe
 		}
-
-		if l.peek() == eof {
-			return l.errorf("unterminated heredoc %q (opened at line %d)", decl.Name, decl.line)
-		}
 	}
 }

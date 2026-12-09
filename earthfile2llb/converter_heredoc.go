@@ -241,7 +241,7 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 	constraintOpt := llb.WithCustomNamef(
 		"%sCOPY %s%s%s %s",
 		prefix,
-		strIf(opts.IsDir, "--dir "),
+		strIf(opts.IsDir && len(opts.LocalSrcs) > 0, "--dir "),
 		strIf(opts.IfExists, "--if-exists "),
 		strings.Join(displaySrcs, " "),
 		opts.Dest,
@@ -390,8 +390,8 @@ func (c *Converter) buildLocalCopyActions(
 }
 
 func isBareRunHeredocArg(args []string, h RunHeredoc) bool {
-	decl, ok := parseBareRunHeredocDecl(args, h.Name)
-	return ok && decl.Chomp == h.Chomp
+	decl, ok := parseBareRunHeredocDecl(args)
+	return ok && decl.Name == h.Name && decl.Chomp == h.Chomp
 }
 
 func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) ([]string, string, error) {
@@ -468,7 +468,7 @@ func (c *Converter) setupBareHeredocRun(opts *ConvertRunOpts, quotedEntrypoint [
 			return nil, err
 		}
 
-		return append(slices.Clip(quotedEntrypoint), shellescape.Quote(scriptPath)), nil
+		return append(quotedEntrypoint, shellescape.Quote(scriptPath)), nil
 	}
 
 	return c.runShellHeredoc(opts, content)

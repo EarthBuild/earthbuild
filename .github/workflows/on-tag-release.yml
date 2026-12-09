@@ -74,5 +74,6 @@ jobs:
                       --secret "DEST_CONTAINER_REGISTRY_TOKEN=${DOCKERHUB_TOKEN}" \
                       ./release+promote-to-dockerhub \
                       --RELEASE_TAG="${RELEASE_TAG}" \
+                      --PUSH_LATEST_TAG="${{ !github.event.release.prerelease }}" \
                       --CONTAINER_REGISTRY_USER="${GHCR_USERNAME}" \
                       --DST_CONTAINER_REGISTRY_USER="${DOCKERHUB_USERNAME}"

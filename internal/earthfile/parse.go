@@ -1641,15 +1641,15 @@ func replaceHeredocEscape(str string) string {
 	}
 
 	var (
-		sb         strings.Builder
-		quote      byte
-		sawExtraLT bool
+		sb              strings.Builder
+		quote           byte
+		sawInvalidDelim bool
 	)
 
 	sb.Grow(len(str))
 
 	for i := 0; i < len(str); {
-		if quote == 0 && sawExtraLT {
+		if quote == 0 && sawInvalidDelim {
 			sb.WriteString(replaceEscape(str[i:]))
 
 			break
@@ -1681,8 +1681,8 @@ func replaceHeredocEscape(str string) string {
 			}
 
 			if i < len(str) {
-				if str[i] == '<' {
-					sawExtraLT = true
+				if isInvalidHeredocDelimByte(str[i]) {
+					sawInvalidDelim = true
 				}
 
 				sb.WriteByte(str[i])
@@ -1702,8 +1702,8 @@ func replaceHeredocEscape(str string) string {
 			i++
 
 		default:
-			if c == '<' {
-				sawExtraLT = true
+			if isInvalidHeredocDelimByte(c) {
+				sawInvalidDelim = true
 			}
 
 			sb.WriteByte(c)

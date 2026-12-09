@@ -3718,6 +3718,41 @@ build:
 			wantArgs:     []string{"echo", "<<'a<b'$(echo \"xy\")"},
 			wantHeredocs: nil,
 		},
+		{
+			name:         "RUN non-heredoc unquoted control byte before double-quoted continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<\x01\"a\\\n#comment\nb\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<\x01\"ab\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc escaped control byte before double-quoted continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<\\\x01\"a\\\n#comment\nb\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<\\\x01\"ab\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc quoted control byte followed by double-quoted continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a\x01b'\"c\\\n#comment\nd\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a\x01b'\"cd\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc quoted control byte before single-quoted backslash strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a\x01b''c\\'d'\"e\\\n#comment\nf\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a\x01b''c\\'d'\"ef\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc quoted control byte followed by subshell continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a\x01b'$(echo \"x\\\n#comment\ny\")\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a\x01b'$(echo \"xy\")"},
+			wantHeredocs: nil,
+		},
 	}
 
 	for _, tt := range tests {

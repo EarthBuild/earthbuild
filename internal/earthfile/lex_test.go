@@ -2094,6 +2094,36 @@ func TestCleanHeredocAtom(t *testing.T) {
 			wantParseCleaned: "<<'a<b'$(echo \"xy\")",
 			wantOk:           false,
 		},
+		{
+			name:             "unquoted control byte before double-quoted continuation strips comment",
+			raw:              "<<\x01\"a\\\n#comment\nb\"",
+			wantParseCleaned: "<<\x01\"ab\"",
+			wantOk:           false,
+		},
+		{
+			name:             "backslash-escaped control byte before double-quoted continuation strips comment",
+			raw:              "<<\\\x01\"a\\\n#comment\nb\"",
+			wantParseCleaned: "<<\\\x01\"ab\"",
+			wantOk:           false,
+		},
+		{
+			name:             "quoted control byte followed by double-quoted continuation strips comment",
+			raw:              "<<'a\x01b'\"c\\\n#comment\nd\"",
+			wantParseCleaned: "<<'a\x01b'\"cd\"",
+			wantOk:           false,
+		},
+		{
+			name:             "quoted control byte before single-quoted backslash and double-quoted continuation",
+			raw:              "<<'a\x01b''c\\'d'\"e\\\n#comment\nf\"",
+			wantParseCleaned: "<<'a\x01b''c\\'d'\"ef\"",
+			wantOk:           false,
+		},
+		{
+			name:             "quoted control byte followed by subshell continuation strips comment",
+			raw:              "<<'a\x01b'$(echo \"x\\\n#comment\ny\")",
+			wantParseCleaned: "<<'a\x01b'$(echo \"xy\")",
+			wantOk:           false,
+		},
 	}
 
 	for _, tt := range tests {

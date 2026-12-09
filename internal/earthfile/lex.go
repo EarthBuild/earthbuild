@@ -1501,8 +1501,12 @@ type pendingHeredoc struct {
 	line int
 }
 
+func isInvalidHeredocDelimByte(b byte) bool {
+	return b == '<' || (b < 0x20 && b != '\t') || b == 0x7f
+}
+
 func isHeredocMergeByte(b byte) bool {
-	return b != '#' && b != '<' && b != 0x7f && (b >= 0x20 || b == '\t')
+	return b != '#' && !isInvalidHeredocDelimByte(b)
 }
 
 func (l *lexer) shouldMergeHeredocOpSpace() bool {
@@ -1549,8 +1553,7 @@ func (l *lexer) shouldMergeHeredocOpSpace() bool {
 
 func hasInvalidHeredocDelimByte(s string) bool {
 	for i := range len(s) {
-		b := s[i]
-		if b == '<' || (b < 0x20 && b != '\t') || b == 0x7f {
+		if isInvalidHeredocDelimByte(s[i]) {
 			return true
 		}
 	}

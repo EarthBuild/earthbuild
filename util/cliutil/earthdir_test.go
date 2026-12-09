@@ -37,10 +37,13 @@ func TestLegacyEarthDirWarning(t *testing.T) {
 			name: "only legacy exists", installName: DefaultInstallationName,
 			dirs: []string{legacyEarthDirName}, wantDir: legacyEarthDirName, wantWarning: true,
 		},
+		// ~/.earth wins and ~/.earthly is left alone: a machine that ran an old
+		// build and a new one has both, and refusing every command over a
+		// directory nothing reads stopped the first build after upgrading.
 		{
 			name: "both exist", installName: "",
 			dirs:    []string{defaultEarthDirName, legacyEarthDirName},
-			wantDir: defaultEarthDirName, wantErr: ErrBothEarthDirsExist,
+			wantDir: defaultEarthDirName,
 		},
 		{
 			name: "custom name ignores legacy", installName: "earth-dev",

@@ -89,18 +89,6 @@ func TestCopyingTheContextInsideLocallyIsRefused(t *testing.T) {
 	}
 }
 
-// Once a target is LOCALLY it stays that way: a FROM afterwards would mean the
-// steps before it ran on the host and the steps after in a sandbox, which is
-// two targets wearing one name.
-func TestFromAfterLocallyIsRefused(t *testing.T) {
-	t.Parallel()
-
-	_, err := interp.Build(versioned+"\nbuild:\n    LOCALLY\n    RUN x\n    FROM alpine\n", "build")
-	if err == nil {
-		t.Fatal("FROM after LOCALLY was accepted")
-	}
-}
-
 // A host step starts in the directory holding its own Earthfile.
 //
 // Which is what the LOCALLY branch says it does, and it did not: the working

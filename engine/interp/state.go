@@ -71,6 +71,10 @@ type state struct {
 	// hostAbs says dir, on a host step, is from this machine's root rather than
 	// the project's: an absolute WORKDIR after LOCALLY. See ir.Op.HostAbs.
 	hostAbs bool
+	// awaitHost is the last host step of a LOCALLY that a FROM left, until a
+	// step that moves state across the boundary has been ordered after it.
+	// See leaveHost.
+	awaitHost *ir.Node
 	// globals are the arguments declared `ARG --global`, which reach every
 	// recipe of this file including the inside of a function.
 	//

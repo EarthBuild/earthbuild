@@ -513,6 +513,9 @@ func (p *Plan) targetIn(u *unit, name string) (*ir.Node, *state, error) {
 	p.here, p.inFunction = u, 0
 
 	root, err := p.block(t.Recipe, base, rs)
+	if err == nil {
+		err = awaitHostAt(root, rs, "the end of +"+t.Name)
+	}
 
 	p.here, p.inFunction = prevUnit, prevFn
 	p.granted = prevGrant
@@ -685,10 +688,33 @@ func (p *Plan) block(b earthfile.Block, prev *ir.Node, st *state) (*ir.Node, err
 			p.pending = nil
 		}
 
+		if st.awaitHost != nil && crossesBoundary(s) {
+			err := awaitHostAt(n, st, loc(s.Command.SourceLocation))
+			if err != nil {
+				return nil, err
+			}
+		}
+
 		prev = n
 	}
 
 	return prev, nil
+}
+
+// crossesBoundary is a statement moving state into a sandboxed build or out of
+// it, which a host step before its FROM may have produced or be expecting.
+// A DO counts because a function's body can COPY.
+func crossesBoundary(s earthfile.Statement) bool {
+	if s.Command == nil {
+		return false
+	}
+
+	switch s.Command.Name {
+	case earthfile.CmdCopy, earthfile.CmdSaveArtifact, earthfile.CmdSaveImage, earthfile.CmdDo:
+		return true
+	default:
+		return false
+	}
 }
 
 func (p *Plan) statement(st earthfile.Statement, prev *ir.Node, rs *state) (*ir.Node, error) {
@@ -886,28 +912,113 @@ func takesBuildArgs(name earthfile.Cmd) bool {
 // a container. The LET's value is an argument and travels; nothing else of the
 // host part does.
 //
-// Only while nothing has run on the host. A host step before the FROM has to
-// happen before the build continues, and a fetched base stands on nothing - so
-// the plan has no edge to order the two, and they would race. Refused, naming
-// the shape that works.
-func leaveHost(c earthfile.Command, prev *ir.Node, rs *state) error {
+// **A host step before the FROM gates the boundary, not the container.** What
+// a host step does is opaque: it may write files the build reads (`bazel
+// build` on the host, then `COPY ./artifacts`), or start something the build
+// talks to. So the sandboxed part starts at once, and only what moves state
+// across waits for it - a COPY reading the context, a SAVE handing a result
+// on, and the target's end, without which nothing would reach the host step
+// at all. See awaitHostAt.
+func leaveHost(prev *ir.Node, rs *state) {
 	if !rs.host {
-		return nil
+		return
 	}
 
-	if prev != nil {
-		return fmt.Errorf(
-			"FROM at %s follows a LOCALLY that has already run %q on this machine"+
-				"\n  nothing would order the sandboxed build after it"+
-				"\n  move the host steps into a target of their own and BUILD it first",
-			loc(c.SourceLocation), prev.Meta.Description)
-	}
-
+	rs.awaitHost = prev
 	rs.host = false
 	rs.hostAbs = false
 	rs.dir = ""
+}
+
+// awaitHostAt orders n after the host steps a FROM left, once: everything
+// later in the recipe stands on n, so it is ordered too.
+//
+// A node is shared by identity, so n may also be a step the host part stands
+// on - `COPY +img/out` on the host, then `FROM` the base +img starts from.
+// Waiting would then be a cycle the scheduler deadlocks on; refused instead.
+func awaitHostAt(n *ir.Node, rs *state, where string) error {
+	host := rs.awaitHost
+	if host == nil || n == nil {
+		return nil
+	}
+
+	if reaches(host, n.ID()) {
+		return fmt.Errorf(
+			"%s must wait for the host step %q before it, which itself stands on this step"+
+				"\n  move the host steps into a target of their own and BUILD it first",
+			where, host.Meta.Description)
+	}
+
+	n.After = append(n.After, host)
+	rs.awaitHost = nil
 
 	return nil
+}
+
+// hostWritten is a COPY source that names the build context, which a host step
+// may have written.
+func hostWritten(src string) bool {
+	return !strings.Contains(src, "+") && !strings.HasPrefix(src, "(")
+}
+
+// captureAfterHost is a context path read once the host step has run.
+//
+// **Not digested while planning.** That would read the previous build's files,
+// or none - `bazel build` on the host writing `./artifacts`, then `COPY
+// ./artifacts`, found nothing on a clean checkout. The capture SAVE ARTIFACT
+// uses in a LOCALLY target instead: uncacheable, and standing on the host step
+// so its identity differs from a read of the same path at another time.
+func (p *Plan) captureAfterHost(src string, host *ir.Node, where string) *ir.Node {
+	root := p.callerContext()
+
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+
+	// Under the context however it is written, as resolveContext has it; the
+	// executor refuses a path that leaves it, links included.
+	clean := filepath.Clean("/" + strings.TrimPrefix(src, "./"))
+
+	return &ir.Node{
+		Op:     ir.Op{Kind: ir.OpLocal, Args: []string{strings.TrimPrefix(clean, "/")}, NoCache: true},
+		Inputs: []*ir.Node{host},
+		Meta:   ir.Meta{Source: where, Description: "capture " + src, ContextRoot: root},
+	}
+}
+
+// reaches says whether id is n or something n waits on.
+func reaches(n *ir.Node, id ir.NodeID) bool {
+	seen := map[ir.NodeID]bool{}
+
+	var walk func(*ir.Node) bool
+
+	walk = func(n *ir.Node) bool {
+		if n == nil || seen[n.ID()] {
+			return false
+		}
+
+		seen[n.ID()] = true
+
+		if n.ID() == id {
+			return true
+		}
+
+		for _, deps := range [][]*ir.Node{n.Inputs, n.Sources, n.After} {
+			for _, d := range deps {
+				if walk(d) {
+					return true
+				}
+			}
+		}
+
+		return false
+	}
+
+	return walk(n)
 }
 
 // hereRelative is where the Earthfile that wrote the command sits under the
@@ -1084,18 +1195,12 @@ func (p *Plan) command(c earthfile.Command, prev *ir.Node, rs *state) (*ir.Node,
 		// A separate command in the grammar, not a FROM with a first argument:
 		// the lexer gives `FROM DOCKERFILE` its own token, and a check inside
 		// the FROM branch was never reached.
-		err := leaveHost(c, prev, rs)
-		if err != nil {
-			return nil, err
-		}
+		leaveHost(prev, rs)
 
 		return p.fromDockerfile(c, prev, rs)
 
 	case earthfile.CmdFrom:
-		err := leaveHost(c, prev, rs)
-		if err != nil {
-			return nil, err
-		}
+		leaveHost(prev, rs)
 
 		if len(c.Args) == 0 {
 			return nil, fmt.Errorf("FROM needs an image reference (%s)", loc(c.SourceLocation))
@@ -2645,6 +2750,27 @@ func (p *Plan) copy(c earthfile.Command, prev *ir.Node, rs *state) (*ir.Node, er
 
 	// A pattern becomes the files it names before anything else happens, so
 	// each match is an ordinary source from here on.
+	// After a host step, a context path is read when the build gets to it, so
+	// nothing may be decided about it now - which a pattern and --if-exists
+	// both are.
+	if rs.awaitHost != nil {
+		for _, src := range sources {
+			rel := filepath.Clean(src)
+			if hostWritten(src) && (rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
+				return nil, fmt.Errorf("COPY at %s: %q leaves the build context", loc(c.SourceLocation), src)
+			}
+
+			if hostWritten(src) && (hasPattern(src) || ifExists) {
+				return nil, fmt.Errorf(
+					"COPY at %s: %q is read after the host step %q, so it cannot be"+
+						" matched or checked for while planning"+
+						"\n  name the path exactly, or move the host steps into a target"+
+						" of their own and BUILD it first",
+					loc(c.SourceLocation), src, rs.awaitHost.Meta.Description)
+			}
+		}
+	}
+
 	expanded, err := expandContextPatterns(p.here.dir, sources, loc(c.SourceLocation))
 	if err != nil && !ifExists {
 		return nil, err
@@ -2710,7 +2836,17 @@ func (p *Plan) copy(c earthfile.Command, prev *ir.Node, rs *state) (*ir.Node, er
 			p.passPrivilege = true
 		}
 
-		source, inSource, asked, err := p.copySource(src, loc(c.SourceLocation))
+		var (
+			source          *ir.Node
+			inSource, asked string
+		)
+
+		if rs.awaitHost != nil && hostWritten(src) {
+			source, inSource = p.captureAfterHost(src, rs.awaitHost, loc(c.SourceLocation)), src
+		} else {
+			source, inSource, asked, err = p.copySource(src, loc(c.SourceLocation))
+		}
+
 		if err != nil {
 			return nil, err
 		}

@@ -4,8 +4,8 @@ cloud.google.com/go v0.26.0/go.mod h1:aQUYkXzVsufM+DwF1aE+0xfcU+56JwCaLick0ClmMT
 github.com/AdaLogics/go-fuzz-headers v0.0.0-20240806141605-e8a1dd7889d6 h1:He8afgbRMd7mFxO99hRNu+6tazq8nFF9lIwo9JFroBk=
 github.com/AdaLogics/go-fuzz-headers v0.0.0-20240806141605-e8a1dd7889d6/go.mod h1:8o94RPi1/7XTJvwPpRSzSUedZrtlirdB3r9Z20bi2f8=
 github.com/BurntSushi/toml v0.3.1/go.mod h1:xHWCNGjB5oqiDr8zfno3MHue2Ht5sIBksp03qcyfWMU=
-github.com/EarthBuild/buildkit v0.0.0-20261204174518-8529b1f26a24 h1:tIDO6FhhbUe7+YId0jD9ooroh1PuXleNIhbtnF+zg6c=
-github.com/EarthBuild/buildkit v0.0.0-20261204174518-8529b1f26a24/go.mod h1:JLWdxvhtpOdwi53+OvvxR7X9+5P/XooSVoqmC0zVLFo=
+github.com/EarthBuild/buildkit v0.0.0-20261209171400-49d3aabae574 h1:phMt2K4XiVfMvRJHoUyJKLgP12zW7JtPMeiEexKE7fo=
+github.com/EarthBuild/buildkit v0.0.0-20261209171400-49d3aabae574/go.mod h1:fgZTK3jMxsSijeTwxe84nivxjii5BbyaBhYCyU5tHZs=
 github.com/Microsoft/go-winio v0.6.2 h1:F2VQgta7ecxGYO8k3ZZz3RS8fVIXVxONVUPlNERoyfY=
 github.com/Microsoft/go-winio v0.6.2/go.mod h1:yd8OoFMLzJbo9gZq8j5qaps8bJ9aShtEA8Ipt1oGCvU=
 github.com/Microsoft/hcsshim v0.14.1 h1:CMuB3fqQVfPdhyXhUqYdUmPUIOhJkmghCx3dJet8Cqs=

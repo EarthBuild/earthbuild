@@ -1030,6 +1030,10 @@ func whyUncacheable(n *ir.Node) string {
 		return "a secret, which no key may describe" +
 			" - set `EARTH_HMAC` for the fleet to key it by a digest of its value"
 
+	// A LOCALLY capture: the interpreter marks it, nobody wrote the flag.
+	case n.Op.Kind == ir.OpLocal:
+		return "it reads what a host step wrote, which no key describes"
+
 	default:
 		return "--no-cache"
 	}
@@ -1674,6 +1678,8 @@ func (s *Scheduler) evalNode(ctx context.Context, n *ir.Node, idx int) error {
 	// declined, so every such step reported itself unpredicted on every build
 	// for ever, which is a number saying the tier is broken when the answer is
 	// that it does not apply (E226).
+	rec.Unkeyed = host
+
 	if host {
 		s.noteUncacheable(n)
 	}

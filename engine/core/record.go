@@ -152,6 +152,15 @@ type StepRecord struct {
 	// question. See Placement.
 	Placements []Placement
 
+	// Unkeyed says the step had no honest key: a host step, a LOCALLY capture,
+	// --no-cache, a shared docker daemon. Its output may differ under an
+	// unchanged key without anything being wrong, so Diverge never calls it
+	// non-deterministic.
+	//
+	// In memory only. A stored record omits it, and Diverge reads it from
+	// either side, so the fresh record of every comparison is enough.
+	Unkeyed bool
+
 	// Meta is carried for diagnostics only and never compared.
 	Meta ir.Meta
 }
@@ -326,6 +335,10 @@ func Diverge(a, b *Record) Divergence {
 			// between a saved record and a fresh one report a rule change on
 			// every build, which the round-trip test caught immediately.
 			d.Cause = CauseLayerRule
+		case sa.Unkeyed || sb.Unkeyed:
+			// Nothing to hold it to: the key never described what it read. The
+			// next step, fed the new layer, is attributed to its base instead.
+			continue
 		default:
 			// Every component of the key is identical and the results are not.
 			// The step is non-deterministic, and that is the finding.

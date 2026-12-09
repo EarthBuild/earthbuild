@@ -1467,9 +1467,14 @@ backend, and the domain. Provenance is evidence, never an input to Λ beyond the
              inputs differ        → name the differing paths (B.5)
              ω differs            → report the command change
              ε differs            → name the differing ambient value
+             step is uncacheable  → continue
              nothing in key differs → report NON-DETERMINISM
            halt
 ```
+
+An uncacheable step - a host step, a LOCALLY capture, `--no-cache` - has no key that describes what
+it read, so an unchanged key says nothing about its output. Its successor, fed the new result, is
+classified by its inputs instead.
 
 The final classification is the valuable one: *nothing in the key changed and the output did* is
 the strongest diagnostic a build tool can emit, and no chain-keyed system can produce it, because

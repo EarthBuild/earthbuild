@@ -36,6 +36,13 @@ func TestADockerStepSaysWhyItIsNotCached(t *testing.T) {
 			says: []string{"--isolate"},
 		},
 		{
+			// A LOCALLY capture: nobody wrote --no-cache, and saying so sent
+			// the reader looking for a flag that is not there.
+			name: "a capture",
+			op:   ir.Op{Kind: ir.OpLocal, NoCache: true},
+			says: []string{"host step"},
+		},
+		{
 			// It asked for storage that outlives the step, so there is nothing
 			// to suggest: this is what the author asked for.
 			name: "a named cache",

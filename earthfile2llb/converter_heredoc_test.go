@@ -660,6 +660,8 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 	t.Parallel()
 
 	chmod600 := fs.FileMode(0o600)
+	chmodTooLarge := fs.FileMode(0o10000)
+	chmodModeDir := fs.ModeDir | 0o755
 
 	tests := []struct {
 		chmod            *fs.FileMode
@@ -745,6 +747,20 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			chmod:        &chmod600,
 			disableChmod: true,
 			wantErr:      "COPY --chmod is not supported in this version",
+		},
+		{
+			name:    "rejects chmod exceeding 07777",
+			files:   []HeredocFile{{Name: "app.conf", Content: "k=v\n"}},
+			dest:    "/etc/",
+			chmod:   &chmodTooLarge,
+			wantErr: "invalid COPY chmod 010000: mode must be between 0 and 07777",
+		},
+		{
+			name:    "rejects chmod with non-permission mode bits",
+			files:   []HeredocFile{{Name: "app.conf", Content: "k=v\n"}},
+			dest:    "/etc/",
+			chmod:   &chmodModeDir,
+			wantErr: "mode must be between 0 and 07777",
 		},
 		{
 			name:            "copy heredoc into dot directory preserves delimiter filename",

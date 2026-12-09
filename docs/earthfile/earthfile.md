@@ -168,7 +168,7 @@ The command allows for three possible forms:
 - The _exec form_ runs the command executable directly without the use of a shell.
 - The _heredoc form_ allows executing multi-line inline scripts directly without requiring `\` line continuations.
 
-In the shell and exec forms, you can use a `\` to continue a single `RUN` instruction onto the next line.
+In the shell and exec forms—as well as on a heredoc header line—you can use a `\` to continue a single `RUN` instruction onto the next line.
 
 When the `--entrypoint` flag is used, the current image entrypoint is used to prepend the current command.
 
@@ -203,7 +203,7 @@ EOF
 
 ##### Default shell execution
 
-When no custom command or shebang is given, the script is executed using the default shell (`/bin/sh -c`), matching regular `RUN` commands and Dockerfile `RUN <<EOF` semantics. Include `set -e` explicitly in your script if you want any failing command in the block to stop the build. When `--entrypoint` is specified with a bare heredoc (`RUN --entrypoint <<EOF`), the script is mounted and the image entrypoint is invoked with the script path as its argument.
+When no custom command or shebang is given, the script is executed using the default shell (`/bin/sh -c`), matching regular `RUN` commands and Dockerfile `RUN <<EOF` semantics. Include `set -e` explicitly in your script if you want any failing command in the block to stop the build. When `--entrypoint` is specified with a bare heredoc (`RUN --entrypoint <<EOF`) and the image defines an entrypoint, the script is mounted and the image entrypoint is invoked with the script path as its argument.
 
 ##### Custom interpreters, shebangs, and `stdin` commands
 

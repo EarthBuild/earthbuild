@@ -146,8 +146,14 @@ func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error
 		return errors.New("CopyHeredoc requires at least one file")
 	}
 
-	if opts.Chmod != nil && !c.ftrs.UseChmod {
-		return errors.New("COPY --chmod is not supported in this version")
+	if opts.Chmod != nil {
+		if !c.ftrs.UseChmod {
+			return errors.New("COPY --chmod is not supported in this version")
+		}
+
+		if *opts.Chmod > 0o7777 {
+			return fmt.Errorf("invalid COPY chmod %#o: mode must be between 0 and 07777", *opts.Chmod)
+		}
 	}
 
 	heredocState, cleanPaths, err := buildHeredocSourceState(opts.Files)
@@ -496,20 +502,17 @@ func (c *Converter) mountHeredocScript(opts *ConvertRunOpts, content string) (st
 }
 
 func (c *Converter) setupLocalHeredocScript(content string) (string, error) {
-	tmpFile, err := os.CreateTemp("", "earth-heredoc-script-*")
+	tmpDir, err := filepath.Abs(os.TempDir())
+	if err != nil {
+		return "", fmt.Errorf("resolve temp heredoc script dir: %w", err)
+	}
+
+	tmpFile, err := os.CreateTemp(tmpDir, "earth-heredoc-script-*")
 	if err != nil {
 		return "", fmt.Errorf("create temp heredoc script: %w", err)
 	}
 
-	rawPath := tmpFile.Name()
-
-	tmpPath, err := filepath.Abs(rawPath)
-	if err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(rawPath)
-
-		return "", fmt.Errorf("resolve temp heredoc script path: %w", err)
-	}
+	tmpPath := tmpFile.Name()
 
 	ok := false
 

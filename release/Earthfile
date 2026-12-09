@@ -186,10 +186,18 @@ promote-to-dockerhub:
     # The release tag (vX.X.X) that we're running for
     ARG --required RELEASE_TAG
 
+    ARG PUSH_LATEST_TAG="false"
+
     # ghcr.io/earthbuild/earthbuild:buildkitd-staging-8f307bf7 -> docker.io/earthbuild/buildkitd:${RELEASE_TAG}
     BUILD +copy-img-to-dockerhub --IMG_NAME="buildkitd" --SRC_TAG="buildkitd-staging-${COMMIT_SHA_SHORT}" --RELEASE_TAG="${RELEASE_TAG}"
+    IF [ "$PUSH_LATEST_TAG" == "true" ]
+        BUILD +copy-img-to-dockerhub --IMG_NAME="buildkitd" --SRC_TAG="buildkitd-staging-${COMMIT_SHA_SHORT}" --RELEASE_TAG="latest"
+    END
     # ghcr.io/earthbuild/earthbuild:8f307bf7 -> docker.io/earthbuild/earthbuild:${RELEASE_TAG}
     BUILD +copy-img-to-dockerhub --IMG_NAME="earthbuild" --SRC_TAG="${COMMIT_SHA_SHORT}" --RELEASE_TAG="${RELEASE_TAG}"
+    IF [ "$PUSH_LATEST_TAG" == "true" ]
+        BUILD +copy-img-to-dockerhub --IMG_NAME="earthbuild" --SRC_TAG="${COMMIT_SHA_SHORT}" --RELEASE_TAG="latest"
+    END
 
 # Copy staging buildkitd from GHCR to DockerHub for staging releases
 # This is called during CI staging builds to make the buildkitd image available on DockerHub

@@ -490,6 +490,28 @@ func TestIsBareRunHeredoc(t *testing.T) {
 			},
 			want: false,
 		},
+		{
+			name: "mismatched chomp RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"<<-EOF"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "echo hi\n", Chomp: false, Expand: true},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "mismatched expand RUN heredoc",
+			cmd: earthfile.Command{
+				Name: earthfile.CmdRun,
+				Args: []string{"<<'EOF'"},
+				Heredocs: []earthfile.Heredoc{
+					{Name: "EOF", Content: "echo hi\n", Expand: true},
+				},
+			},
+			want: false,
+		},
 	}
 
 	for _, tt := range tests {

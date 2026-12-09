@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -676,10 +677,11 @@ IN1
 `
 
 	tests := []struct {
-		name         string
-		before       targetFixture
-		after        targetFixture
-		wantSameHash bool
+		name          string
+		before        targetFixture
+		after         targetFixture
+		wantSameHash  bool
+		skipOnWindows bool
 	}{
 		{
 			name:         "comments and blank lines shifting SourceLocation preserve target hash",
@@ -717,7 +719,8 @@ IN1
 				earthfile: localTripleAngleEarthfile,
 				files:     map[string]string{"<<<localfile": "same-bytes\n"},
 			},
-			wantSameHash: true,
+			wantSameHash:  true,
+			skipOnWindows: true,
 		},
 		{
 			name: "modifying COPY <<<localfile disk content changes target hash",
@@ -729,7 +732,8 @@ IN1
 				earthfile: localTripleAngleEarthfile,
 				files:     map[string]string{"<<<localfile": "updated-bytes\n"},
 			},
-			wantSameHash: false,
+			wantSameHash:  false,
+			skipOnWindows: true,
 		},
 		{
 			name: "modifying local file in mixed COPY changes target hash",
@@ -756,6 +760,10 @@ IN1
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
+			if tt.skipOnWindows && runtime.GOOS == "windows" {
+				t.Skip("Windows forbids '<' in filenames")
+			}
 
 			beforeHash := writeAndHashTarget(t, tt.before)
 			afterHash := writeAndHashTarget(t, tt.after)

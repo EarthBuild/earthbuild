@@ -2916,14 +2916,21 @@ func (s *Server) execRequest(ctx context.Context, req Request, c *conn) Response
 		// stop two steps sharing a root from running at once, which is the
 		// concurrency the design wants; holding it across these two short
 		// sections costs nothing and closes the window.
+		//
+		// **All of setup, not only the binds.** The links into /dev and the
+		// /dev/pts mount below are made inside a tmpfs another step's teardown
+		// can take away, and released after the binds they were: `link
+		// /dev/stderr to /proc/self/fd/2: ... no such file or directory`, 2 of
+		// 1200 steps in CI on 2026-12-09.
 		unlock := s.lockRoot(h.Root())
 		endBind := timing.Phase("guest:bind", fmt.Sprintf("%d mounts", len(mounts)))
 		undo, bindErr := bindMounts(h.Root(), s.mountStore(), s.LayerDir, h.Delta(), mounts)
 
 		endBind()
-		unlock()
 
 		if bindErr != nil {
+			unlock()
+
 			return Response{Err: bindErr.Error()}
 		}
 
@@ -2932,6 +2939,8 @@ func (s *Server) execRequest(ctx context.Context, req Request, c *conn) Response
 		// would be hidden by the mount. See linkStdio.
 		linkErr := linkStdio(h.Root())
 		if linkErr != nil {
+			unlock()
+
 			return Response{Err: linkErr.Error()}
 		}
 
@@ -2947,13 +2956,15 @@ func (s *Server) execRequest(ctx context.Context, req Request, c *conn) Response
 		undoPts, whyPts := mountDevPts(h.Root())
 
 		endPts()
+		unlock()
 
 		s.noteUnmounted(whyMount(whyPts))
 
-		defer undoPts()
-
+		// Taken down together and under the lock, /dev/pts before the /dev it
+		// sits in: two defers ran the other way round, and the first outside it.
 		defer func() {
 			unlock := s.lockRoot(h.Root())
+			undoPts()
 			undo()
 			unlock()
 		}()

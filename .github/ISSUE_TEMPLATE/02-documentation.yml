@@ -1,7 +1,6 @@
 name: Documentation
 description: Report missing, unclear, or incorrect documentation
 labels: ["type:documentation"]
-assignees: []
 body:
   - type: input
     id: existing-documentation

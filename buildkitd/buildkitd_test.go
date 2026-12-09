@@ -398,3 +398,68 @@ func TestWaitUntilStopped(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 	})
 }
+
+func TestGetGCPolicySize(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		policy   []client.PruneInfo
+		wantSize int64
+		wantOK   bool
+	}{
+		{
+			name:   "no catch-all policy",
+			policy: []client.PruneInfo{{Filter: []string{"type==source.local"}, ReservedSpace: 5}},
+		},
+		{
+			name:     "legacy keepBytes lands in ReservedSpace",
+			policy:   []client.PruneInfo{{All: true, ReservedSpace: 7}},
+			wantSize: 7,
+			wantOK:   true,
+		},
+		{
+			name:     "MaxUsedSpace is the cap",
+			policy:   []client.PruneInfo{{All: true, ReservedSpace: 7, MaxUsedSpace: 9}},
+			wantSize: 9,
+			wantOK:   true,
+		},
+		{
+			name:     "ReservedSpace is a floor over MaxUsedSpace",
+			policy:   []client.PruneInfo{{All: true, ReservedSpace: 11, MaxUsedSpace: 9}},
+			wantSize: 11,
+			wantOK:   true,
+		},
+		{
+			// CACHE_KEEP_DURATION emits a duration-only catch-all before the sized one.
+			name: "skips duration-only catch-all",
+			policy: []client.PruneInfo{
+				{All: true, KeepDuration: time.Hour},
+				{All: true, ReservedSpace: 7},
+			},
+			wantSize: 7,
+			wantOK:   true,
+		},
+		{
+			name:   "MinFreeSpace-only catch-all has no byte cap",
+			policy: []client.PruneInfo{{All: true, MinFreeSpace: 5}},
+		},
+		{
+			name:   "negative sizes ignored",
+			policy: []client.PruneInfo{{All: true, ReservedSpace: -1, MaxUsedSpace: -2}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			size, ok := getGCPolicySize(&client.WorkerInfo{GCPolicy: tt.policy})
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.wantSize, size)
+		})
+	}
+
+	size, ok := getGCPolicySize(nil)
+	assert.False(t, ok)
+	assert.Zero(t, size)
+}

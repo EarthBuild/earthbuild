@@ -1408,9 +1408,19 @@ func printBuildkitInfo(
 }
 
 func getGCPolicySize(workerInfo *client.WorkerInfo) (int64, bool) {
+	if workerInfo == nil {
+		return 0, false
+	}
+
 	for _, p := range workerInfo.GCPolicy {
-		if p.All {
-			return p.KeepBytes, true
+		if !p.All {
+			continue
+		}
+		// buildkit v0.17 split KeepBytes into ReservedSpace/MaxUsedSpace/MinFreeSpace
+		// (legacy keepBytes lands in ReservedSpace) and keeps max(MaxUsedSpace, ReservedSpace).
+		// Skip catch-alls with no byte cap, e.g. the CACHE_KEEP_DURATION rule.
+		if size := max(p.MaxUsedSpace, p.ReservedSpace); size > 0 {
+			return size, true
 		}
 	}
 

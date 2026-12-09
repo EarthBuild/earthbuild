@@ -485,7 +485,14 @@ engine-race:
     # It was also being exceeded silently. The ceiling is only checked when the
     # suite passes, and this job had been failing for other reasons, so 188 went
     # unreported until the last of those was fixed.
-    ARG SKIP_CEILING=189
+    #
+    # 191 of 4630 on 2026-12-09, the first run since 2026-12-01 (the branch
+    # conflicted with main, so the suite did not start). Both new skips are
+    # tests from 2026-12-08 that skip for a capability counted above, and both
+    # pass in a privileged container with seccomp unconfined:
+    # TestAReleasedHandleLeavesNothing (overlay) and
+    # TestProcessesTrappingAtOnceAreAllSeen (already under a seccomp filter).
+    ARG SKIP_CEILING=191
     # Nothing is excluded. Every test needing a privilege this container does
     # not grant - a user namespace, an overlay mount, a device node - now skips
     # with the reason, because each asks whether the *operation* works rather

@@ -40,6 +40,27 @@ import (
 // and the wire is still exercised end to end.
 type Server struct {
 	Mat core.Materialiser
+	// StoreFree is the room a commit leaves in the store: EARTH_STORE_FREE.
+	// Zero leaves it to the collection at startup. See makeRoom.
+	StoreFree uint64
+	// Guests says whether another guest is using this store, which this one
+	// cannot see the builds of. Nil where nobody can share it.
+	Guests interface{ OthersLive() bool }
+	// free reads the store's free space; store.Free unless a test says.
+	free func(string) (uint64, error)
+	// sessions are the builds connected now, by when each began. See
+	// openSession.
+	sessions   map[uint64]time.Time
+	sessionsN  uint64
+	sessionsMu sync.Mutex
+	// marking is held while a layer is marked used and while a collection
+	// judges and removes one, so neither happens between the other's steps.
+	marking sync.Mutex
+	// collecting is one mid-build collection at a time; a commit finding one
+	// running goes on, since the room is already being made.
+	collecting atomic.Bool
+	// toldShared says once that another guest stopped a collection.
+	toldShared sync.Once
 
 	// Idle stops the sandbox when nobody has used it for a while. Nil means it
 	// stays up until something else stops it, which is what a sandbox did
@@ -344,6 +365,8 @@ func (s *Server) cancel(id uint64) {
 func (s *Server) Serve(ctx context.Context, rw io.ReadWriter) error {
 	c := newConn(rw)
 
+	defer s.openSession()()
+
 	defer s.abandonAll()
 
 	// Whatever ends this loop - the host closing, a broken connection, a
@@ -472,6 +495,8 @@ func (s *Server) handle(ctx context.Context, req Request, c *conn) Response {
 			if err != nil {
 				return Response{Err: err.Error()}
 			}
+
+			s.markUsed(stack...)
 
 			h, err = s.Mat.Materialise(ctx, stack)
 		}
@@ -867,12 +892,10 @@ func (s *Server) handle(ctx context.Context, req Request, c *conn) Response {
 				" (set EARTH_GUEST_ROOT, or Server.LayerDir)"}
 		}
 
-		st := store.DirStore(s.LayerDir)
-
 		held := make([]string, 0, len(ids))
 
 		for _, id := range ids {
-			if st.Has(id) {
+			if s.storeHas(id) {
 				held = append(held, id.String())
 			}
 		}
@@ -1492,12 +1515,18 @@ func (s *Server) commit(delta string, id ir.NodeID) (portable bool, err error) {
 
 	dst := store.LayerStore(s.LayerDir).Path(id)
 
+	// Marked whichever way it goes: an existing layer this build produced is
+	// one it now stands on, however old its last use.
+	defer s.markUsed(id)
+
 	_, err = os.Stat(dst)
 	if err == nil {
 		// Already present. Two steps producing identical output is the good case,
 		// not a collision - the digest says they are the same layer.
 		return portable, nil
 	}
+
+	s.makeRoom()
 
 	// As above: the layer store is the engine's, and its directories are not
 	// the build's output.
@@ -1565,6 +1594,150 @@ func (s *Server) commit(delta string, id ir.NodeID) (portable bool, err error) {
 	}
 
 	return portable, nil
+}
+
+// storeHas answers store-has for one layer.
+//
+// **Yes is a promise.** The host plans a cache hit on it and reads the layer
+// later, so it is marked used here, before the answer leaves.
+func (s *Server) storeHas(id ir.NodeID) bool {
+	s.marking.Lock()
+	defer s.marking.Unlock()
+
+	if !store.DirStore(s.LayerDir).Has(id) {
+		return false
+	}
+
+	markUsed(s.LayerDir, id)
+
+	return true
+}
+
+// markUsed records that the builds connected now are standing on these
+// layers. See makeRoom.
+func (s *Server) markUsed(ids ...ir.NodeID) {
+	if s.LayerDir == "" {
+		return
+	}
+
+	s.marking.Lock()
+	defer s.marking.Unlock()
+
+	for _, id := range ids {
+		markUsed(s.LayerDir, id)
+	}
+}
+
+// markUsed is one mark, under the caller's lock. Noted where the index has no
+// entry - a store filled before the index existed - since a layer with none
+// reads as never used.
+func markUsed(root string, id ir.NodeID) {
+	index, err := store.OpenIndex(root)
+	if err != nil {
+		return
+	}
+
+	if index.Has(id) {
+		index.Touch(id)
+
+		return
+	}
+
+	_ = index.Note(id)
+}
+
+// openSession records a build beginning, and returns what ends it.
+func (s *Server) openSession() func() {
+	s.sessionsMu.Lock()
+	defer s.sessionsMu.Unlock()
+
+	if s.sessions == nil {
+		s.sessions = map[uint64]time.Time{}
+	}
+
+	s.sessionsN++
+	n := s.sessionsN
+	s.sessions[n] = time.Now()
+
+	return func() {
+		s.sessionsMu.Lock()
+		defer s.sessionsMu.Unlock()
+
+		delete(s.sessions, n)
+	}
+}
+
+// oldestSession is when the longest-running connected build began.
+func (s *Server) oldestSession() (time.Time, bool) {
+	s.sessionsMu.Lock()
+	defer s.sessionsMu.Unlock()
+
+	var oldest time.Time
+
+	for _, at := range s.sessions {
+		if oldest.IsZero() || at.Before(oldest) {
+			oldest = at
+		}
+	}
+
+	return oldest, !oldest.IsZero()
+}
+
+// makeRoom collects the store before a commit that finds it short.
+//
+// **Mid-build, and only what no connected build has touched.** Collection ran
+// once, as the guest came up, so a build writing more than the headroom it
+// began with ran out with hundreds of gigabytes of other builds' layers still
+// on disk. Every layer a build writes, is told the store has, or mounts is
+// marked used; anything last used before the oldest connected build began is
+// nobody's here. See store.CollectOlderThan.
+//
+// Not where another guest shares the store: its builds' marks are not this
+// one's to read the age of, and a layer it is about to mount would go.
+func (s *Server) makeRoom() {
+	if s.StoreFree == 0 || s.LayerDir == "" {
+		return
+	}
+
+	since, ok := s.oldestSession()
+	if !ok {
+		return
+	}
+
+	free := s.free
+	if free == nil {
+		free = store.Free
+	}
+
+	have, err := free(s.LayerDir)
+	if err != nil || have >= s.StoreFree {
+		return
+	}
+
+	if s.Guests != nil && s.Guests.OthersLive() {
+		s.toldShared.Do(func() {
+			fmt.Fprintf(os.Stderr, "earth-guestd: the store is short of room, and another"+
+				" guest is using it, so nothing is collected while this build runs\n")
+		})
+
+		return
+	}
+
+	if !s.collecting.CompareAndSwap(false, true) {
+		return
+	}
+	defer s.collecting.Store(false)
+
+	report, err := store.CollectOlderThan(s.LayerDir, s.StoreFree, since, &s.marking, free)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "earth-guestd: collecting the store mid-build: %v\n", err)
+
+		return
+	}
+
+	if report.Removed > 0 {
+		fmt.Fprintf(os.Stderr, "earth-guestd: mid-build, %s\n", report)
+	}
 }
 
 // noteDegraded records why limits could not be applied. Visible to the host so

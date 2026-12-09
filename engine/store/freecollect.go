@@ -3,7 +3,9 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"sync"
 
 	"github.com/EarthBuild/earthbuild/engine/ir"
 )
@@ -39,12 +41,38 @@ func collectUntilFree(
 	stop func() bool,
 	free func(string) (uint64, error),
 ) (Report, error) {
+	return collectFree(root, want, elsewhere, stop, free, nil)
+}
+
+// inFlight is what a collection running beside a build must respect. See
+// CollectOlderThan.
+type inFlight struct {
+	// keep says a layer is the build's: asked before each removal, under mu.
+	keep func(ir.NodeID) bool
+	// mu is held by whoever marks a layer used, so a layer cannot be marked
+	// between being judged and being taken.
+	mu sync.Locker
+}
+
+func collectFree(
+	root string,
+	want uint64,
+	elsewhere func(ir.NodeID) bool,
+	stop func() bool,
+	free func(string) (uint64, error),
+	busy *inFlight,
+) (Report, error) {
 	report := Report{}
 
 	// Debris first and unconditionally: nothing can use a half-written layer,
 	// so there is no reading of "the store has room" that makes keeping one
 	// right. See sweepPartials.
-	report.Debris, _ = sweepPartials(root)
+	//
+	// **Except beside a build**, where a half-written layer is the commit
+	// running next to this one.
+	if busy == nil {
+		report.Debris, _ = sweepPartials(root)
+	}
 
 	began, err := free(root)
 	if err != nil {
@@ -65,6 +93,10 @@ func collectUntilFree(
 	names, err := layerNames(root)
 	if err != nil {
 		return report, err
+	}
+
+	if busy != nil {
+		names = slices.DeleteFunc(names, busy.keep)
 	}
 
 	recoverable := func(id ir.NodeID) bool { return elsewhere != nil && elsewhere(id) }
@@ -107,14 +139,13 @@ func collectUntilFree(
 			break
 		}
 
-		// Forget before deleting, which is Index's own ordering: interrupted
-		// here, the index lags and describes a store holding more than it
-		// claims - the harmless direction.
-		_ = index.Forget(id)
-
-		err := os.RemoveAll(LayerStore(root).Path(id))
+		taken, err := take(root, index, id, busy)
 		if err != nil {
 			return report, err
+		}
+
+		if !taken {
+			continue
 		}
 
 		report.Removed++
@@ -153,6 +184,43 @@ func collectUntilFree(
 	report.Reclaimed = now - began
 
 	return report, nil
+}
+
+// take removes one layer, unless a build beside the collection has just
+// marked it used.
+//
+// Beside a build the layer is renamed aside under the lock and deleted outside
+// it: deleting a large tree takes seconds, and a build asking whether the store
+// has a layer would wait for every one of them. The name is a partial's, so a
+// deletion cut short is debris the next startup sweeps.
+func take(root string, index Index, id ir.NodeID, busy *inFlight) (bool, error) {
+	at := LayerStore(root).Path(id)
+
+	if busy != nil {
+		busy.mu.Lock()
+
+		if busy.keep(id) {
+			busy.mu.Unlock()
+
+			return false, nil
+		}
+	}
+
+	// Forget before deleting, which is Index's own ordering: interrupted
+	// here, the index lags and describes a store holding more than it
+	// claims - the harmless direction.
+	_ = index.Forget(id)
+
+	if busy != nil {
+		aside := filepath.Join(filepath.Dir(at), "."+id.String()+".partial-0")
+		if os.Rename(at, aside) == nil {
+			at = aside
+		}
+
+		busy.mu.Unlock()
+	}
+
+	return true, os.RemoveAll(at)
 }
 
 // futileLimit is how many removals may free nothing before collection gives up.

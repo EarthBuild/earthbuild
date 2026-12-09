@@ -245,11 +245,28 @@ func run() error {
 	stopWatch := make(chan struct{})
 	defer close(stopWatch)
 
+	// **Claimed so a second guest on this store holds its collection back.**
+	// Each guest knows only its own builds' layers; see guest.Server.makeRoom.
+	// Unclaimed, the store is treated as shared rather than collected blind.
+	var guests interface{ OthersLive() bool } = sharedStore{}
+
+	if claim, claimErr := store.ClaimGuest(root); claimErr == nil {
+		defer claim.Release()
+
+		guests = claim
+	} else {
+		fmt.Fprintf(os.Stderr, "%s: %v; the store will not be collected while a build runs\n",
+			label(), claimErr)
+	}
+
 	srv := &guest.Server{
 		Ready:    ready,
 		Pressure: store.Watch(root, stopWatch),
 		Mat:      mat,
 		LayerDir: root,
+		// The same room the startup collection leaves, kept while builds run.
+		StoreFree: storeWant(root),
+		Guests:    guests,
 		// A sandbox nobody is using stops itself. The host cannot be trusted to
 		// do it: the host is what gets killed, and a VM whose reaper died is
 		// exactly the VM that leaks (nits, 2026-08-21).
@@ -512,7 +529,14 @@ func budgetFrom(v string) time.Duration {
 	return d
 }
 
-func reclaim(root string) {
+// sharedStore is a store this guest could not claim: assumed shared.
+type sharedStore struct{}
+
+func (sharedStore) OthersLive() bool { return true }
+
+// storeWant is the room the store keeps free: EARTH_STORE_FREE, raised by the
+// host's limits. Zero where the setting cannot be read, which collects nothing.
+func storeWant(root string) uint64 {
 	want := uint64(defaultStoreFree)
 
 	if v := os.Getenv(EnvStoreFree); v != "" {
@@ -521,7 +545,7 @@ func reclaim(root string) {
 			fmt.Fprintf(os.Stderr, "%s: %s is %q, which is not a size: %v\n",
 				label(), EnvStoreFree, v, err)
 
-			return
+			return 0
 		}
 
 		want = n
@@ -537,6 +561,15 @@ func reclaim(root string) {
 		if ok {
 			want = targetFree(want, size, free, short, ceil)
 		}
+	}
+
+	return want
+}
+
+func reclaim(root string) {
+	want := storeWant(root)
+	if want == 0 {
+		return
 	}
 
 	budget := budgetFrom(os.Getenv(EnvCollectBudget))

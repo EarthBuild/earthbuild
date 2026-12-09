@@ -82,7 +82,7 @@ type Heredoc struct {
 	Name           string         `json:"name"`
 	Content        string         `json:"content"`
 	SourceLocation SourceLocation `json:"sourceLocation,omitzero"`
-	FileDescriptor uint           `json:"fileDescriptor,omitzero"`
+	FileDescriptor uint32         `json:"fileDescriptor,omitzero"`
 	Chomp          bool           `json:"chomp,omitzero"`
 	Expand         bool           `json:"expand,omitzero"`
 }

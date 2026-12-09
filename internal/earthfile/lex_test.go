@@ -1851,7 +1851,7 @@ func TestParseHeredocDecl(t *testing.T) {
 	tests := []struct {
 		src       string
 		wantName  string
-		wantFD    uint
+		wantFD    uint32
 		wantChomp bool
 		wantExp   bool
 		wantOk    bool
@@ -1907,7 +1907,7 @@ func TestParseHeredocDecl(t *testing.T) {
 		{src: "<<EOF sh", wantOk: false},
 		{src: "<<a\\", wantOk: false},
 		{src: "<<\"a\\", wantOk: false},
-		{src: "4294967295<<EOF", wantName: "EOF", wantFD: uint(4294967295), wantChomp: false, wantExp: true, wantOk: true},
+		{src: "4294967295<<EOF", wantName: "EOF", wantFD: uint32(4294967295), wantChomp: false, wantExp: true, wantOk: true},
 		{src: "4294967296<<EOF", wantOk: false},
 		{src: "999999999999999999999999999<<EOF", wantOk: false},
 		{src: "a<<EOF", wantOk: false},

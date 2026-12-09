@@ -696,6 +696,7 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 		wantFileOpCount  int
 		ifExists         bool
 		keepTs           bool
+		keepOwn          bool
 		useInclude       bool
 		disableChmod     bool
 		nonScratchBase   bool
@@ -1048,6 +1049,46 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 			wantCustomName:  "COPY <<sub/app.conf sub2/",
 			wantFileOpCount: 2,
 		},
+		{
+			name:            "nested delimiter path into dotdot under WORKDIR preserves relative hierarchy",
+			workdir:         "/work/child",
+			files:           []HeredocFile{{Name: "sub/app.conf", Content: "x\n"}},
+			dest:            "..",
+			wantMkdirs:      []string{"/sub"},
+			wantMkfiles:     []string{"/sub/app.conf"},
+			wantCopySrcs:    []string{"/sub/app.conf"},
+			wantCopyDests:   []string{"/work/sub/app.conf"},
+			wantCustomName:  "COPY <<sub/app.conf ..",
+			wantFileOpCount: 2,
+		},
+		{
+			name:            "nested delimiter path into slash-dotdot preserves relative hierarchy",
+			workdir:         "/work/child",
+			files:           []HeredocFile{{Name: "sub/app.conf", Content: "x\n"}},
+			dest:            "/a/b/..",
+			wantMkdirs:      []string{"/sub"},
+			wantMkfiles:     []string{"/sub/app.conf"},
+			wantCopySrcs:    []string{"/sub/app.conf"},
+			wantCopyDests:   []string{"/a/sub/app.conf"},
+			wantCustomName:  "COPY <<sub/app.conf /a/b/..",
+			wantFileOpCount: 2,
+		},
+		{
+			name:            "mixed keep-own on non-scratch UseCopyLink uses MergeOp and keeps local owner unset",
+			nonScratchBase:  true,
+			wantMergeOp:     true,
+			localSrcs:       []string{"local.txt"},
+			files:           []HeredocFile{{Name: "EOF", Content: "hi\n"}},
+			displaySrcs:     []string{"local.txt", "<<EOF"},
+			dest:            "/dest/",
+			keepOwn:         true,
+			wantMkdirs:      []string{"/base"},
+			wantMkfiles:     []string{"/EOF"},
+			wantCopySrcs:    []string{"/local.txt", "/EOF"},
+			wantCopyDests:   []string{"/dest/", "/dest/"},
+			wantCustomName:  "COPY local.txt <<EOF /dest/",
+			wantFileOpCount: 3,
+		},
 	}
 
 	for _, tt := range tests {
@@ -1083,6 +1124,7 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 				Chmod:       tt.chmod,
 				IfExists:    tt.ifExists,
 				KeepTs:      tt.keepTs,
+				KeepOwn:     tt.keepOwn,
 			})
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
@@ -1127,7 +1169,11 @@ func TestCopyHeredoc_LLBOps(t *testing.T) {
 					assert.Equal(t, defaultCopyTs.UnixNano(), cp.GetTimestamp())
 				}
 
-				assertCopyOwner(t, cp.GetOwner(), tt.wantUser, tt.wantGroup)
+				if isLocalCopy && tt.keepOwn && tt.chown == "" {
+					assert.Nil(t, cp.GetOwner())
+				} else {
+					assertCopyOwner(t, cp.GetOwner(), tt.wantUser, tt.wantGroup)
+				}
 			}
 
 			assert.Equal(t, tt.wantMkdirs, gotMkdirs)
@@ -1222,6 +1268,12 @@ func TestSetupHeredocRun(t *testing.T) {
 			args:          []string{"<<EOF"},
 			heredocs:      []RunHeredoc{{Name: "EOF", Content: "echo hello\n"}},
 			wantFinalArgs: []string{"echo hello\n"},
+		},
+		{
+			name:          "bare FD 0 heredoc runs inline shell",
+			args:          []string{"0<<EOF"},
+			heredocs:      []RunHeredoc{{Name: "EOF", Content: "echo fd0\n"}},
+			wantFinalArgs: []string{"echo fd0\n"},
 		},
 		{
 			name:            "bare shebang heredoc mounts script and keeps WithShell true",

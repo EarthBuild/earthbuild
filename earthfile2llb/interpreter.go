@@ -2717,21 +2717,28 @@ func (i *Interpreter) processCopyHeredoc(
 	hasLocalSrcs := len(matched) > len(cmd.Heredocs)
 
 	unsupportedFlags := []struct {
-		flag        string
-		unsupported bool
+		flag          string
+		unsupported   bool
+		requiresLocal bool
 	}{
-		{"--dir", !hasLocalSrcs && opts.IsDirCopy},
-		{"--keep-own", !hasLocalSrcs && opts.KeepOwn},
-		{"--symlink-no-follow", opts.SymlinkNoFollow},
-		{"--build-arg", len(opts.BuildArgs) > 0},
-		{"--platform", opts.Platform != ""},
-		{"--allow-privileged", opts.AllowPrivileged},
-		{"--pass-args", opts.PassArgs},
+		{flag: "--dir", unsupported: !hasLocalSrcs && opts.IsDirCopy, requiresLocal: true},
+		{flag: "--keep-own", unsupported: !hasLocalSrcs && opts.KeepOwn, requiresLocal: true},
+		{flag: "--symlink-no-follow", unsupported: opts.SymlinkNoFollow},
+		{flag: "--build-arg", unsupported: len(opts.BuildArgs) > 0},
+		{flag: "--platform", unsupported: opts.Platform != ""},
+		{flag: "--allow-privileged", unsupported: opts.AllowPrivileged},
+		{flag: "--pass-args", unsupported: opts.PassArgs},
 	}
 	for _, f := range unsupportedFlags {
-		if f.unsupported {
-			return i.errorf(cmd.SourceLocation, "COPY %s is not supported with heredoc", f.flag)
+		if !f.unsupported {
+			continue
 		}
+
+		if f.requiresLocal {
+			return i.errorf(cmd.SourceLocation, "COPY %s requires at least one local source when used with heredoc", f.flag)
+		}
+
+		return i.errorf(cmd.SourceLocation, "COPY %s is not supported with heredoc", f.flag)
 	}
 
 	heredocFiles := make([]HeredocFile, 0, len(cmd.Heredocs))

@@ -1490,7 +1490,7 @@ func (l *lexer) checkIndent(indent int) stateFn {
 // HeredocDecl represents a parsed heredoc declaration from command arguments.
 type HeredocDecl struct {
 	Name           string
-	FileDescriptor uint
+	FileDescriptor uint32
 	Chomp          bool
 	Expand         bool
 }
@@ -1594,7 +1594,7 @@ func (l *lexer) inHeredocAtomPrefix() bool {
 	return false
 }
 
-func parseHeredocPrefix(s string) (fd uint, rem string, ok bool) {
+func parseHeredocPrefix(s string) (fd uint32, rem string, ok bool) {
 	i := 0
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 		i++
@@ -1606,7 +1606,7 @@ func parseHeredocPrefix(s string) (fd uint, rem string, ok bool) {
 			return 0, "", false
 		}
 
-		fd = uint(parsedFD)
+		fd = uint32(parsedFD)
 	}
 
 	rem, ok = strings.CutPrefix(s[i:], "<<")

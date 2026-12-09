@@ -7,6 +7,7 @@ import (
 
 	"github.com/EarthBuild/earthbuild/domain"
 	"github.com/EarthBuild/earthbuild/earthfile2llb/cmdopts"
+	"github.com/EarthBuild/earthbuild/features"
 	"github.com/EarthBuild/earthbuild/internal/earthfile"
 	"github.com/EarthBuild/earthbuild/util/llbutil/llbfactory"
 	"github.com/EarthBuild/earthbuild/variables"
@@ -376,7 +377,7 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 		{
 			name:    "dir flag rejected when no local sources",
 			args:    []string{"--dir", "<<EOF", "/dest/"},
-			wantErr: "COPY --dir is not supported with heredoc",
+			wantErr: "COPY --dir requires at least one local source when used with heredoc",
 		},
 		{
 			name:    "symlink-no-follow rejected",
@@ -391,7 +392,7 @@ func TestHandleCopy_HeredocValidation(t *testing.T) {
 		{
 			name:    "keep-own rejected when no local sources",
 			args:    []string{"--keep-own", "<<EOF", "/dest/"},
-			wantErr: "COPY --keep-own is not supported with heredoc",
+			wantErr: "COPY --keep-own requires at least one local source when used with heredoc",
 		},
 		{
 			name:    "allow-privileged rejected",
@@ -974,4 +975,55 @@ EOF
 		require.Len(t, ops.mkfiles, 1)
 		assert.Equal(t, []byte("${MISSING:?required}\n"), ops.mkfiles[0].GetData())
 	})
+}
+
+func TestTryFinally_RunHeredoc(t *testing.T) {
+	t.Parallel()
+
+	const efSrc = `VERSION --try 0.8
+FROM scratch
+TRY
+    RUN <<EOF
+echo pocus > data
+EOF
+FINALLY
+    SAVE ARTIFACT data AS LOCAL out/data
+END
+`
+
+	ef, err := earthfile.Parse("Earthfile", efSrc)
+	require.NoError(t, err)
+
+	ftrs, _, err := features.Get(ef.Version)
+	require.NoError(t, err)
+	_, err = ftrs.ProcessFlags()
+	require.NoError(t, err)
+
+	c := newTestConverter(t)
+	c.ftrs = ftrs
+	c.opt.Features = ftrs
+	c.opt.SaveReferenced = true
+	c.waitBlockStack = []*waitBlock{newWaitBlock()}
+
+	interp := newInterpreter(
+		c,
+		domain.Target{LocalPath: ".", Target: earthfile.TargetBase},
+		true,
+		false,
+		c.opt.Log,
+		nil,
+	)
+	require.NoError(t, interp.Run(t.Context(), ef))
+
+	ops := marshalStateOps(t, c.mts.Final.MainState)
+	require.Len(t, ops.execs, 1)
+
+	execArgs := ops.execs[0].GetMeta().GetArgs()
+	require.Len(t, execArgs, 3)
+	assert.Equal(t, []string{shellPath, "-c"}, execArgs[:2])
+	assert.Contains(t, execArgs[2], debuggerPath)
+	assert.Contains(t, execArgs[2], "echo pocus > data\n")
+	assert.True(t, c.opt.LocalArtifactWhiteList.Exists("out/data"))
+	require.Len(t, c.mts.Final.SeparateArtifactsState, 1)
+	require.Len(t, c.mts.Final.WaitItems, 1)
 }

@@ -2522,6 +2522,9 @@ EOF1
 	EOF2
 `)
 
+	f.Add("VERSION 0.8\nbuild:\n  WITH RUN <<EOF\n  END\n")
+	f.Add("VERSION 0.8\nbuild:\n  WITH COPY <<EOF\n  END\n")
+
 	f.Fuzz(func(t *testing.T, input string) {
 		ef, err := Parse("Earthfile", input)
 		if err != nil {
@@ -2549,8 +2552,7 @@ func assertBlockHeredocInvariants(t *testing.T, block Block) {
 		}
 
 		if stmt.With != nil {
-			cmd := stmt.With.Command
-			assertCommandHeredocInvariants(t, &cmd)
+			assert.Empty(t, stmt.With.Command.Heredocs)
 			assertBlockHeredocInvariants(t, stmt.With.Body)
 		}
 
@@ -2923,6 +2925,21 @@ func TestValidateAndAssignHeredocs(t *testing.T) {
 			},
 			wantErr: "number of heredocs (2) does not match number of declarations (1)",
 		},
+		{
+			name: "rejects zero heredoc bodies for declaration",
+			cmd: &Command{
+				Name: CmdRun,
+				Args: []string{"<<EOF"},
+			},
+			wantErr: "number of heredocs (0) does not match number of declarations (1)",
+		},
+		{
+			name: "allows zero heredocs without declarations",
+			cmd: &Command{
+				Name: CmdRun,
+				Args: []string{"echo", "hi"},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -2930,8 +2947,16 @@ func TestValidateAndAssignHeredocs(t *testing.T) {
 			t.Parallel()
 
 			p := &parser{lex: &lexer{name: "Earthfile"}}
+
 			err := p.validateAndAssignHeredocs(item{}, tt.cmd, tt.heredocs)
-			require.ErrorContains(t, err, tt.wantErr)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Empty(t, tt.cmd.Heredocs)
 		})
 	}
 }
@@ -4389,6 +4414,53 @@ func TestParse_HeredocNestedBlocks(t *testing.T) {
 			got, err := Parse("Earthfile", tt.earthfile)
 			require.NoError(t, err)
 			assert.Empty(t, cmp.Diff(tt.want, got, cmpopts.IgnoreTypes(SourceLocation{})))
+		})
+	}
+}
+
+func TestParse_WithSubcommandIgnoresHeredoc(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		earthfile string
+		wantCmd   Cmd
+		wantArgs  []string
+	}{
+		{
+			name:      "WITH RUN",
+			earthfile: "VERSION 0.8\nbuild:\n  WITH RUN <<EOF\n  END\n",
+			wantCmd:   CmdRun,
+			wantArgs:  []string{"<<EOF"},
+		},
+		{
+			name:      "WITH COPY",
+			earthfile: "VERSION 0.8\nbuild:\n  WITH COPY <<EOF\n  END\n",
+			wantCmd:   CmdCopy,
+			wantArgs:  []string{"<<EOF"},
+		},
+		{
+			name:      "WITH RUN uses legacy escape handling",
+			earthfile: "VERSION 0.8\nbuild:\n  WITH RUN <<'a\\\n#c\nb'\n  END\n",
+			wantCmd:   CmdRun,
+			wantArgs:  []string{"<<'ab'"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := Parse("Earthfile", tt.earthfile)
+			require.NoError(t, err)
+			require.Len(t, got.Targets, 1)
+			require.Len(t, got.Targets[0].Recipe, 1)
+
+			withStmt := got.Targets[0].Recipe[0].With
+			require.NotNil(t, withStmt)
+			assert.Equal(t, tt.wantCmd, withStmt.Command.Name)
+			assert.Equal(t, tt.wantArgs, withStmt.Command.Args)
+			assert.Empty(t, withStmt.Command.Heredocs)
 		})
 	}
 }

@@ -676,7 +676,7 @@ func (p *parser) parseCommand() (Command, error) {
 		return cmd, err
 	}
 
-	isHeredocCmd := CanContainHeredoc(cmd.Name)
+	isHeredocCmd := tok.Typ == itemRun || tok.Typ == itemCopy
 
 	for i := range args {
 		if strings.IndexByte(args[i], '\\') < 0 {
@@ -733,7 +733,7 @@ func (p *parser) parseCommand() (Command, error) {
 			return cmd, p.errorf(errTok, "%s", errTok.Val)
 		}
 
-		if len(heredocs) > 0 {
+		if !cmd.ExecMode {
 			err := p.validateAndAssignHeredocs(tok, &cmd, heredocs)
 			if err != nil {
 				return cmd, err
@@ -748,17 +748,21 @@ func (p *parser) parseCommand() (Command, error) {
 }
 
 func (p *parser) validateAndAssignHeredocs(tok item, cmd *Command, heredocs []Heredoc) error {
-	if cmd.Name == CmdCopy && len(cmd.Args) > 0 {
-		if _, ok := ParseHeredocDecl(cmd.Args[len(cmd.Args)-1]); ok {
-			return p.errorf(tok, "COPY cannot accept a heredoc as a destination")
-		}
-	}
-
 	var heredocDecls []HeredocDecl
 
 	for _, arg := range cmd.Args {
 		if decl, ok := ParseHeredocDecl(arg); ok {
 			heredocDecls = append(heredocDecls, decl)
+		}
+	}
+
+	if len(heredocs) == 0 && len(heredocDecls) == 0 {
+		return nil
+	}
+
+	if cmd.Name == CmdCopy && len(cmd.Args) > 0 {
+		if _, ok := ParseHeredocDecl(cmd.Args[len(cmd.Args)-1]); ok {
+			return p.errorf(tok, "COPY cannot accept a heredoc as a destination")
 		}
 	}
 

@@ -2,7 +2,6 @@ package cliutil
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -24,10 +23,6 @@ var createMu sync.Mutex
 // the binary is built without -X main.DefaultInstallationName (go build, go
 // install), and on the autocomplete path, which runs before flags are parsed.
 const DefaultInstallationName = "earth"
-
-// ErrBothEarthDirsExist is returned when both ~/.earth and the deprecated ~/.earthly exist.
-var ErrBothEarthDirsExist = errors.New("both ~/.earth and ~/.earthly paths exist; " +
-	"the ~/.earthly path is deprecated, delete it")
 
 // GetEarthDir returns the global configuration dir. (Usually ~/.earth).
 // If only the deprecated ~/.earthly dir exists, it is returned instead so that
@@ -79,8 +74,8 @@ func dirExists(dir string) bool {
 }
 
 // LegacyEarthDirWarning returns a warning to show the user when only the
-// deprecated ~/.earthly dir exists, and [ErrBothEarthDirsExist] when both it
-// and ~/.earth exist.
+// deprecated ~/.earthly dir exists. With ~/.earth there too, ~/.earth is used
+// and nothing is said: ~/.earthly is then a directory nothing reads.
 func LegacyEarthDirWarning(installName string) (string, error) {
 	dir, legacyDir, _ := earthDirs(installName)
 
@@ -98,7 +93,7 @@ func legacyEarthDirWarning(dir, legacyDir string) (string, error) {
 	}
 
 	if exists {
-		return "", ErrBothEarthDirsExist
+		return "", nil
 	}
 
 	return "The ~/.earthly path is deprecated. Move your configuration to ~/.earth.", nil

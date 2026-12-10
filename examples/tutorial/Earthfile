@@ -65,10 +65,10 @@ test-part6:
 
 test-part:
     LOCALLY
-    ARG lang
-    ARG part
-    ARG target=docker
-    ARG earthly=earthly
+    ARG --description="Tutorial language to test (go, js, java, or python)" lang
+    ARG --description="Tutorial part to test (for example part1)" part
+    ARG --description="Earth target to run inside the tutorial part (defaults to docker)" target=docker
+    ARG --description="Executable used to run the tutorial part (default: earthly)" earthly=earthly
     WORKDIR ${lang}
     RUN rm -rf ./test-${part}
     RUN "$earthly" --artifact +${part}/${part} ./test-${part}

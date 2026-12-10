@@ -4,13 +4,13 @@ deps:
     FROM alpine:3.24.4
 
     # renovate: datasource=custom.zig packageName=ziglang/zig
-    ARG ZIG_VERSION=0.17.1
+    ARG --description="Zig version to install (default: 0.17.1)" ZIG_VERSION=0.17.1
 
     ARG TARGETARCH
     IF [ "$TARGETARCH" = "amd64" ]
-        ARG ZIG_ARCH="x86_64"
+        ARG --description="Zig architecture name for the download (x86_64 or aarch64) (default: x86_64)" ZIG_ARCH="x86_64"
     ELSE IF [ "$TARGETARCH" = "arm64" ]
-        ARG ZIG_ARCH="aarch64"
+        ARG --description="Zig architecture name for the download (x86_64 or aarch64) (default: aarch64)" ZIG_ARCH="aarch64"
     END
     RUN echo "Installing Zig $ZIG_VERSION for $ZIG_ARCH"
     # ziglang.org throttles/drops CI downloads; on top of wget's own rapid

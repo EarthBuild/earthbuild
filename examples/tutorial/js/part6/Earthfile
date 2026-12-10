@@ -19,7 +19,7 @@ build-app:
 
 app-docker:
     FROM +app-deps
-    ARG tag='latest'
+    ARG --description="Image tag to build (defaults to latest)" tag='latest'
     COPY +build-app/dist ./app/dist
     EXPOSE 8080
     ENTRYPOINT ["/js-example/node_modules/http-server/bin/http-server", "./app/dist"]
@@ -35,7 +35,7 @@ api-deps:
 
 api-docker:
     FROM +api-deps
-    ARG tag='latest'
+    ARG --description="Image tag to build (defaults to latest)" tag='latest'
     COPY ./api/server.js .
     RUN pwd
     RUN ls

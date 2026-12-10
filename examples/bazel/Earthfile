@@ -10,9 +10,9 @@ RUN apt-get update && \
 # Install Bazel.
 ARG TARGETARCH
 IF [ "$TARGETARCH" = amd64 ]
-    ARG BAZELARCH=x86_64
+    ARG --description="Architecture suffix of the Bazel release binary to download (default: x86_64)" BAZELARCH=x86_64
 ELSE
-    ARG BAZELARCH=$TARGETARCH
+    ARG --description="Architecture suffix of the Bazel release binary to download (defaults to TARGETARCH)" BAZELARCH=$TARGETARCH
 END
 
 # renovate: datasource=github-releases packageName=bazelbuild/bazel
@@ -29,11 +29,11 @@ build:
     FROM +code
     # Save Bazel's cache as a cache directory. This directory will be reused
     # between runs.
-    ARG bazel_cache = "/root/.cache/bazel"
+    ARG --description="Bazel cache directory to persist between runs" bazel_cache = "/root/.cache/bazel"
     CACHE --persist "$bazel_cache"
     RUN bazel build //:ProjectRunner
-    ARG bazel_out = "$(readlink -f ./bazel-out)"
-    ARG bazel_bin = "$(readlink -f ./bazel-bin)"
+    ARG --description="Resolved path of Bazel's output directory (defaults to ./bazel-out)" bazel_out = "$(readlink -f ./bazel-out)"
+    ARG --description="Resolved path of Bazel's bin directory (defaults to ./bazel-bin)" bazel_bin = "$(readlink -f ./bazel-bin)"
     RUN chmod -R u+w "$bazel_out" # Some directories come out unwriteable.
     SAVE ARTIFACT "$bazel_bin" AS LOCAL earthly-bazel-bin
 
@@ -43,10 +43,10 @@ run:
 
 image:
     FROM +code
-    ARG bazel_cache = "/root/.cache/bazel"
+    ARG --description="Bazel cache directory to persist between runs" bazel_cache = "/root/.cache/bazel"
     CACHE --persist "$bazel_cache"
     RUN bazel build //:ProjectRunner_deploy.jar
-    ARG bazel_out_jar = $(bazel cquery //:ProjectRunner_deploy.jar --output starlark --starlark:expr=target.files.to_list\\(\\)[0].path)
+    ARG --description="Path of the Bazel deploy jar to load into the image (defaults to the path reported by bazel cquery)" bazel_out_jar = $(bazel cquery //:ProjectRunner_deploy.jar --output starlark --starlark:expr=target.files.to_list\\(\\)[0].path)
     # TODO: Earthly has no way of loading an image from a tar currently.
     #       The tar's contents could be unpacked into a directory, however,
     #       and that directory could become an image.

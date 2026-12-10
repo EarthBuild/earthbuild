@@ -187,6 +187,8 @@ func TestGetBoolFlagNames(t *testing.T) {
 func TestPreprocessArgs(t *testing.T) {
 	t.Parallel()
 
+	const clusteredFlag = "-vd"
+
 	modFunc := func(_ string, _ *flags.Option, flagVal *string) (*string, error) {
 		if flagVal != nil && *flagVal == "$VAR" {
 			expanded := "true"
@@ -230,11 +232,11 @@ func TestPreprocessArgs(t *testing.T) {
 		t.Parallel()
 
 		boolFlags := map[string]bool{"v": true, "d": true}
-		args := []string{"-vd", "$VAR"}
+		args := []string{clusteredFlag, "$VAR"}
 		result, err := preprocessArgs(args, boolFlags, modFunc)
 		require.NoError(t, err)
 		// Should modify the value for the last flag in the cluster
-		assert.Equal(t, []string{"-vd", "true"}, result)
+		assert.Equal(t, []string{clusteredFlag, "true"}, result)
 	})
 
 	t.Run("non-boolean flag unchanged", func(t *testing.T) {
@@ -245,6 +247,50 @@ func TestPreprocessArgs(t *testing.T) {
 		result, err := preprocessArgs(args, boolFlags, modFunc)
 		require.NoError(t, err)
 		assert.Equal(t, args, result)
+	})
+
+	t.Run("clustered short flags at end of args", func(t *testing.T) {
+		t.Parallel()
+
+		boolFlags := map[string]bool{"v": true, "d": true}
+		args := []string{clusteredFlag}
+		want := []string{clusteredFlag}
+		result, err := preprocessArgs(args, boolFlags, modFunc)
+		require.NoError(t, err)
+		assert.Equal(t, want, result)
+	})
+
+	t.Run("clustered short flags followed by another flag", func(t *testing.T) {
+		t.Parallel()
+
+		boolFlags := map[string]bool{"v": true, "d": true}
+		args := []string{clusteredFlag, "-x"}
+		want := []string{clusteredFlag, "-x"}
+		result, err := preprocessArgs(args, boolFlags, modFunc)
+		require.NoError(t, err)
+		assert.Equal(t, want, result)
+	})
+
+	t.Run("clustered short flags with non-boolean last flag", func(t *testing.T) {
+		t.Parallel()
+
+		boolFlags := map[string]bool{"v": true}
+		args := []string{"-vx", "$VAR"}
+		want := []string{"-vx", "$VAR"}
+		result, err := preprocessArgs(args, boolFlags, modFunc)
+		require.NoError(t, err)
+		assert.Equal(t, want, result)
+	})
+
+	t.Run("standalone dash", func(t *testing.T) {
+		t.Parallel()
+
+		boolFlags := map[string]bool{"v": true}
+		args := []string{"-", "$VAR"}
+		want := []string{"-", "$VAR"}
+		result, err := preprocessArgs(args, boolFlags, modFunc)
+		require.NoError(t, err)
+		assert.Equal(t, want, result)
 	})
 }
 

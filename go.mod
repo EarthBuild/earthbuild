@@ -68,7 +68,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.56.0 // indirect
 	github.com/aws/smithy-go v1.29.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
-	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/containerd/console v1.0.5 // indirect
@@ -150,4 +149,4 @@ require (
 	howett.net/plist v1.0.1 // indirect
 )
 
-replace github.com/moby/buildkit => github.com/EarthBuild/buildkit v0.0.0-20261209171400-49d3aabae574
+replace github.com/moby/buildkit => github.com/EarthBuild/buildkit v0.0.0-20261210093401-f22f6eea4023

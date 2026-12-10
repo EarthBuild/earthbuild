@@ -9,7 +9,7 @@ build:
     SAVE ARTIFACT output/example AS LOCAL local-output/go-example
 
 docker:
-    ARG tag='latest'
+    ARG --description="Image tag to build (defaults to latest)" tag='latest'
     COPY +build/example .
     ENTRYPOINT ["/go-workdir/example"]
     SAVE IMAGE go-example:$tag

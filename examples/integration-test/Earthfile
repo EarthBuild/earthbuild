@@ -8,8 +8,8 @@ sbt:
     # Defaults if not specified
 
     # renovate: datasource=github-releases packageName=sbt/sbt
-    ARG sbt_version=2.1.2
-    ARG sbt_home=/usr/local/sbt
+    ARG --description="sbt version to install (default: 2.1.2)" sbt_version=2.1.2
+    ARG --description="Directory where sbt is installed (default: /usr/local/sbt)" sbt_home=/usr/local/sbt
 
     # Download and extract from archive
     RUN mkdir -pv "$sbt_home"

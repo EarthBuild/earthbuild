@@ -19,7 +19,7 @@ build:
 
 docker:
     FROM +deps
-    ARG tag='latest'
+    ARG --description="Image tag to build (defaults to latest)" tag='latest'
     COPY +build/dist ./dist
     EXPOSE 8080
     ENTRYPOINT ["/js-example/node_modules/http-server/bin/http-server", "./dist"]

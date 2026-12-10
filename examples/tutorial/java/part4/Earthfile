@@ -19,6 +19,6 @@ build:
 docker:
     COPY +build/bin bin
     COPY +build/lib lib
-    ARG tag='latest'
+    ARG --description="Image tag to build (defaults to latest)" tag='latest'
     ENTRYPOINT ["/java-example/bin/java-example"]
     SAVE IMAGE java-example:$tag

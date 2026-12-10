@@ -10,5 +10,5 @@ get-file:
 
 PRINT:
     FUNCTION
-    ARG text
+    ARG --description="Text to print" text
     RUN echo $text

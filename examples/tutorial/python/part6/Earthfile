@@ -26,6 +26,6 @@ docker:
     FROM +deps
     COPY src src
     COPY tests tests
-    ARG tag='latest'
+    ARG --description="Image tag to build (defaults to latest)" tag='latest'
     CMD ["python3", "./src/hello.py"]
     SAVE IMAGE python-example:$tag

@@ -10,7 +10,7 @@
         ],
         "name": "ARG",
         "sourceLocation": {
-          "endColumn": 69,
+          "endColumn": 70,
           "endLine": 3,
           "file": "with-docker.earth",
           "startColumn": 1,
@@ -1943,7 +1943,7 @@
             ],
             "name": "BUILD",
             "sourceLocation": {
-              "endColumn": 64,
+              "endColumn": 65,
               "endLine": 190,
               "file": "with-docker.earth",
               "startColumn": 5,

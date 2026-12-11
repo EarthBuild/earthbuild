@@ -9,7 +9,7 @@
         ],
         "name": "ARG",
         "sourceLocation": {
-          "endColumn": 60,
+          "endColumn": 61,
           "endLine": 3,
           "file": "with-docker-compose.earth",
           "startColumn": 1,

@@ -8,9 +8,9 @@ deps:
     RUN yum install -y createrepo rpm-build rpm-sign wget
 
 rpm:
-    ARG RELEASE_TAG
-    ARG EARTHLY_PLATFORM
-    ARG RELEASE_TAG_WITHOUT_V=$(echo "$RELEASE_TAG" | cut -c 2-)
+    ARG --description="Release tag (vX.X.X) to package" RELEASE_TAG
+    ARG --description="Target architecture of the package (amd64 or arm64)" EARTHLY_PLATFORM
+    ARG --description="Release version without the leading v (defaults to RELEASE_TAG without the leading v)" RELEASE_TAG_WITHOUT_V=$(echo "$RELEASE_TAG" | cut -c 2-)
     FROM +deps
     WORKDIR /work
     RUN test ! -z "$EARTHLY_PLATFORM" || (echo "EARTHLY_PLATFORM is required" && exit 1)
@@ -28,7 +28,7 @@ rpm:
     COPY earthly.spec .
     RUN sed -i "s/__earthly_version__/$RELEASE_TAG_WITHOUT_V/" earthly.spec
     RUN rpmbuild --target "$ARCH_TARGET" -bb earthly.spec
-    ARG PKG_NAME=earthly-${RELEASE_TAG_WITHOUT_V}-1.${ARCH_TARGET}.rpm
+    ARG --description="RPM file name to produce (defaults to earthly-<version>-1.<arch>.rpm)" PKG_NAME=earthly-${RELEASE_TAG_WITHOUT_V}-1.${ARCH_TARGET}.rpm
     SAVE ARTIFACT "/root/rpmbuild/RPMS/${ARCH_TARGET}/${PKG_NAME}" AS LOCAL "$PKG_NAME"
 
 rpm-amd64:
@@ -57,7 +57,7 @@ aws:
 
 download:
     FROM ../common-repo+aws
-    ARG --required S3_BUCKET
+    ARG --description="S3 bucket that hosts the repository" --required S3_BUCKET
     RUN --no-cache \
         --secret MFA_ARN=+secrets/user/earthly-technologies/aws/mfa-arn \
         --secret MFA_KEY=+secrets/user/earthly-technologies/aws/mfa-key \
@@ -67,7 +67,7 @@ download:
     SAVE ARTIFACT repo AS LOCAL output/repo
 
 generate-new-yum-repo:
-    ARG RELEASE_TAG_WITHOUT_V
+    ARG --description="Release version without the leading v (defaults to RELEASE_TAG without the leading v)" RELEASE_TAG_WITHOUT_V
     FROM +deps
     WORKDIR /repo
     COPY +rpm-all/*.rpm ./packages/.
@@ -75,7 +75,7 @@ generate-new-yum-repo:
 
 index-and-sign:
     FROM +deps
-    ARG USE_OUTPUT_COPY=true
+    ARG --description="Upload the repo from the local output directory (false uses the container target) (default: true)" USE_OUTPUT_COPY=true
     IF [ "$USE_OUTPUT_COPY" = "true" ]
         RUN echo "upload using local target"
         COPY output/repo /repo
@@ -105,7 +105,7 @@ index-and-sign:
 upload:
     FROM ../common-repo+aws
 
-    ARG USE_OUTPUT_COPY=true
+    ARG --description="Upload the repo from the local output directory (false uses the container target) (default: true)" USE_OUTPUT_COPY=true
     IF [ "$USE_OUTPUT_COPY" = "true" ]
         RUN echo "upload using local target"
         COPY output/signed-repo /repo
@@ -119,7 +119,7 @@ upload:
             exit 1; \
         fi
     # upload public key
-    ARG --required S3_BUCKET
+    ARG --description="S3 bucket that hosts the repository" --required S3_BUCKET
     RUN --push \
         --mount type=secret,id=release/keys/earthly-public.pgp,target=/release-key/earthly-public.pgp \
         --secret MFA_ARN=+secrets/user/earthly-technologies/aws/mfa-arn \
@@ -134,5 +134,5 @@ upload:
         aws s3 sync --acl public-read /repo s3://$S3_BUCKET/rpm/stable
 
 build-and-release:
-    ARG --required S3_BUCKET
+    ARG --description="S3 bucket that hosts the repository" --required S3_BUCKET
     BUILD +upload --USE_OUTPUT_COPY=false --S3_BUCKET="$S3_BUCKET"

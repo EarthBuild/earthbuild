@@ -15,9 +15,9 @@ ubuntu:
   RUN apt install -y curl unzip
 
 login:
-  ARG ci=false
+  ARG --description="Use CI credentials from secrets instead of interactive SSO login (true or false) (default: false)" ci=false
   IF [ "$ci" = "false" ]
-    ARG --required sso_region
+    ARG --description="AWS SSO region used to log in" --required sso_region
     FROM +python
     # https://github.com/benkehoe/aws-export-credentials
     RUN pip install aws-export-credentials
@@ -34,7 +34,7 @@ login:
   SAVE ARTIFACT /root/.aws/credentials /credentials
 
 dev.login.open:
-  ARG --required sso_region
+  ARG --description="AWS SSO region used to log in" --required sso_region
   LOCALLY
   RUN command -v python3 >/dev/null || (echo "python3 is needed locally" && exit 1)
   # unbuffer will preserve colored output if installed
@@ -56,9 +56,9 @@ dev.login:
 
 # Run a command with the AWS CLI
 run:
-  ARG --required sso_region
-  ARG --required region
-  ARG --required args
+  ARG --description="AWS SSO region used to log in" --required sso_region
+  ARG --description="AWS region to run the command in" --required region
+  ARG --description="Arguments passed to the aws CLI" --required args
   FROM +ubuntu
   DO +INSTALL_CLI
   DO +LOGIN --sso_region=$sso_region
@@ -70,9 +70,9 @@ INSTALL_CLI:
   FUNCTION
   ARG TARGETARCH
   IF [ "$TARGETARCH" = "amd64" ]
-    ARG aws_architecture="x86_64"
+    ARG --description="AWS CLI download architecture (x86_64 or aarch64) (default: x86_64)" aws_architecture="x86_64"
   ELSE IF [ "$TARGETARCH" = "arm64" ]
-    ARG aws_architecture="aarch64"
+    ARG --description="AWS CLI download architecture (x86_64 or aarch64) (default: aarch64)" aws_architecture="aarch64"
   ELSE
     RUN echo "unknown architecture $TARGETARCH" && exit 1
   END
@@ -83,6 +83,6 @@ INSTALL_CLI:
 
 LOGIN:
   FUNCTION
-  ARG --required sso_region
+  ARG --description="AWS SSO region used to log in" --required sso_region
   BUILD +login --sso_region=$sso_region
   COPY (+login/credentials --sso_region=$sso_region) /root/.aws/credentials

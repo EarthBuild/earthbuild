@@ -10,9 +10,9 @@ build-all-platforms:
 build:
     FROM golang:1.27-alpine3.24
     WORKDIR /example
-    ARG GOOS=linux
-    ARG GOARCH=amd64
-    ARG VARIANT
+    ARG --description="Go target operating system (default: linux)" GOOS=linux
+    ARG --description="Go target architecture (default: amd64)" GOARCH=amd64
+    ARG --description="ARM variant passed to GOARM (for example v7)" VARIANT
     COPY main.go ./
     RUN GOARM=${VARIANT#v} go build -o main main.go
     SAVE ARTIFACT ./main

@@ -24,8 +24,8 @@ shell:
 pack:
     FROM +choco
 
-    ARG RELEASE_TAG
-    ARG EARTHLY_VERSION=$(echo "$RELEASE_TAG" | cut -c 2-)
+    ARG --description="Release tag (vX.X.X) to package" RELEASE_TAG
+    ARG --description="Package version (defaults to RELEASE_TAG without the leading v)" EARTHLY_VERSION=$(echo "$RELEASE_TAG" | cut -c 2-)
 
     WORKDIR package
     COPY ./earthly.nuspec.template .

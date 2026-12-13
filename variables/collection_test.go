@@ -161,3 +161,52 @@ func TestCollectionExpandOld(t *testing.T) {
 		})
 	}
 }
+
+func TestCollectionExpandHeredoc(t *testing.T) {
+	t.Parallel()
+
+	newColl := func(t *testing.T) *variables.Collection {
+		t.Helper()
+
+		f, _, err := features.Get(&earthfile.Version{Args: []string{"0.8"}})
+		require.NoError(t, err)
+		_, err = f.ProcessFlags()
+		require.NoError(t, err)
+
+		overriding := variables.NewScope()
+		overriding.Add("FOO", "bar", variables.WithActive())
+
+		return variables.NewCollection(variables.NewCollectionOpt{
+			PlatformResolver: platutil.NewResolver(specs.Platform{OS: "linux", Architecture: "amd64"}),
+			OverridingVars:   overriding,
+			Features:         f,
+		})
+	}
+
+	tests := []struct {
+		name string
+		word string
+		want string
+	}{
+		{name: "double quotes preserved", word: "\"quotes in file\"\n", want: "\"quotes in file\"\n"},
+		{name: "single quotes preserved and var inside single quotes expands", word: "'$FOO'\n", want: "'bar'\n"},
+		{name: "backslash newline unescapes", word: "\\\n", want: "\n"},
+		{name: "double backslash collapses to single backslash", word: "\\\\\n", want: "\\\n"},
+		{name: "escaped dollar preserved as literal", word: "\\$\n\\$FOO\n", want: "$\n$FOO\n"},
+		{name: "shell-out syntax stays literal", word: "$(CC) $((1+2))\n", want: "$(CC) $((1+2))\n"},
+		{name: "escaped plus handled via dockerfile rules", word: "\\+foo \\\\+bar\n", want: "+foo \\+bar\n"},
+		{name: "active variable and braced modifier expand", word: "$FOO ${FOO} ${MISSING:-dflt}\n", want: "bar bar dflt\n"},
+		{name: "unset variable expands empty", word: "a$MISSING\n", want: "a\n"},
+		{name: "CRLF preserved", word: "k=$FOO\r\n", want: "k=bar\r\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := newColl(t).ExpandHeredoc(tt.word)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}

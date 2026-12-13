@@ -3,6 +3,9 @@ package earthfile
 import (
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLex(t *testing.T) {
@@ -156,6 +159,394 @@ func TestLex(t *testing.T) {
 				makeItemEOF(),
 			},
 		},
+		// Heredocs
+		{
+			name:  "run with basic heredoc",
+			input: "RUN <<EOF\nset -e\napk update\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemHeredoc("set -e\napk update\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run with tab chomping heredoc preserves raw tabs in lexer",
+			input: "RUN <<-EOF\n\tset -e\n\techo test\n\tEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<-EOF"),
+				makeItemNL(),
+				makeItemHeredoc("\tset -e\n\techo test\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run with custom interpreter and heredoc",
+			input: "RUN python3 <<EOF\nimport json\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("python3"),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemHeredoc("import json\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy with heredoc",
+			input: "COPY <<EOF /dest/config.json\n{\"ok\": true}\nEOF\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemSpace(),
+				makeItemAtom("/dest/config.json"),
+				makeItemNL(),
+				makeItemHeredoc("{\"ok\": true}\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy with multiple heredocs",
+			input: "COPY <<EOF1 <<EOF2 /dest\nfile 1\nEOF1\nfile 2\nEOF2\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF1"),
+				makeItemSpace(),
+				makeItemAtom("<<EOF2"),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("file 1\n"),
+				makeItemHeredoc("file 2\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "unterminated heredoc error",
+			input: "RUN <<EOF\nhello\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemError("unterminated heredoc \"EOF\" (opened at line 1)"),
+			},
+		},
+		{
+			name:  "unterminated heredoc at EOF without newline",
+			input: "RUN <<EOF",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemError("unterminated heredoc \"EOF\" (opened at line 1)"),
+			},
+		},
+		{
+			name:  "whitespace-padded quoted delimiter terminated cleanly",
+			input: "RUN <<' EOF '\nbody line\n EOF \n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<' EOF '"),
+				makeItemNL(),
+				makeItemHeredoc("body line\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "tab-indented <<- terminator at EOF without trailing newline",
+			input: "COPY <<-app.conf /etc/\n\tk=v\n\tapp.conf",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<-app.conf"),
+				makeItemSpace(),
+				makeItemAtom("/etc/"),
+				makeItemNL(),
+				makeItemHeredoc("\tk=v\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "heredoc header with trailing comment and line continuation",
+			input: "RUN python3 \\\n  <<EOF # header comment\nprint(1)\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("python3"),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemSpace(),
+				makeItemEOLComment("# header comment"),
+				makeItemNL(),
+				makeItemHeredoc("print(1)\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with spaces between << and delimiter and redirect",
+			input: "RUN <<  EOF  > foo\nhello\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<  EOF"),
+				makeItemSpace(2),
+				makeItemAtom(">"),
+				makeItemSpace(),
+				makeItemAtom("foo"),
+				makeItemNL(),
+				makeItemHeredoc("hello\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy heredoc with space after <<-",
+			input: "COPY <<- EOF /dest\n\thello\nEOF\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<- EOF"),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("\thello\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with space before negative delimiter",
+			input: "RUN << -EOF\nhello\n-EOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<< -EOF"),
+				makeItemNL(),
+				makeItemHeredoc("hello\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with fd prefix and quoted space delimiter",
+			input: "RUN 3<<- 'one two'\n\tbody\none two\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("3<<- 'one two'"),
+				makeItemNL(),
+				makeItemHeredoc("\tbody\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with attached line continuation",
+			input: "RUN <<EOF\\\n-ext\nbody\nEOF-ext\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF\\\n-ext"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "non-breaking space before delimiter does not terminate heredoc",
+			input: "RUN <<EOF\n\u00a0EOF\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemHeredoc("\u00a0EOF\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "leading spaces do not terminate non-chomped heredoc",
+			input: "RUN <<EOF\n  EOF\n    EOF\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemHeredoc("  EOF\n    EOF\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "leading spaces do not terminate tab-chomped heredoc",
+			input: "RUN <<-EOF\n  EOF\n\t  EOF\n\tEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<-EOF"),
+				makeItemNL(),
+				makeItemHeredoc("  EOF\n\t  EOF\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "trailing spaces or tabs do not terminate non-chomped heredoc",
+			input: "RUN <<EOF\nEOF \nEOF\t\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemHeredoc("EOF \nEOF\t\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "trailing spaces or tabs do not terminate tab-chomped heredoc",
+			input: "RUN <<-EOF\n\tEOF \n\tEOF\t\n\tEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<-EOF"),
+				makeItemNL(),
+				makeItemHeredoc("\tEOF \n\tEOF\t\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "leading tabs do not terminate non-chomped heredoc",
+			input: "RUN <<EOF\n\tEOF\nEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemHeredoc("\tEOF\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "leading spaces without column-0 terminator yield unterminated error",
+			input: "RUN <<EOF\n  EOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemError("unterminated heredoc \"EOF\" (opened at line 1)"),
+			},
+		},
+		{
+			name:  "leading tabs on non-chomped heredoc without column-0 terminator yield unterminated error",
+			input: "RUN <<EOF\n\tEOF\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemError("unterminated heredoc \"EOF\" (opened at line 1)"),
+			},
+		},
+		{
+			name:  "tab-chomped space-padded delimiter terminated cleanly",
+			input: "RUN <<-' EOF '\nbody\n\t EOF \n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<-' EOF '"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "non-RUN/COPY command does not trigger heredoc body",
+			input: "WORKDIR <<EOF\n",
+			want: []item{
+				{Typ: itemWorkdir, Val: string(CmdWorkdir)},
+				makeItemSpace(),
+				makeItemAtom("<<EOF"),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with POSIX single-quoted delimiter ending in backslash",
+			input: "RUN <<'EOF\\'\nbody\nEOF\\\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'EOF\\'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "copy heredoc with POSIX single-quoted delimiter ending in backslash",
+			input: "COPY <<'a\\' /dest\nbody\na\\\n",
+			want: []item{
+				makeItemCopy(),
+				makeItemSpace(),
+				makeItemAtom("<<'a\\'"),
+				makeItemSpace(),
+				makeItemAtom("/dest"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with partially single-quoted delimiter ending in backslash",
+			input: "RUN <<eo'f\\'\nbody\neof\\\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<eo'f\\'"),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc with POSIX single quote followed by double quote",
+			input: "RUN <<'a\\'\"b\"\nbody\na\\b\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("<<'a\\'\"b\""),
+				makeItemNL(),
+				makeItemHeredoc("body\n"),
+				makeItemEOF(),
+			},
+		},
+		{
+			name:  "run heredoc rejects unclosed trailing single quote after backslash",
+			input: "RUN <<'a\\'b'\nbody\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemError("unclosed single quote"),
+			},
+		},
+		{
+			name:  "non-heredoc single quote keeps legacy backslash escape",
+			input: "RUN echo 'a\\'b'\n",
+			want: []item{
+				makeItemRun(),
+				makeItemSpace(),
+				makeItemAtom("echo"),
+				makeItemSpace(),
+				makeItemAtom("'a\\'b'"),
+				makeItemNL(),
+				makeItemEOF(),
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -176,16 +567,12 @@ func TestLex(t *testing.T) {
 				}
 			}
 
-			if len(got) != len(tt.want) {
-				t.Fatalf("got %d items, want %d: got %v", len(got), len(tt.want), got)
-			}
+			require.Len(t, got, len(tt.want), "got %v", got)
 
 			for i, wantItem := range tt.want {
 				gotItem := got[i]
-				if gotItem.Typ != wantItem.Typ || gotItem.Val != wantItem.Val {
-					t.Errorf("item mismatch at index %d: got {Type:%d Val:%q}, want {Type:%d Val:%q}",
-						i, gotItem.Typ, gotItem.Val, wantItem.Typ, wantItem.Val)
-				}
+				assert.Equal(t, wantItem.Typ, gotItem.Typ, "item type mismatch at index %d", i)
+				assert.Equal(t, wantItem.Val, gotItem.Val, "item value mismatch at index %d", i)
 			}
 		})
 	}
@@ -232,6 +619,156 @@ func makeItemRun() item {
 	return item{Typ: itemRun, Val: string(CmdRun)}
 }
 
+func makeItemCopy() item {
+	return item{Typ: itemCopy, Val: string(CmdCopy)}
+}
+
+func makeItemHeredoc(val string) item {
+	return item{Typ: itemHeredoc, Val: val}
+}
+
+func makeItemEOLComment(val string) item {
+	return item{Typ: itemEOLComment, Val: val}
+}
+
 func makeItemEOF() item {
 	return item{Typ: itemEOF, Val: ""}
+}
+
+func TestChompHeredocContent(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "no tabs",
+			input: "echo hello\necho world\n",
+			want:  "echo hello\necho world\n",
+		},
+		{
+			name:  "single leading tab",
+			input: "\techo hello\n\techo world\n",
+			want:  "echo hello\necho world\n",
+		},
+		{
+			name:  "multiple leading tabs",
+			input: "\t\tline 1\n\t\t\tline 2\n",
+			want:  "line 1\nline 2\n",
+		},
+		{
+			name:  "leading spaces not stripped",
+			input: "  \tindented\n",
+			want:  "  \tindented\n",
+		},
+		{
+			name:  "empty lines and tabs only",
+			input: "\t\t\n\t\ntext\n",
+			want:  "\n\ntext\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := ChompHeredocContent(tt.input)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestParseHeredocDecl(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		src       string
+		wantName  string
+		wantFD    uint
+		wantChomp bool
+		wantExp   bool
+		wantOk    bool
+	}{
+		{src: "<<EOF", wantName: "EOF", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<-EOF", wantName: "EOF", wantChomp: true, wantExp: true, wantOk: true},
+		{src: "<<'EOF'", wantName: "EOF", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<\"EOF\"", wantName: "EOF", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<-'EOF'", wantName: "EOF", wantChomp: true, wantExp: false, wantOk: true},
+		{src: "<<-\"EOF\"", wantName: "EOF", wantChomp: true, wantExp: false, wantOk: true},
+		{src: "<< EOF", wantName: "EOF", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<- EOF", wantName: "EOF", wantChomp: true, wantExp: true, wantOk: true},
+		{src: "<< -EOF", wantName: "-EOF", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<- -EOF", wantName: "-EOF", wantChomp: true, wantExp: true, wantOk: true},
+		{src: "<<eo'f'", wantName: "eof", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<EO\"F\"", wantName: "EOF", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<eo\\'f", wantName: "eo'f", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<'e'o\\'f", wantName: "eo'f", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<'one two'", wantName: "one two", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "0<<EOF", wantName: "EOF", wantFD: 0, wantChomp: false, wantExp: true, wantOk: true},
+		{src: "3<<IN1", wantName: "IN1", wantFD: 3, wantChomp: false, wantExp: true, wantOk: true},
+		{src: "3<<-'IN1'", wantName: "IN1", wantFD: 3, wantChomp: true, wantExp: false, wantOk: true},
+		{src: "<<$EOF", wantName: "$EOF", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<\"a\\$b\"", wantName: "a$b", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<\"a\\\"b\"", wantName: "a\"b", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<\"a\\\\b\"", wantName: "a\\b", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<\"a\\xb\"", wantName: "a\\xb", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<app.conf", wantName: "app.conf", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<'sub/app.conf'", wantName: "sub/app.conf", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<'[init]'", wantName: "[init]", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<foo#bar", wantName: "foo#bar", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<' EOF '", wantName: " EOF ", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<'a\tb'", wantName: "a\tb", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<\"a\tb\"", wantName: "a\tb", wantChomp: false, wantExp: false, wantOk: true},
+		{src: "<<a\\\tb", wantName: "a\tb", wantChomp: false, wantExp: true, wantOk: true},
+		{src: "1<<2", wantName: "2", wantFD: 1, wantChomp: false, wantExp: true, wantOk: true},
+		{src: "<<a\tb", wantOk: false},
+		{src: "<<", wantOk: false},
+		{src: "<<-", wantOk: false},
+		{src: "<<   ", wantOk: false},
+		{src: "<<-   ", wantOk: false},
+		{src: "<<''", wantOk: false},
+		{src: "<<'EOF", wantOk: false},
+		{src: "<<\"EOF", wantOk: false},
+		{src: "<<EOF'", wantOk: false},
+		{src: "<<EOF\"", wantOk: false},
+		{src: "<<'EOF\"", wantOk: false},
+		{src: "<<EOF sh", wantOk: false},
+		{src: "<<a\\", wantOk: false},
+		{src: "<<\"a\\", wantOk: false},
+		{src: "999999999999999999999999999<<EOF", wantOk: false},
+		{src: "a<<EOF", wantOk: false},
+		{src: "regular_word", wantOk: false},
+		{src: "<<<EOF", wantOk: false},
+		{src: "<<a<b", wantOk: false},
+		{src: "<<<file", wantOk: false},
+		{src: "<<<\"x\"", wantOk: false},
+		{src: "'<<foo'", wantOk: false},
+		{src: "<<\"a\nb\"", wantOk: false},
+		{src: "<<\"a\rb\"", wantOk: false},
+		{src: "<<\"a\x00b\"", wantOk: false},
+		{src: "<<\"a\x7fb\"", wantOk: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.src, func(t *testing.T) {
+			t.Parallel()
+
+			decl, ok := ParseHeredocDecl(tt.src)
+			require.Equal(t, tt.wantOk, ok)
+
+			if !ok {
+				assert.Zero(t, decl)
+				return
+			}
+
+			assert.Equal(t, HeredocDecl{
+				Name:           tt.wantName,
+				FileDescriptor: tt.wantFD,
+				Chomp:          tt.wantChomp,
+				Expand:         tt.wantExp,
+			}, decl)
+		})
+	}
 }

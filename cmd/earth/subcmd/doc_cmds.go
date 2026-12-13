@@ -555,6 +555,12 @@ func inspectCommand(cmd *earthfile.Command, refs map[string]bool) {
 		}
 	}
 
+	for _, h := range cmd.Heredocs {
+		if cmd.Name == earthfile.CmdRun || h.Expand {
+			scanVarRefs(h.Content, refs)
+		}
+	}
+
 	if cmd.Name == earthfile.CmdCopy {
 		for _, arg := range stringutil.ProcessParamsAndQuotes(cmd.Args) {
 			if flagutil.IsInParamsForm(arg) {

@@ -285,7 +285,7 @@ func isCommandToken(t itemType) bool {
 	case itemError, itemEOF, itemNL, itemIndent, itemDedent, itemWS, itemComment,
 		itemEOLComment, itemElseIf, itemElse, itemEnd, itemVersion, itemDocker,
 		itemCatch, itemFinally, itemTarget, itemUserCommand, itemFunction,
-		itemAtom, itemEquals:
+		itemAtom, itemEquals, itemHeredoc:
 		return false
 	}
 
@@ -700,10 +700,73 @@ func (p *parser) parseCommand() (Command, error) {
 		}
 	}
 
+	if CanContainHeredoc(cmd.Name) {
+		var heredocs []Heredoc
+
+		for p.peek().Typ == itemHeredoc {
+			hTok := p.next()
+			hLoc := tokenLocation(p.lex.name, hTok)
+			hLoc.EndLine = hTok.Line + strings.Count(hTok.Val, "\n")
+			heredocs = append(heredocs, Heredoc{
+				SourceLocation: hLoc,
+				Content:        hTok.Val,
+			})
+			endLoc = hLoc
+		}
+
+		if errTok := p.peek(); errTok.Typ == itemError {
+			p.next()
+			return cmd, p.errorf(errTok, "%s", errTok.Val)
+		}
+
+		if len(heredocs) > 0 {
+			err := p.validateAndAssignHeredocs(tok, &cmd, heredocs)
+			if err != nil {
+				return cmd, err
+			}
+		}
+	}
+
 	cmd.SourceLocation.EndLine = endLoc.EndLine
 	cmd.SourceLocation.EndColumn = endLoc.EndColumn
 
 	return cmd, nil
+}
+
+func (p *parser) validateAndAssignHeredocs(tok item, cmd *Command, heredocs []Heredoc) error {
+	if cmd.Name == CmdCopy && len(cmd.Args) > 0 {
+		if _, ok := ParseHeredocDecl(cmd.Args[len(cmd.Args)-1]); ok {
+			return p.errorf(tok, "COPY cannot accept a heredoc as a destination")
+		}
+	}
+
+	var heredocDecls []HeredocDecl
+
+	for _, arg := range cmd.Args {
+		if decl, ok := ParseHeredocDecl(arg); ok {
+			heredocDecls = append(heredocDecls, decl)
+		}
+	}
+
+	if len(heredocs) != len(heredocDecls) {
+		return p.errorf(
+			tok,
+			"number of heredocs (%d) does not match number of declarations (%d)",
+			len(heredocs),
+			len(heredocDecls),
+		)
+	}
+
+	for idx := range heredocs {
+		heredocs[idx].Name = heredocDecls[idx].Name
+		heredocs[idx].FileDescriptor = heredocDecls[idx].FileDescriptor
+		heredocs[idx].Chomp = heredocDecls[idx].Chomp
+		heredocs[idx].Expand = heredocDecls[idx].Expand
+	}
+
+	cmd.Heredocs = heredocs
+
+	return nil
 }
 
 func (p *parser) parseArgsUntilNL() ([]string, SourceLocation, error) {
@@ -730,6 +793,10 @@ func (p *parser) parseArgsUntilNL() ([]string, SourceLocation, error) {
 			// ignore
 		case itemNL, itemEOLComment:
 			p.next()
+
+			if t.Typ == itemEOLComment && p.peek().Typ == itemNL {
+				p.next()
+			}
 
 			endLoc.EndLine = t.Line
 			endLoc.EndColumn = t.Col

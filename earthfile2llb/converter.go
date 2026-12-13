@@ -18,9 +18,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"al.essio.dev/pkg/shellescape"
@@ -792,6 +794,346 @@ func (c *Converter) CopyClassical(
 	return nil
 }
 
+const maxInlineHeredocBytes = 32 * 1024
+
+func fitsInlineHeredoc(script string) bool {
+	return len(script)+4*strings.Count(script, "'") <= maxInlineHeredocBytes
+}
+
+var defaultCopyTs = time.Date(2020, 4, 16, 12, 0, 0, 0, time.UTC)
+
+// HeredocFile represents an inline heredoc file to be copied.
+type HeredocFile struct {
+	Name    string
+	Content string
+}
+
+// CopyHeredocOpts holds options for Converter.CopyHeredoc.
+type CopyHeredocOpts struct {
+	Chmod       *fs.FileMode
+	Dest        string
+	Chown       string
+	Files       []HeredocFile
+	LocalSrcs   []string
+	DisplaySrcs []string
+	IsDir       bool
+	KeepTs      bool
+	KeepOwn     bool
+	IfExists    bool
+}
+
+// RunHeredoc represents a heredoc document attached to a RUN command.
+type RunHeredoc struct {
+	Name    string
+	Content string
+	Chomp   bool
+}
+
+// normalizeHeredocFilePath validates and normalizes a COPY heredoc delimiter name
+// into a clean, rooted Scratch path (e.g. "app.conf" -> "/app.conf", "sub/a" -> "/sub/a").
+func normalizeHeredocFilePath(name string) (string, error) {
+	if name == "" || strings.HasSuffix(name, "/") {
+		return "", fmt.Errorf("invalid heredoc file name %q", name)
+	}
+
+	trimmed := strings.TrimPrefix(name, "/")
+
+	for seg := range strings.SplitSeq(trimmed, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", fmt.Errorf("invalid heredoc file name %q", name)
+		}
+	}
+
+	return "/" + trimmed, nil
+}
+
+func buildHeredocSourceState(files []HeredocFile) (pllb.State, []string, error) {
+	seenFiles := make(map[string]struct{}, len(files))
+	seenDirs := make(map[string]struct{})
+	cleanPaths := make([]string, len(files))
+
+	var heredocFA *pllb.FileAction
+
+	for idx, f := range files {
+		cleanPath, err := normalizeHeredocFilePath(f.Name)
+		if err != nil {
+			return pllb.State{}, nil, err
+		}
+
+		if _, dup := seenFiles[cleanPath]; dup {
+			return pllb.State{}, nil, fmt.Errorf("duplicate heredoc file path %q", cleanPath)
+		}
+
+		if _, isDir := seenDirs[cleanPath]; isDir {
+			return pllb.State{}, nil, fmt.Errorf("conflicting heredoc file and directory path %q", cleanPath)
+		}
+
+		parentDir := path.Dir(cleanPath)
+		_, parentAlreadyCreated := seenDirs[parentDir]
+
+		for dir := parentDir; dir != "/"; dir = path.Dir(dir) {
+			if _, isFile := seenFiles[dir]; isFile {
+				return pllb.State{}, nil, fmt.Errorf("conflicting heredoc file and directory path %q", dir)
+			}
+
+			seenDirs[dir] = struct{}{}
+		}
+
+		seenFiles[cleanPath] = struct{}{}
+		cleanPaths[idx] = cleanPath
+
+		if parentDir != "/" && !parentAlreadyCreated {
+			if heredocFA == nil {
+				heredocFA = pllb.Mkdir(parentDir, 0o755, llb.WithParents(true))
+			} else {
+				heredocFA = heredocFA.Mkdir(parentDir, 0o755, llb.WithParents(true))
+			}
+		}
+
+		if heredocFA == nil {
+			heredocFA = pllb.Mkfile(cleanPath, 0o644, []byte(f.Content))
+		} else {
+			heredocFA = heredocFA.Mkfile(cleanPath, 0o644, []byte(f.Content))
+		}
+	}
+
+	return pllb.Scratch().File(heredocFA), cleanPaths, nil
+}
+
+// CopyHeredoc applies an inline (or mixed local + inline) heredoc COPY command.
+func (c *Converter) CopyHeredoc(ctx context.Context, opts CopyHeredocOpts) error {
+	err := c.checkAllowed(copyCmd)
+	if err != nil {
+		return err
+	}
+
+	if len(opts.Files) == 0 {
+		return errors.New("CopyHeredoc requires at least one file")
+	}
+
+	if opts.Chmod != nil && !c.ftrs.UseChmod {
+		return errors.New("COPY --chmod is not supported in this version")
+	}
+
+	heredocState, cleanPaths, err := buildHeredocSourceState(opts.Files)
+	if err != nil {
+		return err
+	}
+
+	totalSrcs := len(opts.LocalSrcs) + len(opts.Files)
+	destIsDir := opts.Dest == "" ||
+		opts.Dest == "." ||
+		opts.Dest == ".." ||
+		strings.HasSuffix(opts.Dest, "/") ||
+		strings.HasSuffix(opts.Dest, "/.") ||
+		strings.HasSuffix(opts.Dest, "/..") ||
+		totalSrcs > 1
+
+	destAdjusted := opts.Dest
+	if destAdjusted == "" {
+		destAdjusted = "./"
+	} else if destIsDir && !strings.HasSuffix(destAdjusted, "/") {
+		destAdjusted += "/"
+	}
+
+	var baseCopyOpts []llb.CopyOption
+	if !opts.KeepTs {
+		baseCopyOpts = append(baseCopyOpts, llb.WithCreatedTime(defaultCopyTs))
+	}
+
+	var fa *pllb.FileAction
+
+	if len(opts.LocalSrcs) > 0 {
+		var localErr error
+
+		fa, localErr = c.appendLocalCopyActions(opts, destAdjusted, baseCopyOpts)
+		if localErr != nil {
+			return localErr
+		}
+	}
+
+	heredocOwner := c.copyOwner(false, opts.Chown)
+
+	for _, cleanPath := range cleanPaths {
+		targetDest := destAdjusted
+		if destIsDir && path.Dir(cleanPath) != "/" {
+			// Preserve sub/app.conf hierarchy while letting CreateDestPath create parent dirs with 0755.
+			targetDest = path.Join(destAdjusted, strings.TrimPrefix(cleanPath, "/"))
+		}
+
+		copyOpts := []llb.CopyOption{
+			&llb.CopyInfo{
+				Mode:                opts.Chmod,
+				FollowSymlinks:      true,
+				CopyDirContentsOnly: true,
+				AttemptUnpack:       false,
+				CreateDestPath:      true,
+				// Heredoc delimiters are literal inline filenames that always exist in heredocState.
+				AllowWildcard:      false,
+				AllowEmptyWildcard: false,
+			},
+		}
+		if heredocOwner != "" {
+			copyOpts = append(copyOpts, llb.WithUser(heredocOwner))
+		}
+
+		copyOpts = append(copyOpts, baseCopyOpts...)
+
+		if fa == nil {
+			fa = pllb.Copy(heredocState, cleanPath, targetDest, copyOpts...)
+		} else {
+			fa = fa.Copy(heredocState, cleanPath, targetDest, copyOpts...)
+		}
+	}
+
+	c.nonSaveCommand()
+
+	prefix, _, err := c.newVertexMeta(ctx, false, false, false, nil)
+	if err != nil {
+		return err
+	}
+
+	displaySrcs := opts.DisplaySrcs
+	if len(displaySrcs) == 0 {
+		displaySrcs = make([]string, 0, len(opts.LocalSrcs)+len(opts.Files))
+		displaySrcs = append(displaySrcs, opts.LocalSrcs...)
+
+		for _, f := range opts.Files {
+			displaySrcs = append(displaySrcs, "<<"+f.Name)
+		}
+	}
+
+	constraintOpt := llb.WithCustomNamef(
+		"%sCOPY %s%s%s %s",
+		prefix,
+		strIf(opts.IsDir, "--dir "),
+		strIf(opts.IfExists, "--if-exists "),
+		strings.Join(displaySrcs, " "),
+		opts.Dest,
+	)
+
+	// Named USER ownership needs MainState's /etc/passwd; Merge on Scratch() only handles unset USER (0:0).
+	// Skip Merge when MainState is itself Scratch() (Output() == nil), because llb.Merge elides Scratch()
+	// and would discard constraintOpt on the returned FileOp.
+	if c.ftrs.UseCopyLink && opts.Chown == "" &&
+		c.mts.Final.MainImage.Config.User == "" && c.mts.Final.MainState.Output() != nil {
+		var cwd string
+
+		cwd, err = c.mts.Final.MainState.GetDir(ctx)
+		if err != nil {
+			return fmt.Errorf("copyOp CopyHeredoc: %w", err)
+		}
+
+		c.mts.Final.MainState = pllb.Merge(
+			[]pllb.State{c.mts.Final.MainState, pllb.Scratch().Dir(cwd).File(fa)},
+			constraintOpt,
+		).Dir(cwd)
+	} else {
+		c.mts.Final.MainState = c.mts.Final.MainState.File(fa, constraintOpt)
+	}
+
+	return nil
+}
+
+func containsWildcards(name string) bool {
+	for i := 0; i < len(name); i++ {
+		switch name[i] {
+		case '\\':
+			i++
+		case '*', '?', '[':
+			return true
+		}
+	}
+
+	return false
+}
+
+func escapeIfExistsLocalSrc(src string) string {
+	for strings.HasPrefix(src, "./") || strings.HasPrefix(src, "/") {
+		src = strings.TrimPrefix(src, "./")
+		src = strings.TrimPrefix(src, "/")
+	}
+
+	if len(src) == 0 || containsWildcards(src) {
+		return src
+	}
+
+	r, size := utf8.DecodeRuneInString(src)
+	rest := src[size:]
+
+	if r == '\\' {
+		if len(rest) == 0 {
+			return src
+		}
+
+		r, size = utf8.DecodeRuneInString(rest)
+		rest = rest[size:]
+	}
+
+	if r == '\\' || r == ']' || r == '^' {
+		return fmt.Sprintf("[\\%c]%s", r, rest)
+	}
+
+	return fmt.Sprintf("[%c]%s", r, rest)
+}
+
+func (c *Converter) appendLocalCopyActions(
+	opts CopyHeredocOpts, destAdjusted string, baseCopyOpts []llb.CopyOption,
+) (*pllb.FileAction, error) {
+	if c.buildContextFactory == nil {
+		return nil, errors.New("CopyHeredoc: build context factory is nil")
+	}
+
+	localState := c.resolveLocalCopyState(opts.LocalSrcs)
+	localOwner := c.copyOwner(opts.KeepOwn, opts.Chown)
+
+	var fa *pllb.FileAction
+
+	for _, src := range opts.LocalSrcs {
+		if opts.IfExists && len(src) != 0 {
+			src = escapeIfExistsLocalSrc(src)
+		}
+
+		copyOpts := []llb.CopyOption{
+			&llb.CopyInfo{
+				Mode:                opts.Chmod,
+				FollowSymlinks:      true,
+				CopyDirContentsOnly: !opts.IsDir,
+				AttemptUnpack:       false,
+				CreateDestPath:      true,
+				AllowWildcard:       true,
+				AllowEmptyWildcard:  opts.IfExists,
+			},
+		}
+		if localOwner != "" {
+			copyOpts = append(copyOpts, llb.WithUser(localOwner))
+		}
+
+		copyOpts = append(copyOpts, baseCopyOpts...)
+
+		if fa == nil {
+			fa = pllb.Copy(localState, src, destAdjusted, copyOpts...)
+		} else {
+			fa = fa.Copy(localState, src, destAdjusted, copyOpts...)
+		}
+	}
+
+	return fa, nil
+}
+
+func (c *Converter) resolveLocalCopyState(srcs []string) pllb.State {
+	if !c.ftrs.UseCopyIncludePatterns {
+		return c.buildContextFactory.Construct()
+	}
+
+	srcStateFactory := addIncludePathAndSharedKeyHint(c.buildContextFactory, srcs)
+	if c.opt.LocalStateCache != nil {
+		return c.opt.LocalStateCache.getOrConstruct(srcStateFactory)
+	}
+
+	return srcStateFactory.Construct()
+}
+
 // ConvertRunOpts represents a set of options needed for the RUN command.
 type ConvertRunOpts struct {
 	// Internal.
@@ -802,6 +1144,7 @@ type ConvertRunOpts struct {
 	CommandName          string
 	InteractiveSaveFiles []debuggercommon.SaveFilesSettings
 	Args                 []string
+	Heredocs             []RunHeredoc
 	Mounts               []string
 	Secrets              []string
 	// Internal.
@@ -2303,6 +2646,11 @@ func (c *Converter) ExpandArgs(
 	})
 }
 
+// ExpandHeredoc expands active variables in a COPY heredoc body using Dockerfile heredoc rules.
+func (c *Converter) ExpandHeredoc(word string) (string, error) {
+	return c.varCollection.ExpandHeredoc(word)
+}
+
 func (c *Converter) absolutizeTarget(
 	fullTargetName string, allowPrivileged bool,
 ) (domain.Target, domain.Target, bool, error) {
@@ -2629,19 +2977,34 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 		}
 	}
 
+	finalArgs := opts.Args
+
+	if len(opts.Heredocs) > 0 {
+		var entrypoint []string
+		if opts.WithEntrypoint {
+			entrypoint = c.mts.Final.MainImage.Config.Entrypoint
+		}
+
+		var err error
+
+		finalArgs, err = c.setupHeredocRun(&opts, entrypoint)
+		if err != nil {
+			return pllb.State{}, err
+		}
+	}
+
 	if opts.shellWrap == nil && opts.WithShell {
 		opts.shellWrap = withShellAndEnvVars
 	}
 
-	finalArgs := opts.Args
-	if opts.WithEntrypoint {
+	if opts.WithEntrypoint && len(opts.Heredocs) == 0 {
 		if len(finalArgs) == 0 {
 			// No args provided. Use the image's CMD.
 			args := make([]string, len(c.mts.Final.MainImage.Config.Cmd))
 			copy(args, c.mts.Final.MainImage.Config.Cmd)
 		}
 
-		finalArgs = append(c.mts.Final.MainImage.Config.Entrypoint, finalArgs...)
+		finalArgs = slices.Concat(c.mts.Final.MainImage.Config.Entrypoint, finalArgs)
 		// WithShell is already set correctly by the parser based on
 		// exec-form vs shell-form syntax. Don't override it here.
 	}
@@ -3598,4 +3961,154 @@ func strIf(condition bool, str string) string {
 	}
 
 	return ""
+}
+
+func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) ([]string, error) {
+	opts.WithShell = true
+
+	var quotedEntrypoint []string
+	if opts.WithEntrypoint && len(entrypoint) > 0 {
+		quotedEntrypoint = make([]string, len(entrypoint))
+		for i, arg := range entrypoint {
+			quotedEntrypoint[i] = shellescape.Quote(arg)
+		}
+	}
+
+	isBare := false
+
+	if len(opts.Heredocs) == 1 && len(opts.Args) == 1 {
+		decl, ok := earthfile.ParseHeredocDecl(opts.Args[0])
+		isBare = ok && decl.FileDescriptor == 0
+	}
+
+	if isBare {
+		return c.setupBareHeredocRun(opts, quotedEntrypoint)
+	}
+
+	var sb strings.Builder
+	if len(quotedEntrypoint) > 0 {
+		sb.WriteString(strings.Join(quotedEntrypoint, " "))
+		sb.WriteByte(' ')
+	}
+
+	sb.WriteString(strings.Join(opts.Args, " "))
+
+	for _, h := range opts.Heredocs {
+		body := strings.ReplaceAll(h.Content, "\r\n", "\n")
+
+		sb.WriteByte('\n')
+		sb.WriteString(body)
+
+		if body != "" && !strings.HasSuffix(body, "\n") {
+			sb.WriteByte('\n')
+		}
+
+		sb.WriteString(h.Name)
+	}
+
+	return c.runShellHeredoc(opts, sb.String())
+}
+
+func (c *Converter) setupBareHeredocRun(opts *ConvertRunOpts, quotedEntrypoint []string) ([]string, error) {
+	h := opts.Heredocs[0]
+
+	content := strings.ReplaceAll(h.Content, "\r\n", "\n")
+	if h.Chomp {
+		content = earthfile.ChompHeredocContent(content)
+	}
+
+	hasEntrypoint := len(quotedEntrypoint) > 0
+	if strings.HasPrefix(content, "#!") || hasEntrypoint {
+		scriptPath, err := c.mountHeredocScript(opts, content)
+		if err != nil {
+			return nil, err
+		}
+
+		quotedScriptPath := shellescape.Quote(scriptPath)
+		if hasEntrypoint {
+			return slices.Concat(quotedEntrypoint, []string{quotedScriptPath}), nil
+		}
+
+		return []string{quotedScriptPath}, nil
+	}
+
+	return c.runShellHeredoc(opts, content)
+}
+
+func (c *Converter) runShellHeredoc(opts *ConvertRunOpts, script string) ([]string, error) {
+	if fitsInlineHeredoc(script) {
+		return []string{script}, nil
+	}
+
+	scriptPath, err := c.mountHeredocScript(opts, script)
+	if err != nil {
+		return nil, err
+	}
+
+	return []string{shellPath, shellescape.Quote(scriptPath)}, nil
+}
+
+func (c *Converter) mountHeredocScript(opts *ConvertRunOpts, content string) (string, error) {
+	if opts.Locally {
+		return c.setupLocalHeredocScript(content)
+	}
+
+	return setupContainerHeredocScript(opts, content), nil
+}
+
+func (c *Converter) setupLocalHeredocScript(content string) (string, error) {
+	tmpFile, err := os.CreateTemp("", "earth-heredoc-script-*")
+	if err != nil {
+		return "", fmt.Errorf("create temp heredoc script: %w", err)
+	}
+
+	tmpPath := tmpFile.Name()
+	ok := false
+
+	defer func() {
+		if !ok {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	_, err = tmpFile.WriteString(content)
+	if err != nil {
+		_ = tmpFile.Close()
+
+		return "", fmt.Errorf("write temp heredoc script: %w", err)
+	}
+
+	err = tmpFile.Chmod(0o700)
+	if err != nil {
+		_ = tmpFile.Close()
+
+		return "", fmt.Errorf("chmod temp heredoc script: %w", err)
+	}
+
+	err = tmpFile.Close()
+	if err != nil {
+		return "", fmt.Errorf("close temp heredoc script: %w", err)
+	}
+
+	ok = true
+
+	if c.opt.CleanCollection != nil {
+		c.opt.CleanCollection.Add(func() error {
+			return os.Remove(tmpPath)
+		})
+	}
+
+	return tmpPath, nil
+}
+
+func setupContainerHeredocScript(opts *ConvertRunOpts, content string) string {
+	scriptName := "earth-heredoc-script"
+	mountState := pllb.Scratch().File(
+		pllb.Mkfile(scriptName, 0o755, []byte(content)),
+	)
+	scriptPath := "/dev/pipes/" + scriptName
+	mount := pllb.AddMount("/dev/pipes", mountState, llb.Readonly)
+	opts.extraRunOpts = append(opts.extraRunOpts, mount)
+
+	return scriptPath
 }

@@ -156,17 +156,126 @@ This option is deprecated. Use `--<build-arg-key>=<build-arg-value>` instead.
 #### Synopsis
 
 - `RUN [options...] [--] <command>` (shell form)
+- `RUN [options...] [--] [command...] <<[-]EOF ... EOF` (heredoc form)
 - `RUN [[options...], "<executable>", "<arg1>", "<arg2>", ...]` (exec form)
 
 #### Description
 
 The `RUN` command executes commands in the build environment of the current target, in a new layer. It works similarly to the [Dockerfile `RUN` command](https://docs.docker.com/engine/reference/builder/#run), with some added options.
 
-The command allows for two possible forms. The _exec form_ runs the command executable without the use of a shell. The _shell form_ uses the default shell (`/bin/sh -c`) to interpret the command and execute it. In either form, you can use a `\` to continue a single `RUN` instruction onto the next line.
+The command allows for three possible forms:
+- The _shell form_ uses the default shell (`/bin/sh -c`) to interpret the command and execute it.
+- The _exec form_ runs the command executable directly without the use of a shell.
+- The _heredoc form_ allows executing multi-line inline scripts directly without requiring `\` line continuations.
+
+In the shell and exec forms, you can use a `\` to continue a single `RUN` instruction onto the next line.
 
 When the `--entrypoint` flag is used, the current image entrypoint is used to prepend the current command.
 
 To avoid any ambiguity regarding whether an argument is a `RUN` flag option or part of the command, the delimiter `--` may be used to signal the parser that no more `RUN` flag options will follow.
+
+#### Heredoc scripts
+
+Heredoc syntax (`<<EOF ... EOF`, with optional spaces or tabs after `<<` or `<<-`, such as `<< EOF` or `<<- EOF`) allows embedding multi-line scripts directly into an Earthfile target without using line continuation backslashes (`\`) and command chaining (`&& \`). Matching Dockerfile and POSIX heredoc rules, closing terminator lines must match the delimiter at column 0 for `<<EOF`, and may have leading tab (`\t`) characters only for `<<-EOF` (no leading spaces or trailing whitespace).
+
+Previously, running multiple commands in a single layer required chaining them with `&& \`:
+
+```Earthfile
+build:
+    RUN echo "First line" && \
+        echo "Second line" && \
+        echo "Third line"
+```
+
+With heredoc syntax, the same script can be written cleanly as a multi-line block:
+
+```Earthfile
+build:
+    RUN <<EOF
+    set -e
+    echo "First line"
+    echo "Second line"
+    echo "Third line"
+EOF
+```
+
+##### Default shell execution
+
+When no custom command or shebang is given, the script is executed using the default shell (`/bin/sh -c`), matching regular `RUN` commands and Dockerfile `RUN <<EOF` semantics. Include `set -e` explicitly in your script if you want any failing command in the block to stop the build.
+
+##### Custom interpreters, shebangs, and `stdin` commands
+
+You can pass a heredoc as standard input (`stdin`) to any command, use multiple heredocs, or redirect custom file descriptors (`3<<IN1`):
+
+```Earthfile
+build:
+    RUN python3 <<EOF
+import sys
+print(f"Running on Python {sys.version}")
+EOF
+
+    RUN tee /etc/motd <<EOF >/dev/null
+Welcome to EarthBuild
+EOF
+
+    RUN cat <<EOF1 > /tmp/a; cat <<EOF2 > /tmp/b
+first file
+EOF1
+second file
+EOF2
+
+    RUN 3<<IN1 cat <&3 > /tmp/fd3
+from fd 3
+IN1
+```
+
+Alternatively, you can provide a shebang line (`#!`) as the first line of a bare heredoc body:
+
+```Earthfile
+build:
+    RUN <<EOF
+#!/usr/bin/env python3
+import os
+print(os.uname())
+EOF
+```
+
+##### Leading tab stripping (`<<-EOF`)
+
+Following POSIX shell conventions, prefixing the delimiter with a hyphen (`<<-EOF`) strips leading tab (`\t`) characters from each line of the heredoc, including a tab-indented shebang line. This allows recipes to be cleanly indented with tabs without altering the script's internal indentation:
+
+```Earthfile
+build:
+    RUN <<-EOF
+	#!/bin/sh
+	set -e
+	if [ -f /etc/os-release ]; then
+	    echo "Found OS release"
+	fi
+	EOF
+```
+
+##### Variable expansion
+
+EarthBuild exports active `ARG`, `LET`, and `ENV` variables into the shell environment (just like single-line `RUN` commands) and passes the heredoc to the shell for runtime evaluation.
+
+* **Bare `RUN <<EOF` (and `RUN <<'EOF'`):** `/bin/sh` executes the script body directly, so shell variables, `$?`, `$(...)`, and exported EarthBuild variables are expanded at runtime by `/bin/sh`.
+* **Command with redirection (e.g., `RUN cat <<EOF` vs `RUN cat <<'EOF'`):** `/bin/sh` applies standard POSIX heredoc quoting rules: `<<EOF` expands variables in the redirected document, whereas quoting the delimiter (`<<'EOF'` or `<<"EOF"`) keeps `$VAR` expressions literal inside the redirected input.
+
+```Earthfile
+build:
+    ARG MSG="hello world"
+    # $MSG expands via the shell environment and shell locals work natively
+    RUN <<EOF
+LOCAL_VAR="from shell"
+echo "$MSG $LOCAL_VAR"
+EOF
+
+    # Quoted delimiter suppresses expansion inside POSIX shell redirection
+    RUN cat <<'EOF' > /etc/template
+$MSG
+EOF
+```
 
 #### Options
 
@@ -445,12 +554,17 @@ The following is output:
 - `COPY [options...] <src>... <dest>` (classical form)
 - `COPY [options...] <src-artifact>... <dest>` (artifact form)
 - `COPY [options...] (<src-artifact> --<build-arg-key>=<build-arg-value>...) <dest>` (artifact form with build args)
+- `COPY [options...] <<[-]EOF <dest>` (heredoc form)
+- `COPY [options...] [<src>...] <<[-]EOF... <dest-dir>` (chained or mixed heredocs form)
 
 #### Description
 
-The command `COPY` allows copying of files and directories between different contexts.
+The command `COPY` allows copying of files and directories between different contexts, or creating files directly from inline heredocs.
 
-The command may take a couple of possible forms. In the _classical form_, `COPY` copies files and directories from the build context into the build environment - in this form, it works similarly to the [Dockerfile `COPY` command](https://docs.docker.com/engine/reference/builder/#copy). In the _artifact form_, `COPY` copies files or directories (also known as "artifacts" in this context) from the artifact environment of other build targets into the build environment of the current target. Either form allows the use of wildcards for the sources.
+The command may take several forms:
+- In the _classical form_, `COPY` copies files and directories from the build context into the build environment - in this form, it works similarly to the [Dockerfile `COPY` command](https://docs.docker.com/engine/reference/builder/#copy).
+- In the _artifact form_, `COPY` copies files or directories (also known as "artifacts" in this context) from the artifact environment of other build targets into the build environment of the current target. Either form allows the use of wildcards for the sources.
+- In the _heredoc form_, `COPY` writes inline multi-line text directly to files in the target build environment.
 
 The parameter `<src-artifact>` is an [artifact reference](../guides/importing.md#artifact-reference) and is generally of the form `<target-ref>/<artifact-path>`, where `<target-ref>` is the reference to the target which needs to be built in order to yield the artifact and `<artifact-path>` is the path within the artifact environment of the target, where the file or directory is located. The `<artifact-path>` may also be a wildcard.
 
@@ -500,12 +614,59 @@ The classical form of the `COPY` command differs from Dockerfiles in three cases
 - Absolute paths are not supported - sources in the current directory cannot be referenced with a leading `/`
 - The EarthBuild `COPY` is a classical `COPY --link`. It uses layer merging for the copy operations.
 
+Standard Dockerfile options such as `--chmod <octal-format>` and `--chown <owner:group>` are supported by EarthBuild.
+
 {% hint style='info' %}
 
 ##### Note
 
 To prevent EarthBuild from copying unwanted files, you may specify file patterns to be excluded from the build context using an [`.earthignore`](./earthignore.md) file. This file has the same syntax as a [`.dockerignore` file](https://docs.docker.com/engine/reference/builder/#dockerignore-file).
 {% endhint %}
+
+#### Heredoc files
+
+The heredoc form of `COPY` allows inline files or configuration files to be written directly into the build environment without needing external files or chained `echo` commands:
+
+```Earthfile
+build:
+    COPY <<EOF /etc/app/config.json
+{
+  "app": "earthbuild",
+  "version": "1.0"
+}
+EOF
+```
+
+##### Single destination file
+
+When a single heredoc is specified and the destination is not a directory path (does not end with `/`, `/.`, or `/..`, is not `.` or `..`, and does not expand to an empty string), the heredoc content is written directly to the destination path as a regular file.
+
+##### Chained and mixed heredocs
+
+Multiple heredocs can be declared on a single `COPY` command, and inline heredocs can also be combined with local build-context files. Each heredoc file is named after its delimiter and copied into the destination directory (trailing `/` is recommended when copying multiple sources):
+
+```Earthfile
+build:
+    COPY local.txt <<FILE1 <<FILE2 /etc/configs/
+contents of file 1
+FILE1
+contents of file 2
+FILE2
+```
+
+##### Leading tab stripping and variable expansion
+
+Heredocs in `COPY` support leading tab stripping (`<<-EOF`), optional whitespace after `<<` or `<<-` (`<< EOF`, `<<- EOF`), and delimiter quoting (`<<'EOF'`):
+
+* `<<-EOF` strips leading tab (`\t`) characters from each line.
+* `<<EOF` (without quotes) expands active `EarthBuild` variables (`$ARG`, `$LET`, `$ENV`, and built-in variables) at build time using Dockerfile heredoc rules: quotes are kept verbatim, backslash escapes (`\\`, `\$`, and `\` before other characters) strip the leading `\` without line-joining, and `$(...)` expressions are kept literal without running shell commands.
+* `<<'EOF'` or `<<"EOF"` (quoted delimiter) suppresses variable expansion and escape processing, writing content verbatim (useful for templates or scripts that use `$VAR` syntax).
+
+##### Constraints
+
+* Heredoc `COPY` is supported for container build targets (it is not supported in `LOCALLY` targets).
+* Heredoc sources can be mixed with local build-context files, but cannot be combined with `+target/artifact` references in the same `COPY` instruction.
+* A heredoc cannot be used as the destination of a `COPY` instruction.
 
 #### Options
 
@@ -550,6 +711,10 @@ Instructs EarthBuild to change the file permissions of the copied files. The `<c
 {% hint style='info' %}
 Note that you must include the flag in the corresponding `SAVE ARTIFACT --keep-own ...` command, if using _artifact form_.
 {% endhint %}
+
+##### `--chown <owner:group>`
+
+Instructs EarthBuild to change the user and/or group ownership of the copied files (e.g. `--chown 1000:1000` or `--chown app:app`).
 
 ##### `--if-exists`
 

@@ -615,6 +615,57 @@ build:
 	require.NotContains(t, out, "--UNUSED_FLAG")
 }
 
+func TestDocGlobalArgHeredocs(t *testing.T) {
+	t.Parallel()
+
+	content := `VERSION 0.8
+
+ARG --global --description="Run unquoted arg" RUN_UNQUOTED="a"
+ARG --global --description="Run quoted arg" RUN_QUOTED="b"
+ARG --global --description="Copy unquoted arg" COPY_UNQUOTED="c"
+ARG --global --description="Copy single-quoted arg" COPY_SQUOTED="d"
+ARG --global --description="Copy double-quoted arg" COPY_DQUOTED="e"
+
+# build documents build
+build:
+    RUN <<EOF
+echo "$RUN_UNQUOTED"
+EOF
+    RUN <<'EOF'
+echo "$RUN_QUOTED"
+EOF
+    COPY <<EOF /etc/unquoted.conf
+val=$COPY_UNQUOTED
+EOF
+    COPY <<'EOF' /etc/squoted.conf
+val=$COPY_SQUOTED
+EOF
+    COPY <<"EOF" /etc/dquoted.conf
+val=$COPY_DQUOTED
+EOF
+`
+	ef, err := earthfile.Parse("Earthfile", content)
+	require.NoError(t, err)
+
+	ftrs, _, err := features.Get(ef.Version)
+	require.NoError(t, err)
+	_, err = ftrs.ProcessFlags()
+	require.NoError(t, err)
+
+	tgt := mustFindDocTarget(t, ef, "build")
+
+	out, err := captureDoc(func(d *Doc) error {
+		return d.documentSingleTarget(d.writer(), "", ftrs, ef.BaseRecipe, tgt, true)
+	})
+	require.NoError(t, err)
+
+	require.Contains(t, out, "--RUN_UNQUOTED (global)")
+	require.Contains(t, out, "--RUN_QUOTED (global)")
+	require.Contains(t, out, "--COPY_UNQUOTED (global)")
+	require.NotContains(t, out, "--COPY_SQUOTED")
+	require.NotContains(t, out, "--COPY_DQUOTED")
+}
+
 func TestDocString(t *testing.T) {
 	t.Parallel()
 

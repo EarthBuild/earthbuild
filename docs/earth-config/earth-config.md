@@ -158,6 +158,35 @@ global:
 Note that setting a value of zero `0` here will disable the feature entirely.
 This can be useful in cases where long-lived interactive sessions are used.
 
+#### Pulling Schema 1 Images
+
+The BuildKit daemon uses containerd v2, which refuses to pull images stored as Docker Image Manifest V2 Schema 1 (a format deprecated since 2017).
+`FROM`, `FROM DOCKERFILE` with such a base image, and `WITH DOCKER --pull` then fail with an error like:
+
+```
+Pulling Schema 1 images have been deprecated and disabled by default since containerd v2.0. As a workaround you may set an environment variable `CONTAINERD_ENABLE_DEPRECATED_PULL_SCHEMA_1_IMAGE=1`, but this will be completely removed in containerd v2.1.
+```
+
+The best fix is to re-push the image in a current format, for example with `skopeo copy docker://<old-ref> docker://<new-ref>`, or by pulling and pushing it with a current version of Docker.
+If you cannot do that yet, you can re-enable Schema 1 pulls temporarily:
+
+```yaml
+global:
+  buildkit_additional_args: ["-e", "CONTAINERD_ENABLE_DEPRECATED_PULL_SCHEMA_1_IMAGE=1"]
+```
+
+or, from the command line:
+
+```bash
+earth config global.buildkit_additional_args '["-e","CONTAINERD_ENABLE_DEPRECATED_PULL_SCHEMA_1_IMAGE=1"]'
+```
+
+If you run your own BuildKit daemon (via `buildkit_host`, see [remote BuildKit](../ci-integration/remote-buildkit.md)), set `CONTAINERD_ENABLE_DEPRECATED_PULL_SCHEMA_1_IMAGE=1` in that daemon's environment instead.
+
+{% hint style='warning' %}
+This workaround is temporary. Upstream BuildKit removes Schema 1 support entirely in v0.23.0, so the variable will stop having any effect once EarthBuild's bundled BuildKit reaches that version.
+{% endhint %}
+
 ### buildkit_additional_config
 
 This option allows you to pass additional options to BuildKit.

@@ -8,17 +8,17 @@ FROM alpine:3.24.4
 #
 # It is global so the release binaries (+signed-release) and the published
 # docker image (+perform-release-earthly-dockerhub) cannot disagree about it.
-ARG --description="Installation name for the CLI config directory and buildkitd container (default: earth)" --global DEFAULT_INSTALLATION_NAME="earth"
+ARG --description="Installation name for the CLI config directory and buildkitd container" --global DEFAULT_INSTALLATION_NAME="earth"
 
 release-dockerhub:
     ARG --description="Release tag (vX.X.X) to publish" --required RELEASE_TAG
-    ARG --description="Docker Hub repository name for the buildkitd image (default: buildkitd)" DOCKERHUB_BUILDKIT_IMG="buildkitd"
-    ARG --description="Also push the image as latest (default: false)" PUSH_LATEST_TAG="false"
-    ARG --description="Also push the image as a prerelease (default: false)" PUSH_PRERELEASE_TAG="false"
+    ARG --description="Docker Hub repository name for the buildkitd image" DOCKERHUB_BUILDKIT_IMG="buildkitd"
+    ARG --description="Also push the image as latest" PUSH_LATEST_TAG="false"
+    ARG --description="Also push the image as a prerelease" PUSH_PRERELEASE_TAG="false"
     # VERSION is the semver baked into the earth and buildkitd binaries so
     # the daemon reports the same version as the client that ships it.
     # Defaults to RELEASE_TAG for backwards compat.
-    ARG --description="Semver version baked into the binaries (defaults to RELEASE_TAG)" VERSION="$RELEASE_TAG"
+    ARG --description="Semver version baked into the binaries" VERSION="$RELEASE_TAG"
     # DEFAULT_BUILDKITD_IMAGE is the fully-qualified buildkitd image reference
     # compiled into the earth CLI shipped inside the published docker image;
     # it is what that CLI pulls when it needs to start its own buildkitd. It
@@ -41,7 +41,7 @@ perform-release-dockerhub:
     ARG --description="Whether to also push the image as a prerelease (true or false)" --required PUSH_PRERELEASE_TAG
     ARG --description="Docker Hub repository name for the buildkitd image" --required DOCKERHUB_BUILDKIT_IMG
     ARG --description="Default buildkitd image reference baked into the CLI (required)" --required DEFAULT_BUILDKITD_IMAGE
-    ARG --description="Semver version baked into the binaries (defaults to RELEASE_TAG)" VERSION="$RELEASE_TAG"
+    ARG --description="Semver version baked into the binaries" VERSION="$RELEASE_TAG"
     BUILD +perform-release-earthly-dockerhub \
           --VERSION="$VERSION" \
           --DEFAULT_BUILDKITD_IMAGE="$DEFAULT_BUILDKITD_IMAGE"
@@ -52,7 +52,7 @@ perform-release-earthly-dockerhub:
     ARG --description="Whether to also push the image as latest (true or false)" --required PUSH_LATEST_TAG
     ARG --description="Whether to also push the image as a prerelease (true or false)" --required PUSH_PRERELEASE_TAG
     ARG --description="Default buildkitd image reference baked into the CLI (required)" --required DEFAULT_BUILDKITD_IMAGE
-    ARG --description="Semver version baked into the binaries (defaults to RELEASE_TAG)" VERSION="$RELEASE_TAG"
+    ARG --description="Semver version baked into the binaries" VERSION="$RELEASE_TAG"
     ARG --description="Buildkit source to build against (local path such as ../buildkit or github.com/EarthBuild/buildkit:<git-ref>)" BUILDKIT_PROJECT
     BUILD \
         --platform=linux/amd64 \
@@ -75,7 +75,7 @@ perform-release-buildkitd-dockerhub:
     # The image tag stays keyed on RELEASE_TAG (so the copy-to-dockerhub step
     # finds it), but the version baked into the binary is the semver VERSION so
     # it matches the earthbuild client. Defaults to RELEASE_TAG for backwards compat.
-    ARG --description="Semver version baked into the binaries (defaults to RELEASE_TAG)" VERSION="$RELEASE_TAG"
+    ARG --description="Semver version baked into the binaries" VERSION="$RELEASE_TAG"
     BUILD \
         --platform=linux/amd64 \
         --platform=linux/arm64 \
@@ -102,7 +102,7 @@ signed-release:
 
     # VERSION can be provided explicitly (e.g., for staging builds with semver-style versions)
     # If not provided, defaults to RELEASE_TAG for backwards compatibility
-    ARG --description="Semver version baked into the binaries (defaults to RELEASE_TAG)" VERSION="$RELEASE_TAG"
+    ARG --description="Semver version baked into the binaries" VERSION="$RELEASE_TAG"
 
     ARG EARTH_GIT_HASH
 
@@ -154,7 +154,7 @@ promote-artifacts-to-gh:
     # Built-ins: Full commit SHA, First 8 of commit SHA
     ARG EARTH_GIT_HASH
 
-    ARG --description="Commit SHA to release (defaults to the current commit)" COMMIT_SHA="$EARTH_GIT_HASH"
+    ARG --description="Commit SHA to release" COMMIT_SHA="$EARTH_GIT_HASH"
 
     # Trim COMMIT_SHA to first 8 chars
     LET ARTIFACT_NAME="$(echo $COMMIT_SHA | cut -c1-8)"
@@ -178,11 +178,11 @@ promote-to-dockerhub:
     # Built-ins: First 8 of commit SHA
     ARG EARTHLY_GIT_SHORT_HASH
 
-    ARG --description="Short commit SHA to release (defaults to the current short hash)" COMMIT_SHA_SHORT="$EARTHLY_GIT_SHORT_HASH"
+    ARG --description="Short commit SHA to release" COMMIT_SHA_SHORT="$EARTHLY_GIT_SHORT_HASH"
 
     ARG --description="Release tag (vX.X.X) to publish" --required RELEASE_TAG
 
-    ARG --description="Also push the image as latest (default: false)" PUSH_LATEST_TAG="false"
+    ARG --description="Also push the image as latest" PUSH_LATEST_TAG="false"
 
     # ghcr.io/earthbuild/earthbuild:buildkitd-staging-8f307bf7 -> docker.io/earthbuild/buildkitd:${RELEASE_TAG}
     BUILD +copy-img-to-dockerhub --IMG_NAME="buildkitd" --SRC_TAG="buildkitd-staging-${COMMIT_SHA_SHORT}" --RELEASE_TAG="${RELEASE_TAG}"
@@ -201,9 +201,9 @@ promote-to-dockerhub:
 copy-staging-buildkitd-to-dockerhub:
     ARG --description="Release tag (vX.X.X) to publish" --required RELEASE_TAG
     ARG --description="Destination container registry user" --required DST_CONTAINER_REGISTRY_USER
-    ARG --description="Destination repository user (defaults to DST_CONTAINER_REGISTRY_USER)" DST_REPOSITORY_USER="$DST_CONTAINER_REGISTRY_USER"
-    ARG --description="Destination Docker Hub repository name for the buildkitd image (default: buildkitd)" DST_DOCKERHUB_BUILDKIT_IMG="buildkitd"
-    ARG --description="Destination image tag (defaults to RELEASE_TAG)" DEST_TAG="$RELEASE_TAG"
+    ARG --description="Destination repository user" DST_REPOSITORY_USER="$DST_CONTAINER_REGISTRY_USER"
+    ARG --description="Destination Docker Hub repository name for the buildkitd image" DST_DOCKERHUB_BUILDKIT_IMG="buildkitd"
+    ARG --description="Destination image tag" DEST_TAG="$RELEASE_TAG"
 
     LET SRC_DOCKER_REGISTRY="ghcr.io"
     LET DST_DOCKER_REGISTRY="docker.io"

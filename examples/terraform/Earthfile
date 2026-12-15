@@ -9,9 +9,9 @@ prep:
 localstack:
     FROM +prep
 
-    ARG --description="AWS access key ID used by Terraform (default: mock-id)" AWS_ACCESS_KEY_ID=mock-id
-    ARG --description="AWS secret access key used by Terraform (default: mock-key)" AWS_SECRET_ACCESS_KEY=mock-key
-    ARG --description="AWS region used by Terraform (defaults to us-east-1)" AWS_DEFAULT_REGION=us-east-1
+    ARG --description="AWS access key ID used by Terraform" AWS_ACCESS_KEY_ID=mock-id
+    ARG --description="AWS secret access key used by Terraform" AWS_SECRET_ACCESS_KEY=mock-key
+    ARG --description="AWS region used by Terraform" AWS_DEFAULT_REGION=us-east-1
 
     WITH DOCKER --pull localstack/localstack:0.11.5
         RUN docker run -d -p 4566:4566 -e SERVICES=s3 --name localstack --network="host" localstack/localstack:0.11.5 && \
@@ -23,7 +23,7 @@ apply:
 
     ARG --description="AWS access key ID used by Terraform" AWS_ACCESS_KEY_ID
     ARG --description="AWS secret access key used by Terraform" AWS_SECRET_ACCESS_KEY
-    ARG --description="AWS region used by Terraform (defaults to us-east-1)" AWS_DEFAULT_REGION=us-east-1
+    ARG --description="AWS region used by Terraform" AWS_DEFAULT_REGION=us-east-1
 
     RUN --push terraform apply -auto-approve
 
@@ -35,6 +35,6 @@ plan:
 
     ARG --description="AWS access key ID used by Terraform" AWS_ACCESS_KEY_ID
     ARG --description="AWS secret access key used by Terraform" AWS_SECRET_ACCESS_KEY
-    ARG --description="AWS region used by Terraform (defaults to us-east-1)" AWS_DEFAULT_REGION=us-east-1
+    ARG --description="AWS region used by Terraform" AWS_DEFAULT_REGION=us-east-1
 
     RUN terraform plan

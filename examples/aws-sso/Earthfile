@@ -15,7 +15,7 @@ ubuntu:
   RUN apt install -y curl unzip
 
 login:
-  ARG --description="Use CI credentials from secrets instead of interactive SSO login (true or false) (default: false)" ci=false
+  ARG --description="Use CI credentials from secrets instead of interactive SSO login (true or false)" ci=false
   IF [ "$ci" = "false" ]
     ARG --description="AWS SSO region used to log in" --required sso_region
     FROM +python
@@ -70,9 +70,9 @@ INSTALL_CLI:
   FUNCTION
   ARG TARGETARCH
   IF [ "$TARGETARCH" = "amd64" ]
-    ARG --description="AWS CLI download architecture (x86_64 or aarch64) (default: x86_64)" aws_architecture="x86_64"
+    ARG --description="AWS CLI download architecture (x86_64 or aarch64)" aws_architecture="x86_64"
   ELSE IF [ "$TARGETARCH" = "arm64" ]
-    ARG --description="AWS CLI download architecture (x86_64 or aarch64) (default: aarch64)" aws_architecture="aarch64"
+    ARG --description="AWS CLI download architecture (x86_64 or aarch64)" aws_architecture="aarch64"
   ELSE
     RUN echo "unknown architecture $TARGETARCH" && exit 1
   END

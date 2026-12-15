@@ -9,6 +9,6 @@ build:
 
 docker:
     FROM +build
-    ARG --description="Image tag to build (defaults to latest)" tag='latest'
+    ARG --description="Image tag to build" tag='latest'
     ENTRYPOINT ["python3", "./src/hello.py"]
     SAVE IMAGE python-example:$tag

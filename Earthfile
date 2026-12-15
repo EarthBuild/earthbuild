@@ -1,10 +1,10 @@
 VERSION 0.8
 
-ARG --description="Container registry organization that publishes images (default: earthbuild)" CR_ORG="earthbuild"
-ARG --description="Container registry repository that publishes images (default: earthbuild)" CR_REPO="earthbuild"
-ARG --description="Container registry host used as the base for image names (default: ghcr.io)" REGISTRY_BASE="ghcr.io"
+ARG --description="Container registry organization that publishes images" CR_ORG="earthbuild"
+ARG --description="Container registry repository that publishes images" CR_REPO="earthbuild"
+ARG --description="Container registry host used as the base for image names" REGISTRY_BASE="ghcr.io"
 
-ARG --description="Fully qualified image prefix (registry/org/repo) for published images (defaults to REGISTRY_BASE/CR_ORG/CR_REPO)" --global IMAGE_REGISTRY=$REGISTRY_BASE/$CR_ORG/$CR_REPO
+ARG --description="Fully qualified image prefix (registry/org/repo) for published images" --global IMAGE_REGISTRY=$REGISTRY_BASE/$CR_ORG/$CR_REPO
 
 go:
     FROM golang:1.27.5-alpine3.25
@@ -57,9 +57,9 @@ code:
 update-buildkit:
     FROM +code # if we use deps, go mod tidy will remove a bunch of requirements since it won't have access to our codebase.
     ARG --description="Buildkit fork commit SHA to pin (looked up from the branch when empty)" BUILDKIT_GIT_SHA
-    ARG --description="Buildkit branch used to resolve the commit SHA when none is given (default: main)" BUILDKIT_GIT_BRANCH=main
-    ARG --description="GitHub organization hosting the buildkit fork (default: EarthBuild)" BUILDKIT_GIT_ORG=EarthBuild
-    ARG --description="GitHub repository name of the buildkit fork (default: buildkit)" BUILDKIT_GIT_REPO=buildkit
+    ARG --description="Buildkit branch used to resolve the commit SHA when none is given" BUILDKIT_GIT_BRANCH=main
+    ARG --description="GitHub organization hosting the buildkit fork" BUILDKIT_GIT_ORG=EarthBuild
+    ARG --description="GitHub repository name of the buildkit fork" BUILDKIT_GIT_REPO=buildkit
     COPY (./buildkitd+buildkit-sha/buildkit_sha --BUILDKIT_GIT_ORG="$BUILDKIT_GIT_ORG" --BUILDKIT_GIT_SHA="$BUILDKIT_GIT_SHA" --BUILDKIT_GIT_BRANCH="$BUILDKIT_GIT_BRANCH") buildkit_sha
     BUILD  ./buildkitd+update-buildkit-earthfile --BUILDKIT_GIT_ORG="$BUILDKIT_GIT_ORG" --BUILDKIT_GIT_SHA="$(cat buildkit_sha)" --BUILDKIT_GIT_REPO="$BUILDKIT_GIT_REPO"
     RUN --no-cache go mod edit -replace "github.com/moby/buildkit=github.com/$BUILDKIT_GIT_ORG/$BUILDKIT_GIT_REPO@$(cat buildkit_sha)"
@@ -222,7 +222,7 @@ fmt:
 fmt-go:
     FROM +golangci-lint-install
     COPY . .
-    ARG --description="Newline-separated paths to format with golangci-lint fmt (default: .)" files="."
+    ARG --description="Newline-separated paths to format with golangci-lint fmt" files="."
     RUN find . -type f -name '*.go' -exec sha256sum {} + | sort > /tmp/fmt-before.sha
     RUN printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 golangci-lint fmt --config=.golangci.yaml --
     RUN find . -type f -name '*.go' -exec sha256sum {} + | sort > /tmp/fmt-after.sha && \
@@ -290,7 +290,7 @@ unit-test:
 
     ARG --description="Specific unit test name to run (runs all if omitted)" testname
 
-    ARG --description="Go package pattern to test (submodules must be listed explicitly) (default: ./...)" pkgname=./...
+    ARG --description="Go package pattern to test (submodules must be listed explicitly)" pkgname=./...
 
     RUN \
         --mount type=cache,target=/go/pkg/mod,sharing=shared,id=go-mod \
@@ -328,12 +328,12 @@ integration-test:
 
     ARG --description="Specific unit test name to run (runs all if omitted)" testname
 
-    ARG --description="Go package pattern to test (submodules must be listed explicitly) (default: ./...)" pkgname=./...
+    ARG --description="Go package pattern to test (submodules must be listed explicitly)" pkgname=./...
 
     ARG --description="Docker Hub registry mirror host to pull base images through" DOCKERHUB_MIRROR
-    ARG --description="Mark the Docker Hub mirror as an insecure registry (default: false)" DOCKERHUB_MIRROR_INSECURE=false
-    ARG --description="Reach the Docker Hub mirror over plain HTTP (also marks it insecure) (default: false)" DOCKERHUB_MIRROR_HTTP=false
-    ARG --description="Log in to the Docker Hub mirror using DOCKERHUB_MIRROR_USER and DOCKERHUB_MIRROR_PASS secrets (default: false)" DOCKERHUB_MIRROR_AUTH=false
+    ARG --description="Mark the Docker Hub mirror as an insecure registry" DOCKERHUB_MIRROR_INSECURE=false
+    ARG --description="Reach the Docker Hub mirror over plain HTTP" DOCKERHUB_MIRROR_HTTP=false
+    ARG --description="Log in to the Docker Hub mirror using DOCKERHUB_MIRROR_USER and DOCKERHUB_MIRROR_PASS secrets" DOCKERHUB_MIRROR_AUTH=false
 
     IF [ -n "$DOCKERHUB_MIRROR" ]
         RUN mkdir -p /etc/docker
@@ -366,10 +366,10 @@ debugger:
     FROM +code
     ENV CGO_ENABLED=0
     ARG TARGETARCH
-    ARG --description="Go target architecture (defaults to TARGETARCH)" GOARCH=$TARGETARCH
-    ARG --description="Extra flags appended to the Go linker (-ldflags) (default: empty)" GO_EXTRA_LDFLAGS=""
+    ARG --description="Go target architecture" GOARCH=$TARGETARCH
+    ARG --description="Extra flags appended to the Go linker (-ldflags)" GO_EXTRA_LDFLAGS=""
     ARG EARTHLY_TARGET_TAG
-    ARG --description="Version string baked into the binary (defaults to the target tag)" VERSION=$EARTHLY_TARGET_TAG
+    ARG --description="Version string baked into the binary" VERSION=$EARTHLY_TARGET_TAG
     ARG EARTH_GIT_HASH
     RUN \
         --mount type=cache,target=/go/pkg/mod,sharing=shared,id=go-mod \
@@ -387,20 +387,20 @@ earthly:
     ENV CGO_ENABLED=0
     ARG TARGETOS
     ARG TARGETARCH
-    ARG --description="Go target operating system (defaults to TARGETOS)" GOOS=$TARGETOS
-    ARG --description="Go target architecture (defaults to TARGETARCH)" GOARCH=$TARGETARCH
-    ARG --description="Go ARM64 microarchitecture level (GOARM64) (default: v8.0)" GOARM64=v8.0
-    ARG --description="Go AMD64 microarchitecture level (GOAMD64) (default: v2)" GOAMD64=v2
-    ARG --description="Extra flags appended to the Go linker (-ldflags) (default: empty)" GO_EXTRA_LDFLAGS=""
+    ARG --description="Go target operating system" GOOS=$TARGETOS
+    ARG --description="Go target architecture" GOARCH=$TARGETARCH
+    ARG --description="Go ARM64 microarchitecture level (GOARM64)" GOARM64=v8.0
+    ARG --description="Go AMD64 microarchitecture level (GOAMD64)" GOAMD64=v2
+    ARG --description="Extra flags appended to the Go linker (-ldflags)" GO_EXTRA_LDFLAGS=""
     ARG --description="Go compiler flags passed as -gcflags (e.g. 'all=-N -l' disables optimizations for delve)" GO_GCFLAGS
-    ARG --description="Name of the built executable file (default: earthly)" EXECUTABLE_NAME="earthly"
-    ARG --description="Installation name for the config directory and buildkitd container (default: earth-dev)" DEFAULT_INSTALLATION_NAME="earth-dev"
+    ARG --description="Name of the built executable file" EXECUTABLE_NAME="earthly"
+    ARG --description="Installation name for the config directory and buildkitd container" DEFAULT_INSTALLATION_NAME="earth-dev"
     ARG EARTHLY_TARGET_TAG_DOCKER
-    ARG --description="Version string baked into the binaries (defaults to dev-<tag>)" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
+    ARG --description="Version string baked into the binaries" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
     ARG EARTH_GIT_HASH
     # TODO: this works for CI but the final value should probably come from dockerhub
     ARG --description="Default buildkitd image (must be fully qualified for alternative frontend support)" DEFAULT_BUILDKITD_IMAGE=$IMAGE_REGISTRY:buildkitd-$VERSION
-    ARG --description="Go build tags enabling BuildKit Dockerfile features (default: dfrunmount dfrunsecurity dfsecrets dfssh dfrunnetwork dfheredoc forceposix)" BUILD_TAGS=dfrunmount dfrunsecurity dfsecrets dfssh dfrunnetwork dfheredoc forceposix
+    ARG --description="Go build tags enabling BuildKit Dockerfile features" BUILD_TAGS=dfrunmount dfrunsecurity dfsecrets dfssh dfrunnetwork dfheredoc forceposix
     RUN mkdir -p build
     RUN printf "$BUILD_TAGS" > ./build/tags && echo "$(cat ./build/tags)"
     RUN printf '-X main.DefaultBuildkitdImage='"$DEFAULT_BUILDKITD_IMAGE" > ./build/ldflags && \
@@ -440,8 +440,8 @@ earthly-linux-amd64:
     # bakes in a buildkitd image of buildkitd-dev- that does not match the
     # buildkitd-dev-<tag> image the local +for-* targets actually build.
     ARG EARTHLY_TARGET_TAG_DOCKER
-    ARG --description="Version string baked into the binaries (defaults to dev-<tag>)" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
-    ARG --description="Installation name for the config directory and buildkitd container (default: earth-dev)" DEFAULT_INSTALLATION_NAME="earth-dev"
+    ARG --description="Version string baked into the binaries" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
+    ARG --description="Installation name for the config directory and buildkitd container" DEFAULT_INSTALLATION_NAME="earth-dev"
     ARG --description="Default buildkitd image reference used by the CLI" DEFAULT_BUILDKITD_IMAGE="$IMAGE_REGISTRY:buildkitd-$VERSION"
     COPY (+earthly/* \
         --GOOS=linux \
@@ -460,8 +460,8 @@ earthly-linux-arm64:
     ARG --description="Go compiler flags passed as -gcflags (e.g. 'all=-N -l' disables optimizations for delve)" GO_GCFLAGS
     # See earthly-linux-amd64 for why these are declared and forwarded explicitly.
     ARG EARTHLY_TARGET_TAG_DOCKER
-    ARG --description="Version string baked into the binaries (defaults to dev-<tag>)" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
-    ARG --description="Installation name for the config directory and buildkitd container (default: earth-dev)" DEFAULT_INSTALLATION_NAME="earth-dev"
+    ARG --description="Version string baked into the binaries" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
+    ARG --description="Installation name for the config directory and buildkitd container" DEFAULT_INSTALLATION_NAME="earth-dev"
     ARG --description="Default buildkitd image reference used by the CLI" DEFAULT_BUILDKITD_IMAGE="$IMAGE_REGISTRY:buildkitd-$VERSION"
     COPY (+earthly/* \
         --GOOS=linux \
@@ -480,8 +480,8 @@ earthly-darwin-amd64:
     ARG --description="Go compiler flags passed as -gcflags (e.g. 'all=-N -l' disables optimizations for delve)" GO_GCFLAGS
     # See earthly-linux-amd64 for why these are declared and forwarded explicitly.
     ARG EARTHLY_TARGET_TAG_DOCKER
-    ARG --description="Version string baked into the binaries (defaults to dev-<tag>)" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
-    ARG --description="Installation name for the config directory and buildkitd container (default: earth-dev)" DEFAULT_INSTALLATION_NAME="earth-dev"
+    ARG --description="Version string baked into the binaries" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
+    ARG --description="Installation name for the config directory and buildkitd container" DEFAULT_INSTALLATION_NAME="earth-dev"
     ARG --description="Default buildkitd image reference used by the CLI" DEFAULT_BUILDKITD_IMAGE="$IMAGE_REGISTRY:buildkitd-$VERSION"
     COPY (+earthly/* \
         --GOOS=darwin \
@@ -500,8 +500,8 @@ earthly-darwin-arm64:
     ARG --description="Go compiler flags passed as -gcflags (e.g. 'all=-N -l' disables optimizations for delve)" GO_GCFLAGS
     # See earthly-linux-amd64 for why these are declared and forwarded explicitly.
     ARG EARTHLY_TARGET_TAG_DOCKER
-    ARG --description="Version string baked into the binaries (defaults to dev-<tag>)" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
-    ARG --description="Installation name for the config directory and buildkitd container (default: earth-dev)" DEFAULT_INSTALLATION_NAME="earth-dev"
+    ARG --description="Version string baked into the binaries" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
+    ARG --description="Installation name for the config directory and buildkitd container" DEFAULT_INSTALLATION_NAME="earth-dev"
     ARG --description="Default buildkitd image reference used by the CLI" DEFAULT_BUILDKITD_IMAGE="$IMAGE_REGISTRY:buildkitd-$VERSION"
     COPY (+earthly/* \
         --GOOS=darwin \
@@ -520,8 +520,8 @@ earthly-windows-amd64:
     ARG --description="Go compiler flags passed as -gcflags (e.g. 'all=-N -l' disables optimizations for delve)" GO_GCFLAGS
     # See earthly-linux-amd64 for why these are declared and forwarded explicitly.
     ARG EARTHLY_TARGET_TAG_DOCKER
-    ARG --description="Version string baked into the binaries (defaults to dev-<tag>)" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
-    ARG --description="Installation name for the config directory and buildkitd container (default: earth-dev)" DEFAULT_INSTALLATION_NAME="earth-dev"
+    ARG --description="Version string baked into the binaries" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
+    ARG --description="Installation name for the config directory and buildkitd container" DEFAULT_INSTALLATION_NAME="earth-dev"
     ARG --description="Default buildkitd image reference used by the CLI" DEFAULT_BUILDKITD_IMAGE="$IMAGE_REGISTRY:buildkitd-$VERSION"
     COPY (+earthly/* \
         --GOOS=windows \
@@ -546,8 +546,8 @@ all-binaries:
     # such as release+signed-release can set it once here and have it baked into
     # all binaries. See earthly-linux-amd64 for details.
     ARG EARTHLY_TARGET_TAG_DOCKER
-    ARG --description="Version string baked into the binaries (defaults to dev-<tag>)" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
-    ARG --description="Installation name for the config directory and buildkitd container (default: earth-dev)" DEFAULT_INSTALLATION_NAME="earth-dev"
+    ARG --description="Version string baked into the binaries" VERSION="dev-$EARTHLY_TARGET_TAG_DOCKER"
+    ARG --description="Installation name for the config directory and buildkitd container" DEFAULT_INSTALLATION_NAME="earth-dev"
     ARG --description="Default buildkitd image reference used by the CLI" DEFAULT_BUILDKITD_IMAGE="$IMAGE_REGISTRY:buildkitd-$VERSION"
     COPY (+earthly-linux-amd64/earthly \
         --VERSION="${VERSION}" \
@@ -574,17 +574,17 @@ all-binaries:
 # earthly-docker builds earthly as a docker image and pushes
 earthly-docker:
     ARG EARTHLY_TARGET_TAG_DOCKER
-    ARG --description="Image tag to publish (defaults to dev-<tag>)" TAG="dev-$EARTHLY_TARGET_TAG_DOCKER"
+    ARG --description="Image tag to publish" TAG="dev-$EARTHLY_TARGET_TAG_DOCKER"
     ARG --description="Buildkit source to build against (local path such as ../buildkit or github.com/EarthBuild/buildkit:<git-ref>)" BUILDKIT_PROJECT
-    ARG --description="Also tag and push the image as latest (default: false)" PUSH_LATEST_TAG="false"
-    ARG --description="Also tag and push the image as a prerelease (default: false)" PUSH_PRERELEASE_TAG="false"
+    ARG --description="Also tag and push the image as latest" PUSH_LATEST_TAG="false"
+    ARG --description="Also tag and push the image as a prerelease" PUSH_PRERELEASE_TAG="false"
     # Release metadata baked into the embedded CLI. These mirror the dev
     # defaults of +earthly and must be forwarded explicitly (see
     # earthly-linux-amd64 for details). Release builds override them via
     # release+release-dockerhub so the CLI inside the published image points at
     # the buildkitd image the release actually publishes, keeping it in sync
     # with the released binaries (+all-binaries).
-    ARG --description="Version string baked into the image (defaults to TAG)" VERSION="$TAG"
+    ARG --description="Version string baked into the image" VERSION="$TAG"
     ARG --description="Default buildkitd image reference used by the CLI" DEFAULT_BUILDKITD_IMAGE="$IMAGE_REGISTRY:buildkitd-$TAG"
     # DEFAULT_INSTALLATION_NAME must match what the release binaries bake in
     # (release+signed-release passes "earth"), otherwise the CLI inside the
@@ -595,7 +595,7 @@ earthly-docker:
     # "earth-dev": that default exists to keep a dev binary's config dir and
     # buildkitd container off a developer's real ones, which is moot inside a
     # container, so the image build uses the release name instead.
-    ARG --description="Installation name for the config directory and buildkitd container (default: earth)" DEFAULT_INSTALLATION_NAME="earth"
+    ARG --description="Installation name for the config directory and buildkitd container" DEFAULT_INSTALLATION_NAME="earth"
     # RELEASE_VERSION keeps the embedded buildkitd's reported version in sync
     # with the CLI version, and makes this the same buildkitd build as
     # release+perform-release-buildkitd-dockerhub pushes.
@@ -655,11 +655,11 @@ earthbuild-integration-test-base:
 
     # The inner buildkit requires Docker hub creds to prevent rate-limiting issues.
     ARG --description="Docker Hub registry mirror host to pull base images through" DOCKERHUB_MIRROR
-    ARG --description="Mark the Docker Hub mirror as an insecure registry (default: false)" DOCKERHUB_MIRROR_INSECURE=false
-    ARG --description="Reach the Docker Hub mirror over plain HTTP (also marks it insecure) (default: false)" DOCKERHUB_MIRROR_HTTP=false
-    ARG --description="Log in to the Docker Hub mirror using DOCKERHUB_MIRROR_USER and DOCKERHUB_MIRROR_PASS secrets (default: false)" DOCKERHUB_MIRROR_AUTH=false
+    ARG --description="Mark the Docker Hub mirror as an insecure registry" DOCKERHUB_MIRROR_INSECURE=false
+    ARG --description="Reach the Docker Hub mirror over plain HTTP" DOCKERHUB_MIRROR_HTTP=false
+    ARG --description="Log in to the Docker Hub mirror using DOCKERHUB_MIRROR_USER and DOCKERHUB_MIRROR_PASS secrets" DOCKERHUB_MIRROR_AUTH=false
 
-    ARG --description="Log in to Docker Hub and pull from it instead of a mirror (default: false)" DOCKERHUB_AUTH=false
+    ARG --description="Log in to Docker Hub and pull from it instead of a mirror" DOCKERHUB_AUTH=false
 
     COPY setup-registry.sh .
 
@@ -910,7 +910,7 @@ test-no-qemu-kind:
 
 # test-qemu runs the tests from ./tests+ga-qemu
 test-qemu:
-    ARG --description="Force the implicit global wait/end block (for tests incompatible with WAIT/END) (default: false)" GLOBAL_WAIT_END="false"
+    ARG --description="Force the implicit global wait/end block (for tests incompatible with WAIT/END)" GLOBAL_WAIT_END="false"
     BUILD --pass-args ./tests+ga-qemu \
         --GLOBAL_WAIT_END="$GLOBAL_WAIT_END"
 
@@ -1033,16 +1033,16 @@ merge-main-to-docs:
 
     ARG TARGETARCH
 
-    ARG --description="Git repository (owner/name) to operate on (default: earthly/earthly)" git_repo="earthly/earthly"
+    ARG --description="Git repository (owner/name) to operate on" git_repo="earthly/earthly"
     ARG --description="SSH clone URL of the git repository" git_url="git@github.com:$git_repo"
     # renovate: datasource=github-releases packageName=EarthBuild/lib
-    ARG --description="EarthBuild/lib version providing the git DEEP_CLONE helper (default: 3.0.4)" earthbuild_lib_version=3.0.4
-    ARG --description="Name of the SSH key secret used to clone the repository (default: littleredcorvette-id_rsa)" SECRET_PATH=littleredcorvette-id_rsa
+    ARG --description="EarthBuild/lib version providing the git DEEP_CLONE helper" earthbuild_lib_version=3.0.4
+    ARG --description="Name of the SSH key secret used to clone the repository" SECRET_PATH=littleredcorvette-id_rsa
     DO --pass-args github.com/EarthBuild/lib/utils/git:$earthbuild_lib_version+DEEP_CLONE \
         --GIT_URL=$git_url --SECRET_PATH=$SECRET_PATH
 
-    ARG --description="Docs branch to merge changes into (default: docs-0.8)" to_branch="docs-0.8"
-    ARG --description="Source branch whose changes are merged into the docs branch (default: main)" from_branch="main"
+    ARG --description="Docs branch to merge changes into" to_branch="docs-0.8"
+    ARG --description="Source branch whose changes are merged into the docs branch" from_branch="main"
 
     LET temp_pr_branch="soon-to-be-$to_branch"
     RUN --push --secret GH_TOKEN=littleredcorvette-github-token --mount=type=secret,id=littleredcorvette-id_rsa,mode=0400,target=/root/.ssh/id_rsa \
@@ -1070,8 +1070,8 @@ check-broken-links:
         --mount type=cache,target=/root/.npm,id=npm \
         npm install -g broken-link-checker
     WORKDIR /report
-    ARG --description="Docs site URL to check for broken links (default: https://docs.earthly.dev)" ADDRESS=https://docs.earthly.dev
-    ARG --description="Print verbose broken-link checker output (true or false) (default: false)" VERBOSE=false
+    ARG --description="Docs site URL to check for broken links" ADDRESS=https://docs.earthly.dev
+    ARG --description="Print verbose broken-link checker output (true or false)" VERBOSE=false
     LET REPORT_FILE_NAME=report.txt
     LET BLC_COMMAND="blc $ADDRESS -rog --exclude https://twitter.com/EarthlyTech --exclude http://localhost:8080/"
     IF [ $VERBOSE = "true" ]
@@ -1102,9 +1102,9 @@ open-pr-for-fork:
     ARG TARGETARCH
 
     # renovate: datasource=github-releases packageName=EarthBuild/lib
-    ARG --description="EarthBuild/lib version providing the git DEEP_CLONE helper (default: 3.0.4)" earthbuild_lib_version=3.0.4
-    ARG --description="Name of the SSH key secret used to clone the repository (default: littleredcorvette-id_rsa)" SECRET_PATH=littleredcorvette-id_rsa
-    ARG --description="Git repository (owner/name) to operate on (default: earthly/earthly)" git_repo="earthly/earthly"
+    ARG --description="EarthBuild/lib version providing the git DEEP_CLONE helper" earthbuild_lib_version=3.0.4
+    ARG --description="Name of the SSH key secret used to clone the repository" SECRET_PATH=littleredcorvette-id_rsa
+    ARG --description="Git repository (owner/name) to operate on" git_repo="earthly/earthly"
     LET git_url="git@github.com:$git_repo"
     DO --pass-args github.com/EarthBuild/lib/utils/git:$earthbuild_lib_version+DEEP_CLONE \
         --GIT_URL=$git_url --SECRET_PATH=$SECRET_PATH
@@ -1131,7 +1131,7 @@ check-broken-links-pr:
     FROM alpine:3.24.4
     WORKDIR /tmp
     RUN apk add --no-cache ca-certificates git github-cli
-    ARG --description="Branch whose PR checks provide the GitBook preview URL (defaults to the current branch)" BRANCH
+    ARG --description="Branch whose PR checks provide the GitBook preview URL" BRANCH
     ARG EARTHLY_GIT_BRANCH
     LET branch=$BRANCH
     IF [ -z $branch ]

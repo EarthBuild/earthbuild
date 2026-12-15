@@ -12,8 +12,8 @@ deb:
     ARG --description="Release tag (vX.X.X) to package" RELEASE_TAG
     ARG --description="Target architecture of the package (amd64 or arm64)" EARTHLY_PLATFORM
     RUN test ! -z "$EARTHLY_PLATFORM" || (echo "EARTHLY_PLATFORM is required" && exit 1)
-    ARG --description="Release version without the leading v (defaults to RELEASE_TAG without the leading v)" RELEASE_TAG_WITHOUT_V=$(echo "$RELEASE_TAG" | cut -c 2-)
-    ARG --description="Debian package file name to produce (defaults to earthly_<version>-1_<platform>)" PKG_NAME=earthly_${RELEASE_TAG_WITHOUT_V}-1_${EARTHLY_PLATFORM}
+    ARG --description="Release version without the leading v" RELEASE_TAG_WITHOUT_V=$(echo "$RELEASE_TAG" | cut -c 2-)
+    ARG --description="Debian package file name to produce" PKG_NAME=earthly_${RELEASE_TAG_WITHOUT_V}-1_${EARTHLY_PLATFORM}
     FROM +deps
     WORKDIR /work
     RUN mkdir -p $PKG_NAME/DEBIAN
@@ -52,7 +52,7 @@ generate-new-gpg-key:
     FROM +deps
     WORKDIR /root/pgp-key
 
-    ARG --description="Email identity for the GPG signing key (default: webmaster@earthbuild.dev)" ORG_EMAIL="webmaster@earthbuild.dev"
+    ARG --description="Email identity for the GPG signing key" ORG_EMAIL="webmaster@earthbuild.dev"
     RUN echo "%echo Generating a basic OpenPGP key
 Key-Type: RSA
 Key-Length: 4096
@@ -82,7 +82,7 @@ download:
 
 index-and-sign:
     FROM +deps
-    ARG --description="Upload the repo from the local output directory (false uses the container target) (default: true)" USE_OUTPUT_COPY=true
+    ARG --description="Upload the repo from the local output directory (false uses the container target)" USE_OUTPUT_COPY=true
     IF [ "$USE_OUTPUT_COPY" = "true" ]
         RUN echo "upload using local target"
         COPY output/repo /repo
@@ -133,7 +133,7 @@ index-and-sign:
 upload:
     FROM ../common-repo+aws
 
-    ARG --description="Upload the repo from the local output directory (false uses the container target) (default: true)" USE_OUTPUT_COPY=true
+    ARG --description="Upload the repo from the local output directory (false uses the container target)" USE_OUTPUT_COPY=true
     IF [ "$USE_OUTPUT_COPY" = "true" ]
         RUN echo "upload using local target"
         COPY output/signed-repo /repo

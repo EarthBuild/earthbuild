@@ -19,10 +19,10 @@ type EarthfileNotExistError struct {
 
 // Error implements [error] interface.
 func (err EarthfileNotExistError) Error() string {
-	return "No Earthfile nor build.earth file found for target " + err.Target
+	return "No Earthfile found for target " + err.Target
 }
 
-// detectBuildFile detects whether to use Earthfile, build.earth or Dockerfile.
+// detectBuildFile detects whether to use an Earthfile or Dockerfile.
 func detectBuildFile(ref domain.Reference, localDir string) (string, error) {
 	if after, ok := strings.CutPrefix(ref.GetName(), DockerfileMetaTarget); ok {
 		return filepath.Join(localDir, after), nil
@@ -32,16 +32,7 @@ func detectBuildFile(ref domain.Reference, localDir string) (string, error) {
 
 	_, err := os.Stat(earthfilePath)
 	if os.IsNotExist(err) {
-		buildEarthPath := filepath.Join(localDir, buildEarthFile)
-
-		_, err = os.Stat(buildEarthPath)
-		if os.IsNotExist(err) {
-			return "", EarthfileNotExistError{Target: ref.String()}
-		} else if err != nil {
-			return "", fmt.Errorf("stat file %s: %w", buildEarthPath, err)
-		}
-
-		return buildEarthPath, nil
+		return "", EarthfileNotExistError{Target: ref.String()}
 	} else if err != nil {
 		return "", fmt.Errorf("stat file %s: %w", earthfilePath, err)
 	}
@@ -65,17 +56,6 @@ func detectBuildFileInRef(
 
 	if exists {
 		return earthfilePath, nil
-	}
-
-	buildEarthPath := path.Join(subDir, buildEarthFile)
-
-	exists, err = fileExists(ctx, ref, buildEarthPath)
-	if err != nil {
-		return "", err
-	}
-
-	if exists {
-		return buildEarthPath, nil
 	}
 
 	return "", EarthfileNotExistError{Target: earthRef.String()}

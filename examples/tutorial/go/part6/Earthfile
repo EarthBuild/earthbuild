@@ -15,7 +15,6 @@ build:
     SAVE ARTIFACT output/example AS LOCAL local-output/go-example
 
 docker:
-    ARG tag='latest'
     COPY +build/example .
     ENTRYPOINT ["/go-workdir/example"]
     SAVE IMAGE --push earthbuild/examples:go

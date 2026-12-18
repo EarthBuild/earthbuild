@@ -300,6 +300,7 @@ func shapeFor(
 		Args: args, SecretDigests: secretDigest, SecretNames: names,
 		Push: o.Push, Strict: o.Strict, NoOutput: o.NoOutput,
 		AllowPrivileged: o.AllowPrivileged, VersionFlags: o.VersionFlags,
+		ActionsAlways: o.actionsAlways,
 	}
 }
 

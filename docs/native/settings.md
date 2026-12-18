@@ -384,6 +384,18 @@ the driver's address - a path that had been working - joined and was then given 
 
 Default: off.
 
+### `EARTH_RE`
+
+Which `RUN` steps are given an execution service (REAPI on `/run/earthbuild/actions.sock` and
+`127.0.0.1:8980`). `block`: only the steps inside `WITH RE`. `always`: every `RUN`, so a build tool
+that finds the service by itself needs no `WITH RE` in the Earthfile. Anything else is refused.
+
+A step with the service and the same step without it are different steps, so switching this re-keys
+every `RUN` once. A `RUN` under `always` keys the same as one inside `WITH RE`, so the two share
+entries.
+
+Default: `block`.
+
 ### `EARTH_TIMINGS`
 
 Makes a build say where its time went. Set to any non-empty value. Each line is one phase of one

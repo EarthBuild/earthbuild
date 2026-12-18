@@ -138,3 +138,41 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 		}
 	}
 }
+
+// A declared directory names every file beneath it, so each can be made
+// fetchable by digest: a client hands a later action an input root naming
+// them, and that action cannot run over a root with a hole in it.
+func TestADeclaredDirectoryNamesItsFiles(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"out/a.txt":      "first",
+		"out/deep/b.txt": "second",
+		"outside.txt":    "not asked for",
+	})
+
+	m, err := layer.Manifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := layer.Outputs(m, []string{"out"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.Dirs) != 1 {
+		t.Fatalf("named %v, and one directory was declared", got.Dirs)
+	}
+
+	files := map[string]int64{}
+	for _, f := range got.Dirs[0].Files {
+		files[f.Path] = f.Size
+	}
+
+	want := map[string]int64{"out/a.txt": 5, "out/deep/b.txt": 6}
+	if len(files) != len(want) || files["out/a.txt"] != 5 || files["out/deep/b.txt"] != 6 {
+		t.Errorf("the directory names %v, and holds %v", files, want)
+	}
+}

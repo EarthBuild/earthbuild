@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/EarthBuild/earthbuild/engine/image"
 	"lukechampine.com/blake3"
 )
 
@@ -56,7 +57,11 @@ func Hash() HashFunc { return HashFunc(chosen.Load()) }
 // a check on every hash would cost more than it could ever save - so the
 // discipline is that a store's function is settled where the store is opened,
 // once, before any work.
-func SelectHash(f HashFunc) { chosen.Store(int32(f)) }
+func SelectHash(f HashFunc) {
+	chosen.Store(int32(f))
+	// The unpacker files pulled layers under ℋ too.
+	image.SetContentHash(newHash)
+}
 
 // newHash is ℋ as a streaming hash.
 func newHash() hash.Hash {

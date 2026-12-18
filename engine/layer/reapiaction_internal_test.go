@@ -330,3 +330,34 @@ func TestOurExecuteEncodingsAreProtocs(t *testing.T) {
 		t.Errorf("Operation: ours is %x\n  protoc's is %x", got, wantOp)
 	}
 }
+
+// An action that declared outputs and produced none of them - it failed, say -
+// is answered with none, not with the whole delta under no path. buck2 reads
+// that unnamed directory as "Path is empty" and never shows the action's own
+// exit code and output, which is the answer to why it failed.
+func TestAResultThatProducedNothingDeclaredNamesNothing(t *testing.T) {
+	t.Parallel()
+
+	declared, err := Outputs(encodeManifest(nil), []string{"out/lib.rlib"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ResultIn(EncodeActionResult(Result{
+		Root:     hexID("00000000000000000000000000000000000000000000000000000000000000dd"),
+		RootSize: 42,
+		Declared: declared,
+		ExitCode: 1,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Root != (Result{}).Root {
+		t.Errorf("the reply names an unnamed directory %v beside nothing declared", got.Root)
+	}
+
+	if got.ExitCode != 1 {
+		t.Errorf("exit code %d, want 1", got.ExitCode)
+	}
+}

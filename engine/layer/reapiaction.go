@@ -192,7 +192,7 @@ type Result struct {
 	// Declared is what the action said it produces, named one path at a time.
 	//
 	// **A client asks about paths and is answered about paths.** Where this is
-	// empty the whole delta is named instead, under no path at all, which is
+	// nothing was asked for the whole delta is named instead, under no path, which is
 	// what every ordinary step produces and what a step declaring nothing
 	// means.
 	Declared Declared
@@ -240,7 +240,7 @@ func EncodeActionResult(r Result) []byte {
 	// **The whole delta, only where nothing was declared.** A step that named
 	// its outputs has had them named above; adding an unnamed entry beside them
 	// would offer a client a second answer to a question it asked once.
-	if len(r.Declared.Files) > 0 || len(r.Declared.Dirs) > 0 {
+	if r.Declared.Asked || len(r.Declared.Files) > 0 || len(r.Declared.Dirs) > 0 {
 		return encodeResultTail(out, r)
 	}
 

@@ -279,7 +279,14 @@ func (c *Cache) ActionResult(key ir.NodeID) ([]byte, bool) {
 		return nil, false
 	}
 
+	// **No Tree, no hit.** The root size above can be answered from the node
+	// alone, after the manifest a Tree is folded from has gone; Buck2 refuses a
+	// result without `tree_digest` and fails the build ("Tree digest not
+	// defined"), where a miss re-runs the action.
 	treeID, treeSize := c.treeOf(e)
+	if treeID == (ir.NodeID{}) {
+		return nil, false
+	}
 
 	return resultOf(e, size, treeID, treeSize, c.declaredBy(key, e)), true
 }

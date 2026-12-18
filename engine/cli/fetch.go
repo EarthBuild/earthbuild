@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/EarthBuild/earthbuild/engine/interp"
 )
@@ -60,7 +59,7 @@ func urlFetcher(ctx context.Context, cacheDir string) interp.Fetch {
 			return "", fmt.Errorf("prepare %s: %w", root, err)
 		}
 
-		tmp, got, modified, err := download(ctx, url, root)
+		tmp, got, err := download(ctx, url, root)
 		if err != nil {
 			return "", err
 		}
@@ -79,11 +78,9 @@ func urlFetcher(ctx context.Context, cacheDir string) interp.Fetch {
 			return "", fmt.Errorf("prepare %s: %w", dir, err)
 		}
 
-		// docker gives a fetched file the server's Last-Modified. The key does
-		// not read it (a context is keyed on content), the image does.
-		if !modified.IsZero() {
-			_ = os.Chtimes(tmp, modified, modified)
-		}
+		// docker gives a fetched file the server's Last-Modified. Not here: a
+		// header is not content, and this engine clamps every time a build
+		// writes (TestEveryMtimeIsClampedOrExcused), so it would not survive.
 
 		err = os.Rename(tmp, filepath.Join(dir, name))
 		if err != nil {
@@ -94,27 +91,27 @@ func urlFetcher(ctx context.Context, cacheDir string) interp.Fetch {
 	}
 }
 
-// download writes url's body to a new file under dir and returns its path, the
-// hex sha256 of what was written, and the server's Last-Modified (zero if none).
-func download(ctx context.Context, url, dir string) (path, sum string, modified time.Time, err error) {
+// download writes url's body to a new file under dir and returns its path and
+// the hex sha256 of what was written.
+func download(ctx context.Context, url, dir string) (path, sum string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", "", time.Time{}, fmt.Errorf("fetch %s: %w", url, err)
+		return "", "", fmt.Errorf("fetch %s: %w", url, err)
 	}
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", "", time.Time{}, fmt.Errorf("fetch %s: %w", url, err)
+		return "", "", fmt.Errorf("fetch %s: %w", url, err)
 	}
 	defer resp.Body.Close() //nolint:errcheck // read to the end or abandoned
 
 	if resp.StatusCode/100 != 2 {
-		return "", "", time.Time{}, fmt.Errorf("fetch %s: the server answered %s", url, resp.Status)
+		return "", "", fmt.Errorf("fetch %s: the server answered %s", url, resp.Status)
 	}
 
 	f, err := os.CreateTemp(dir, "fetch-*")
 	if err != nil {
-		return "", "", time.Time{}, fmt.Errorf("fetch %s: %w", url, err)
+		return "", "", fmt.Errorf("fetch %s: %w", url, err)
 	}
 
 	h := sha256.New()
@@ -125,11 +122,9 @@ func download(ctx context.Context, url, dir string) (path, sum string, modified 
 	if err != nil {
 		_ = os.Remove(f.Name())
 
-		return "", "", time.Time{}, fmt.Errorf("fetch %s: %w", url, err)
+		return "", "", fmt.Errorf("fetch %s: %w", url, err)
 	}
 
 	// CreateTemp makes the file 0600 already, which is what docker writes.
-	modified, _ = http.ParseTime(resp.Header.Get("Last-Modified"))
-
-	return f.Name(), hex.EncodeToString(h.Sum(nil)), modified, nil
+	return f.Name(), hex.EncodeToString(h.Sum(nil)), nil
 }

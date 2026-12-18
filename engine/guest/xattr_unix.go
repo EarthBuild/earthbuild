@@ -168,3 +168,15 @@ func getXattr(p, name string) ([]byte, error) {
 func isOpaque(name string) bool {
 	return name == "trusted.overlay.opaque" || name == "user.overlay.opaque"
 }
+
+// dirIsOpaque reports whether a directory carries overlayfs's opaque marker.
+func dirIsOpaque(p string) bool {
+	for _, name := range [...]string{"trusted.overlay.opaque", "user.overlay.opaque"} {
+		v, err := getXattr(p, name)
+		if err == nil && string(v) == "y" {
+			return true
+		}
+	}
+
+	return false
+}

@@ -1006,6 +1006,11 @@ type copyOpts struct {
 	// pruned says the destination was already pruned against the whole
 	// source stack, so a per-layer pass must not prune it again. See copyIn.
 	pruned bool
+	// fromStack says the source is one layer of a stack being replayed, so a
+	// deletion record is never copied as content, and hide - what the layers
+	// above this one delete, nil for the newest - is left out. See layermask.go.
+	fromStack bool
+	hide      func(rel string) bool
 	// digests lets `--sync` answer "the same" from what the store already
 	// recorded instead of reading both files. Empty is the fallback, and is
 	// what every copy did before manifests were kept beside layers.
@@ -1243,8 +1248,30 @@ func (s *Server) copyIn(h core.Handle, from []string, src, dest string, opts cop
 	// time would defeat every downstream tool that compares timestamps - which is
 	// most build systems, and the reason I8 exists. copyPath does that for a file
 	// and for a tree by the same rule, including the clamp.
-	for _, p := range srcPaths {
-		err = copyPath(p.root, p.path, dstPath, opts)
+	// What each layer contributes is what the layers above it did not delete.
+	var hides []func(string) bool
+
+	if fi.IsDir() {
+		roots := make([]string, len(srcPaths))
+		for i, p := range srcPaths {
+			roots[i] = p.path
+		}
+
+		hides, err = hidesFor(roots)
+		if err != nil {
+			return err
+		}
+	}
+
+	for i, p := range srcPaths {
+		layerOpts := opts
+		layerOpts.fromStack = true
+
+		if hides != nil {
+			layerOpts.hide = hides[i]
+		}
+
+		err = copyPath(p.root, p.path, dstPath, layerOpts)
 		if err != nil {
 			return err
 		}

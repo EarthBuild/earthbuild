@@ -116,3 +116,10 @@ func deviceBits(m os.FileMode) uint32 {
 func isWhiteout(fi os.FileInfo, st *syscall.Stat_t) bool {
 	return fi.Mode()&os.ModeCharDevice != 0 && st.Rdev == 0
 }
+
+// deviceWhiteout reports whether a walked entry is a whiteout device.
+func deviceWhiteout(fi os.FileInfo) bool {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+
+	return ok && isWhiteout(fi, st)
+}

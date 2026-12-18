@@ -341,6 +341,17 @@ func copyTree(src, dst string, opts copyOpts) error {
 			return fmt.Errorf("relative path: %w", err)
 		}
 
+		// A layer replayed for a COPY contributes content, not its record of
+		// what it removed from the layers below; and nothing a newer layer
+		// removed. See layermask.go.
+		if opts.fromStack && rel != "." && (marker(fi) || opts.hide != nil && opts.hide(rel)) {
+			if fi.IsDir() {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
 		target := filepath.Join(dst, rel)
 
 		switch {

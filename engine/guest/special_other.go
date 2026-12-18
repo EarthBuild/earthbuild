@@ -16,3 +16,7 @@ import (
 func copySpecial(_, _, name string, fi os.FileInfo) (bool, error) {
 	return false, fmt.Errorf("cannot reproduce %s (%s) on this platform", name, fi.Mode().Type())
 }
+
+// deviceWhiteout: off Linux no store can hold a device node, so a deletion is
+// only ever the `.wh.` spelling.
+func deviceWhiteout(os.FileInfo) bool { return false }

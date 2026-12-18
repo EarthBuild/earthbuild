@@ -34,12 +34,21 @@ type OutputDir struct {
 	// Nodes is the Directory messages beneath this path, for a caller that has
 	// to keep the Tree blob somewhere a client can fetch it.
 	Nodes map[ir.NodeID][]byte
+	// Files is every regular file beneath it, by its path in the layer, for a
+	// caller that has to make each fetchable by digest: a client names them in
+	// a later action's input root, which cannot be run with a hole in it.
+	Files []OutputFile
 }
 
 // Declared is what an action produced, named the way REAPI names it.
 type Declared struct {
 	Files []OutputFile
 	Dirs  []OutputDir
+	// Asked is whether the action declared any outputs at all. One that did
+	// and produced none of them - it failed - is answered with none, not with
+	// the whole delta under no path: buck2 reads that as "Path is empty" and
+	// never shows the exit code and output that say why.
+	Asked bool
 }
 
 // Outputs names each path an action declared it produces.
@@ -75,7 +84,7 @@ func Outputs(manifest []byte, declared []string) (Declared, error) {
 		files[path.Clean(e.path)] = e
 	}
 
-	var out Declared
+	out := Declared{Asked: true}
 
 	// The tree, folded once and only where a directory was declared: a file
 	// output needs nothing but the manifest, and most declared outputs are
@@ -116,11 +125,29 @@ func Outputs(manifest []byte, declared []string) (Declared, error) {
 				return Declared{}, derr
 			}
 
+			dir.Files = filesBeneath(entries, want)
+
 			out.Dirs = append(out.Dirs, dir)
 		}
 	}
 
 	return out, nil
+}
+
+// filesBeneath is every regular file under dir, in manifest order.
+func filesBeneath(entries []entry, dir string) []OutputFile {
+	var out []OutputFile
+
+	for _, e := range entries {
+		p := path.Clean(e.path)
+		if !strings.HasPrefix(p, dir+"/") || e.mode&uint32(os.ModeType) != 0 || isDir(e.mode) {
+			continue
+		}
+
+		out = append(out, OutputFile{Path: p, Digest: e.content, Size: e.size, Executable: e.mode&0o111 != 0})
+	}
+
+	return out
 }
 
 // isDir reports whether a manifest entry's mode is a directory's.

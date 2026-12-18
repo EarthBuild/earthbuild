@@ -323,6 +323,10 @@ func (c *Cache) declaredBy(key ir.NodeID, e core.Entry) layer.Declared {
 	}
 
 	for _, d := range declared.Dirs {
+		for _, f := range d.Files {
+			_ = c.Store.LinkBlob(e.Layer, f.Path, f.Digest)
+		}
+
 		for id, b := range d.Nodes {
 			_ = c.Store.Accept(id, b)
 		}

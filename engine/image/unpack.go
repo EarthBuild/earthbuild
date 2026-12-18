@@ -14,6 +14,7 @@ import (
 	"archive/tar"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -24,7 +25,6 @@ import (
 	"time"
 
 	"github.com/EarthBuild/earthbuild/engine/fstime"
-	"lukechampine.com/blake3"
 )
 
 // Unpack writes a layer tar into dir.
@@ -724,7 +724,7 @@ func replacing(h *tar.Header, target string, written map[string]bool, folded map
 // the kernel and allocate nothing at all.
 type copyScratch struct {
 	buf []byte
-	sum *blake3.Hasher
+	sum hash.Hash
 }
 
 // reader is the bytes of one entry, bounded by its declared size so a header

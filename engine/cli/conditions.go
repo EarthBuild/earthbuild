@@ -945,6 +945,18 @@ func (g *engine) gitClone(ctx context.Context) interp.GitClone {
 	}
 }
 
+// fetch downloads what a Dockerfile's `ADD <url>` names, under the build cache.
+func (g *engine) fetch(ctx context.Context) interp.Fetch {
+	return func(url, name, checksum string) (string, error) {
+		dir, err := storeDir()
+		if err != nil {
+			return "", err
+		}
+
+		return urlFetcher(ctx, dir)(url, name, checksum)
+	}
+}
+
 // needsDocker reports whether any step in a plan asks for a docker daemon.
 //
 // Every node, not only the spine: a WITH DOCKER block inside a target reached

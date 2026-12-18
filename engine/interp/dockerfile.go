@@ -3,7 +3,9 @@ package interp
 import (
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -994,12 +996,13 @@ func translate(
 	}
 }
 
-// addCommand translates a Dockerfile ADD, when it is a COPY and only then.
+// addCommand translates a Dockerfile ADD.
 //
 // ADD does two things COPY does not: it extracts a local tar archive into the
-// destination, and it fetches a URL. Translating it to COPY regardless would
-// not fail - it would succeed, with the archive where its contents were meant
-// to be, which is the shape of wrong this engine is arranged against.
+// destination, and it fetches a URL. A URL becomes urlAdd, planned by
+// urlAddNode. An archive is still refused: translating it to COPY would not
+// fail - it would succeed, with the archive where its contents were meant to
+// be, which is the shape of wrong this engine is arranged against.
 //
 // Decided on how the source *looks*, where docker decides by reading it. That
 // is deliberately the conservative direction: a file named `.tar.gz` that is
@@ -1012,14 +1015,11 @@ func addCommand(v *instructions.AddCommand, loc earthfile.SourceLocation, where 
 		}
 	}
 
-	for _, src := range v.SourcePaths {
-		if strings.Contains(src, "://") {
-			return earthfile.Command{}, fmt.Errorf(
-				"ADD %s at %s would fetch it, which this engine does not do"+
-					"\n  fetch it in a RUN, or vendor the file and COPY it",
-				src, where)
-		}
+	if slices.ContainsFunc(v.SourcePaths, isURL) {
+		return urlAddCommand(v, loc, where)
+	}
 
+	for _, src := range v.SourcePaths {
 		if archiveLike(src) {
 			return earthfile.Command{}, fmt.Errorf(
 				"ADD %s at %s would extract it, and this engine would copy it whole"+
@@ -1031,6 +1031,79 @@ func addCommand(v *instructions.AddCommand, loc earthfile.SourceLocation, where 
 	args := append(append([]string{}, v.SourcePaths...), v.DestPath)
 
 	return earthfile.Command{Name: earthfile.CmdCopy, Args: args, SourceLocation: loc}, nil
+}
+
+// urlAdd is a Dockerfile's `ADD <url>...`, as translate hands it on.
+//
+// Not an Earthfile command, and spelt so that no Earthfile can name it: an
+// Earthfile's ADD is refused, as the reference engine refuses it, and this is
+// the Dockerfile's meaning only. A command rather than a node built here so the
+// stage's ARGs expand the URL the way they expand every other word.
+const urlAdd earthfile.Cmd = "ADD <url>"
+
+// isURL reports whether an ADD source names something to download.
+func isURL(src string) bool { return strings.Contains(src, "://") }
+
+// urlAddCommand checks a URL ADD for what this engine would get wrong, and
+// passes the rest on as urlAdd: its flags, then the sources, then the
+// destination.
+func urlAddCommand(v *instructions.AddCommand, loc earthfile.SourceLocation, where string) (earthfile.Command, error) {
+	// where is the Earthfile's FROM DOCKERFILE; a download that fails has to
+	// name the Dockerfile line too, or the reader is sent to the wrong file.
+	if r := v.Location(); len(r) > 0 {
+		where = fmt.Sprintf("%s, Dockerfile line %d", where, r[0].Start.Line)
+		loc = c(where)
+	}
+
+	refuse := func(why string) (earthfile.Command, error) {
+		return earthfile.Command{}, fmt.Errorf("ADD at %s: %s", where, why)
+	}
+
+	for _, src := range v.SourcePaths {
+		scheme, _, _ := strings.Cut(strings.Trim(src, `"'`), "://")
+		switch {
+		case !isURL(src):
+			// docker allows it, and leaves what happens to an archive among
+			// them undefined (moby/buildkit#387). One ADD per kind says it.
+			return refuse(src + " is a local file beside a URL" +
+				"\n  ADD the URLs and the local files on separate lines")
+		case scheme != "http" && scheme != "https":
+			return refuse(src + " is fetched over " + scheme + ", and docker fetches only http and https")
+		}
+	}
+
+	switch {
+	case len(v.SourcePaths) > 1 && !strings.HasSuffix(v.DestPath, "/"):
+		return refuse("several sources go into a directory, and its name must end with /: " + v.DestPath)
+	case len(v.ExcludePatterns) > 0:
+		return refuse("--exclude has nothing to leave out of one downloaded file")
+	}
+
+	var args []string
+
+	for _, f := range [...][2]string{{"checksum", v.Checksum}, {"chmod", v.Chmod}, {"chown", v.Chown}} {
+		if f[1] != "" {
+			args = append(args, "--"+f[0]+"="+f[1])
+		}
+	}
+
+	args = append(append(args, v.SourcePaths...), v.DestPath)
+
+	return earthfile.Command{Name: urlAdd, Args: args, SourceLocation: loc}, nil
+}
+
+// urlName is the name a downloaded file gets: the last element of the URL's
+// path, as docker names it, or docker's own placeholder when the path ends in
+// none.
+func urlName(raw string) string {
+	u, err := url.Parse(raw)
+	if err == nil {
+		if base := path.Base(u.Path); base != "." && base != "/" && base != ".." {
+			return base
+		}
+	}
+
+	return "__unnamed__"
 }
 
 // gitSource parses an ADD source as a git repository, the test docker applies,

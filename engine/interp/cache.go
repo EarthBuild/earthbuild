@@ -591,6 +591,90 @@ func (p *Plan) gitCloneNode(c earthfile.Command, prev *ir.Node, rs *state) (*ir.
 	}, nil
 }
 
+// urlAddNode plans a Dockerfile's `ADD <url>...`: each URL downloaded now, and
+// copied in as a file of the build context would be.
+//
+// **Keyed on the bytes that arrived, not on the URL.** The download is
+// digested like any context file, so a URL whose content moved - a "latest"
+// release - keys a new step, and one that did not hits. That is what makes a
+// fetch an honest input; keyed on the URL it would replay last month's bytes.
+//
+// A file, never unpacked: docker extracts a local archive and not a remote one.
+// Mode 0600 unless `--chmod` says otherwise, which is what docker writes.
+func (p *Plan) urlAddNode(c earthfile.Command, prev *ir.Node, rs *state) (*ir.Node, error) {
+	// translate puts the Dockerfile's own `file:line` in File and no line
+	// number, which loc reads as no location at all.
+	where := c.SourceLocation.File
+
+	var checksum, chmod, chown string
+
+	args := c.Args
+	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
+		k, v, _ := strings.Cut(strings.TrimPrefix(args[0], "--"), "=")
+
+		switch k {
+		case "checksum":
+			checksum = v
+		case "chmod":
+			chmod = v
+		case "chown":
+			chown = v
+		default:
+			return nil, fmt.Errorf("ADD at %s: unexpected flag %s", where, args[0])
+		}
+
+		args = args[1:]
+	}
+
+	// urlAddCommand wrote these; fewer than a source and a destination is a
+	// caller that skipped it.
+	if len(args) < 2 {
+		return nil, fmt.Errorf("ADD at %s: expected sources and a destination, found %q", where, args)
+	}
+
+	urls, dest := args[:len(args)-1], args[len(args)-1]
+
+	if p.opt.fetch == nil {
+		return nil, fmt.Errorf(
+			"ADD %s (%s) needs somewhere to download it to: %w"+
+				"\n  this caller resolves plans without fetching anything",
+			urls[0], where, ErrNoRunner)
+	}
+
+	if chmod == "" {
+		chmod = "0600"
+	}
+
+	for _, u := range urls {
+		name := urlName(u)
+
+		dir, err := p.opt.fetch(u, name, checksum)
+		if err != nil {
+			return nil, fmt.Errorf("ADD %s (%s): %w", u, where, err)
+		}
+
+		src, err := resolveContext("ADD", dir, name, where, p.opt.stubContext)
+		if err != nil {
+			return nil, err
+		}
+
+		src.Meta.Description = "ADD " + u
+
+		prev = &ir.Node{
+			Platform: platformOf(rs.platform),
+			Op: ir.Op{
+				Kind: ir.OpFile, Args: []string{name, resolveDest(dest, rs.dir)},
+				Dir: rs.dir, User: rs.user, Chmod: chmod, Chown: chown,
+			},
+			Inputs:  []*ir.Node{prev},
+			Sources: []*ir.Node{src},
+			Meta:    ir.Meta{Source: where, Description: "ADD " + u + " " + dest},
+		}
+	}
+
+	return prev, nil
+}
+
 // localCopy plans a COPY inside a LOCALLY target.
 //
 // **A host step in the chain, not an export.** It was recorded as `SAVE

@@ -48064,3 +48064,23 @@ and costs a device somebody makes as root.
 `es200`, `es201` - `stepNetPlan`'s `"es" + id` - so per-step network namespaces
 are running in the guest, which is why `ownNet` is true, which is why the
 secret-mounted resolver was in the path at all.
+
+## E833 - ADD fetches a URL, keyed on what arrived
+
+The refusal in E64's ADD paragraph said a fetch is an input no key describes. Downloaded at
+planning, like GIT CLONE, and digested as a context file, it is one that does: the key is the
+bytes, so a moved "latest" URL rebuilds and an unmoved one hits. `--checksum` is checked by the
+fetcher and serves a second fetch from disk; an unpinned URL goes to the network every build. A
+file, never unpacked, mode 0600 unless `--chmod` - docker's rules for a remote source.
+
+Run end to end on the Mac against GitHub, alpine base:
+
+```text
+ADD --checksum=sha256:eae1... --chmod=755 .../tini-static-arm64 /tini   -rwxr-xr-x  tini 0.19.0 runs
+ADD .../LICENSE ./                                                     -rw-------  0600, as docker
+second run                                                             6 hit, 0 miss
+checksum off by one digit                                              refused, both digests named
+```
+
+Still refused: a local archive (extraction), a URL beside a local file, `--exclude`, and a git
+source without `--keep-git-dir`.

@@ -59,6 +59,9 @@ type options struct {
 	// gitClone fetches a repository named by GIT CLONE. Nil means the construct
 	// is refused rather than fetched.
 	gitClone GitClone
+	// fetch downloads what a Dockerfile's `ADD <url>` names. Nil means the
+	// construct is refused rather than fetched.
+	fetch Fetch
 	// resolveImage pins a mutable reference to a digest (§3.4d). Nil means a
 	// reference is left as written - not refused, unlike the seams above it:
 	// see WithImageResolver for why FROM is the exception.
@@ -421,6 +424,22 @@ type GitClone func(url, ref string) (dir string, err error)
 // producing a graph must not reach the network.
 func WithGitClone(fn GitClone) Option {
 	return func(o *options) { o.gitClone = fn }
+}
+
+// Fetch downloads url and returns a directory holding it as name.
+//
+// checksum, when not empty, is a Dockerfile's `--checksum=sha256:<hex>`: the
+// fetcher refuses bytes that do not match it. The directory is the fetcher's
+// and is not written to again, because the plan digests it now and the step
+// reads it later - a fetch landing in between would make the two disagree.
+type Fetch func(url, name, checksum string) (dir string, err error)
+
+// WithFetch supplies the fetcher for a Dockerfile's `ADD <url>`.
+//
+// Without one the construct is refused, as GIT CLONE is without WithGitClone:
+// producing a graph must not reach the network.
+func WithFetch(fn Fetch) Option {
+	return func(o *options) { o.fetch = fn }
 }
 
 // WithVersionFlags turns on features for every file in the build.

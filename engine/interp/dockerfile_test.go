@@ -659,7 +659,8 @@ main:
 	}
 }
 
-// The two cases ADD does not share with COPY are refused, each by name.
+// A local archive, which ADD extracts and COPY would not, is refused by name.
+// A URL is fetched: see dockerfileurladd_test.go.
 func TestADockerfileAddIsRefusedWhenItIsNotACopy(t *testing.T) {
 	t.Parallel()
 
@@ -669,7 +670,6 @@ func TestADockerfileAddIsRefusedWhenItIsNotACopy(t *testing.T) {
 		says string
 	}{
 		{"a local archive", "ADD bundle.tar.gz /out", "extract"},
-		{"a URL", "ADD https://example.test/f.txt /f.txt", "fetch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

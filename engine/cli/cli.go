@@ -394,6 +394,7 @@ func Run(ctx context.Context, o Options) (err error) { //nolint:nonamedreturns /
 		interp.WithUnsafeUnpinnedRemoteLocally(o.UnsafeAllowUnpinnedRemoteLocally),
 		interp.WithPlatform(o.platformOrDefault()),
 		interp.WithGitClone(g.gitClone(ctx)),
+		interp.WithFetch(g.fetch(ctx)),
 		interp.WithImageResolver(resolver.Resolve),
 		interp.WithHelperResolver(g.helperResolver(dir)),
 		interp.WithImageEnv(imageEnv),

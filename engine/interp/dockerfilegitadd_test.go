@@ -77,7 +77,6 @@ func TestADockerfileGitAddIsRefusedWhereItIsNotAClone(t *testing.T) {
 		{"owned", `ADD --keep-git-dir=true --chown=1:1 https://github.com/o/r.git#v1 /r`, "chown"},
 		{"checked", `ADD --keep-git-dir=true --checksum=sha256:00 https://github.com/o/r.git#v1 /r`, "checksum"},
 		{"with a file", `ADD --keep-git-dir=true https://github.com/o/r.git#v1 x.txt /r/`, "one"},
-		{"not git", `ADD --keep-git-dir=true https://example.test/f.txt /f`, "fetch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

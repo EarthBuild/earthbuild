@@ -2231,6 +2231,9 @@ func (p *Plan) command(c earthfile.Command, prev *ir.Node, rs *state) (*ir.Node,
 	case earthfile.CmdGitClone:
 		return p.gitCloneNode(c, prev, rs)
 
+	case urlAdd:
+		return p.urlAddNode(c, prev, rs)
+
 	case earthfile.CmdProject:
 		// `PROJECT org/project` names who a build belongs to, which the hosted
 		// service resolves secrets against. This engine resolves secrets from

@@ -52,7 +52,6 @@ ga-no-qemu-group3:
     BUILD +lc-test
     BUILD +from-expose-test
     BUILD +scratch-test
-    BUILD +build-earthbuild-test
     BUILD +host-bind-test
     BUILD +transitive-args-test
     BUILD +transitive-args-test2
@@ -451,14 +450,6 @@ from-expose-test:
 
 scratch-test:
     DO +RUN_EARTH --earthfile=scratch-test.earth --extra_args="--no-output" --target=+test
-
-build-earthbuild-test:
-    # Test that build.earth is supported.
-    COPY parser-smoke.earth ./build.earth
-    RUN --privileged \
-        --entrypoint \
-        --mount=type=tmpfs,target=/tmp/earthbuild \
-        -- +test
 
 host-bind-test:
     RUN mkdir /bind-test

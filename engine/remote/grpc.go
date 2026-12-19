@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/EarthBuild/earthbuild/engine/ir"
 	"github.com/EarthBuild/earthbuild/engine/layer"
@@ -39,6 +40,10 @@ type Service struct {
 	// arrives here is something that can run an action. A service that resolved
 	// bases would be the second place that rule is written.
 	Runner Runner
+
+	// Progress is how often a running action is reported as still running;
+	// 30s when zero. See execute.
+	Progress time.Duration
 
 	// MaxActions bounds how many actions run at once. NumCPU when zero.
 	//
@@ -375,7 +380,17 @@ func (s *Service) execute(_ any, stream grpc.ServerStream) error {
 
 	defer admit()
 
+	// **Said every Progress until it is done.** A stream
+	// that carried nothing until the action finished was cut at two minutes
+	// by something between buck2 and this service, so every action longer
+	// than that failed five times and then failed the build. Not at once: an
+	// action that finishes inside one interval is answered with one message.
+	action := layer.Blob{ID: ask.Action, Size: ask.ActionSize}
+	stop := s.reportRunning(stream, action)
 	res, err := s.Runner.RunAction(stream.Context(), ask.Action)
+
+	stop()
+
 	if err != nil {
 		// **Not UNIMPLEMENTED, which means "ask somebody else".** An action
 		// that could not run here because its input root is incomplete cannot
@@ -384,8 +399,45 @@ func (s *Service) execute(_ any, stream grpc.ServerStream) error {
 		return status.Errorf(codes.FailedPrecondition, "run this action: %v", err)
 	}
 
-	return sendDone(stream, layer.Blob{ID: ask.Action, Size: ask.ActionSize},
-		layer.EncodeActionResult(res), false)
+	return sendDone(stream, action, layer.EncodeActionResult(res), false)
+}
+
+// reportRunning sends a running Operation every Progress, until the
+// returned stop is called; stop returns once nothing more will be sent, so
+// the stream has one writer again.
+//
+// A failed send is left for the final one to report: a client that has gone
+// will not read the answer either.
+func (s *Service) reportRunning(stream grpc.ServerStream, action layer.Blob) (stop func()) {
+	every := s.Progress
+	if every <= 0 {
+		every = 30 * time.Second
+	}
+
+	op := layer.EncodeRunningOperation("earthbuild/"+action.ID.String(), action)
+	done := make(chan struct{})
+	exited := make(chan struct{})
+
+	go func() {
+		defer close(exited)
+
+		tick := time.NewTicker(every)
+		defer tick.Stop()
+
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				_ = stream.SendMsg(&op)
+			}
+		}
+	}()
+
+	return func() {
+		close(done)
+		<-exited
+	}
 }
 
 // sendDone answers with one Operation that is already finished.

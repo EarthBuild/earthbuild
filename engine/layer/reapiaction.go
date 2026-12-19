@@ -409,6 +409,8 @@ const (
 	fieldExecStage      = 1 // ExecuteOperationMetadata.stage
 	fieldExecMetaDigest = 2 // ExecuteOperationMetadata.action_digest
 
+	// stageExecuting is ExecutionStage.Value.EXECUTING.
+	stageExecuting = 3
 	// stageCompleted is ExecutionStage.Value.COMPLETED.
 	stageCompleted = 4
 )
@@ -467,6 +469,21 @@ func EncodeDoneOperation(name string, action Blob, response []byte) []byte {
 	any = appendBytes(any, fieldAnyValue, response)
 
 	return appendMessage(out, fieldOpResponse, any)
+}
+
+// EncodeRunningOperation is an Operation for an action still running: its
+// stage and nothing else, sent while the client waits.
+func EncodeRunningOperation(name string, action Blob) []byte {
+	out := appendString(nil, fieldOpName, name)
+
+	meta := appendVarintField(nil, fieldExecStage, stageExecuting)
+	meta = appendMessage(meta, fieldExecMetaDigest,
+		encodeDigest(&scratch{}, action.ID, action.Size))
+
+	any := appendString(nil, fieldAnyTypeURL, executeMetadataType)
+	any = appendBytes(any, fieldAnyValue, meta)
+
+	return appendMessage(out, fieldOpMetadata, any)
 }
 
 // EncodeTree writes a `Tree`: one Directory and every directory beneath it.

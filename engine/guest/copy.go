@@ -352,6 +352,14 @@ func copyTree(src, dst string, opts copyOpts) error {
 			return nil
 		}
 
+		if opts.Keep != nil && rel != "." && opts.Keep.Excludes(filepath.ToSlash(rel)) {
+			if fi.IsDir() {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
 		target := filepath.Join(dst, rel)
 
 		switch {

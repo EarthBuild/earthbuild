@@ -713,7 +713,7 @@ func (s *Server) handle(ctx context.Context, req Request, c *conn) Response {
 		// handle's directories are removed on release: a layer that is digested
 		// and not persisted is a cache entry pointing at nothing.
 		endCommit := timing.Phase("guest:commit", c.ID.String())
-		portable, err := s.commit(h.Delta(), c.ID)
+		portable, err := s.commit(h.Delta(), c.ID, layer.Only(req.Outputs))
 
 		endCommit()
 		if err != nil {
@@ -973,6 +973,10 @@ type copyOpts struct {
 	// (`.unmarked`) tells the materialiser to skip the translation that would
 	// have turned the marker back into a deletion (E724).
 	Portable *bool
+
+	// Keep, when not nil, leaves out every path it excludes: a layer narrowed
+	// to declared outputs is stored as narrowed.
+	Keep layer.Excluder
 
 	// IfExists tolerates a source that is not there: `COPY --if-exists`.
 	//
@@ -1520,7 +1524,7 @@ func within(root, p string) (string, error) {
 func ExportCommit(_ context.Context, store, delta string, id ir.NodeID) error {
 	s := &Server{LayerDir: store}
 
-	_, err := s.commit(delta, id)
+	_, err := s.commit(delta, id, nil)
 
 	return err
 }
@@ -1535,7 +1539,11 @@ func ExportCommit(_ context.Context, store, delta string, id ir.NodeID) error {
 // `portable` reports that a deletion was written in the `.wh.` spelling because
 // the store could not hold a device node - which the caller needs, because the
 // capture was taken over the delta and cannot know it (E724).
-func (s *Server) commit(delta string, id ir.NodeID) (portable bool, err error) {
+//
+// `keep`, when not nil, is what the capture was narrowed to: the layer stored
+// holds exactly what its digest and manifest name, and not the rest of the
+// delta - for an action, the input root materialised over its base.
+func (s *Server) commit(delta string, id ir.NodeID, keep layer.Excluder) (portable bool, err error) {
 	if s.LayerDir == "" {
 		return false, nil // no store configured; the caller keeps the digest and nothing else
 	}
@@ -1599,7 +1607,7 @@ func (s *Server) commit(delta string, id ir.NodeID) (portable bool, err error) {
 	// all. Where an id cannot be restored, `copyTree` says so rather than
 	// carrying on: a layer whose ownership is not what its digest says is a
 	// layer two machines cannot agree about (E313).
-	err = copyTree(delta, tmp, copyOpts{KeepOwn: true, Portable: &portable})
+	err = copyTree(delta, tmp, copyOpts{KeepOwn: true, Portable: &portable, Keep: keep})
 	if err != nil {
 		_ = os.RemoveAll(tmp)
 

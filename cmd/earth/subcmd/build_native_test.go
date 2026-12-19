@@ -238,6 +238,7 @@ func TestEveryOptionIsAccountedFor(t *testing.T) {
 		"VersionFlags": "carrying it refuses the build: CI sets EARTH_VERSION_FLAG_OVERRIDES to " +
 			"features this engine does not implement, and honouring them failed two Native " +
 			"jobs that pass while it is ignored (run 33271433455)",
+		"actionsAlways":                    "read from EARTH_RE by enginecli itself, an engine setting, not a flag",
 		"Long":                             "belongs to `earth-native doc`, which this path does not reach",
 		"SecretFile":                       "folded into Secrets by nativeSecrets, deliberately - see its comment",
 		"SecretFiles":                      "folded into Secrets by nativeSecrets, deliberately",

@@ -3334,8 +3334,8 @@ var Mutants = []Mutant{
 	{
 		Name:        "guest: ownership kept when a layer is committed (E446)",
 		File:        "engine/guest/guest.go",
-		Anchor:      "\terr = copyTree(delta, tmp, copyOpts{KeepOwn: true, Portable: &portable})",
-		Replacement: "\terr = copyTree(delta, tmp, copyOpts{})",
+		Anchor:      "\terr = copyTree(delta, tmp, copyOpts{KeepOwn: true, Portable: &portable, Keep: keep})",
+		Replacement: "\terr = copyTree(delta, tmp, copyOpts{Keep: keep})",
 		Package:     "./engine/cli/",
 		OS:          "linux",
 		Judge:       "tests/copy-keep-own.earth and tests/chown.earth in the corpus",

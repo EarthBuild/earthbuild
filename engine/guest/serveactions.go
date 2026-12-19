@@ -36,6 +36,18 @@ func (s *Server) withActions(
 		return fmt.Errorf("make somewhere for the action socket: %w", err)
 	}
 
+	// The store's step seed, beside the socket and gone with it: in the
+	// sandbox that directory is a tmpfs no layer captures.
+	seed, err := stepSeed(s.LayerDir)
+	if err != nil {
+		return err
+	}
+
+	err = os.WriteFile(filepath.Join(filepath.Dir(at), StepSeedName), seed, 0o644) //nolint:gosec // the step must read it
+	if err != nil {
+		return fmt.Errorf("give the step its seed: %w", err)
+	}
+
 	// **A unix socket path is not a path**, and `ListenForFills` learned this
 	// first: `sun_path` is a fixed-size field, and a longer path fails with
 	// `invalid argument` - which names neither the limit nor the length, and

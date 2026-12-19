@@ -154,6 +154,41 @@ func TestACorruptNodeIsRefused(t *testing.T) {
 	}
 }
 
+// A corrupt node heals: refused once, then written again by the next caller
+// that has the bytes, rather than refused for as long as the store lives.
+func TestACorruptNodeIsWrittenAgain(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	st := store.DirStore(root)
+
+	tree := treeOfFiles(t, map[string]string{"a/b.txt": "one"})
+
+	if err := st.NoteNodes(tree); err != nil {
+		t.Fatal(err)
+	}
+
+	id := tree.Root()
+
+	if err := os.WriteFile(store.NodePath(root, id), []byte("torn"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := st.Node(id); err == nil {
+		t.Fatal("a corrupt node was handed back")
+	}
+
+	if err := st.NoteNodes(tree); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := st.Node(id); err != nil {
+		t.Errorf("the node is still refused after its bytes were offered again: %v"+
+			"\n  a node torn by a crash then fails every build that reads it,"+
+			" because a present file is taken to be the right one", err)
+	}
+}
+
 // treeOfFiles is the Merkle tree of a one-layer stack holding these files.
 func treeOfFiles(t *testing.T, files map[string]string) layer.Tree {
 	t.Helper()

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -122,10 +123,20 @@ func (d DirStore) Node(id ir.NodeID) ([]byte, error) {
 	}
 
 	if got := ir.DigestOf(b); got != id {
+		// **Removed, so the store heals.** Accept and NoteNodes skip a name
+		// already on disk, so a node torn by a crash would otherwise be refused
+		// by every build until somebody found it by hand inside the guest. Its
+		// bytes are provably not the node: dropping them loses nothing, and the
+		// next caller holding the right bytes - a fold, a peer - writes them.
+		healed := "it has been removed and will be written again"
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			healed = fmt.Sprintf("removing %s failed (%v); remove it by hand", p, err)
+		}
+
 		return nil, fmt.Errorf(
 			"node %s holds bytes naming %s\n  the store's copy is not what it is"+
 				" filed as, so anything built from it is not the tree that was asked"+
-				" for - remove %s and it will be fetched again", id, got, p)
+				" for - %s", id, got, healed)
 	}
 
 	return b, nil

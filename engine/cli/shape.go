@@ -53,7 +53,10 @@ type shapeInput struct {
 	Strict          bool
 	NoOutput        bool
 	AllowPrivileged bool
-	VersionFlags    []string
+	// ActionsAlways is EARTH_RE=always: it re-keys every RUN, so a build with
+	// it and one without are different builds.
+	ActionsAlways bool
+	VersionFlags  []string
 }
 
 // readsASecret matches the two spellings of a step taking a credential.
@@ -84,6 +87,7 @@ func shapeOf(in shapeInput) (ir.NodeID, error) {
 	h.Bool(in.Strict)
 	h.Bool(in.NoOutput)
 	h.Bool(in.AllowPrivileged)
+	h.Bool(in.ActionsAlways)
 
 	flags := append([]string(nil), in.VersionFlags...)
 	sort.Strings(flags)

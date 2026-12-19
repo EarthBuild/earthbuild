@@ -68,10 +68,36 @@ const trimStamp = ".trimmed"
 // build starts an agent and builds arrive dozens a minute while iterating.
 const trimEvery = time.Hour
 
+// trimServingEvery is the least time between trims while an agent serves.
+//
+// One agent serves a whole build, and a cold midnight-node build freed 150G of
+// blocks in 24 minutes while the guest used 22G. ext4 walks only the groups
+// freed in since the last trim, so a trim this often is cheap.
+const trimServingEvery = 3 * time.Minute
+
 func trimDue(stamp string, now time.Time) bool {
+	return trimDueAfter(stamp, now, trimEvery)
+}
+
+func trimDueAfter(stamp string, now time.Time, every time.Duration) bool {
 	info, err := os.Stat(stamp)
 
-	return err != nil || now.Sub(info.ModTime()) >= trimEvery
+	return err != nil || now.Sub(info.ModTime()) >= every
+}
+
+// trimWhileServing calls trim every interval until done closes.
+func trimWhileServing(done <-chan struct{}, every time.Duration, trim func()) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+
+	for {
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+			trim()
+		}
+	}
 }
 
 // trimTargets is one existing path per filesystem, in the order given.
@@ -113,12 +139,18 @@ func trimTargets(paths []string) []string {
 // Only where this guest owns its machine: on the namespace backend the store is
 // a directory on the host's own disk, and trimming that is the host's business.
 func trimAfterCollecting(paths ...string) {
+	trimIfDue(trimEvery, paths...)
+}
+
+// trimIfDue is [trimAfterCollecting] with every as the least time between
+// trims, shared through the stamp by every agent in the VM.
+func trimIfDue(every time.Duration, paths ...string) {
 	if !guest.OwnsMachine() || len(paths) == 0 {
 		return
 	}
 
 	stamp := filepath.Join(paths[0], trimStamp)
-	if !trimDue(stamp, time.Now()) {
+	if !trimDueAfter(stamp, time.Now(), every) {
 		return
 	}
 

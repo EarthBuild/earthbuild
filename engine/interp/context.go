@@ -39,6 +39,9 @@ type options struct {
 	unsafeUnpinnedRemoteLocally bool
 	// push says this build is a push, so `RUN --push` steps run.
 	push bool
+	// actionsAlways gives every RUN the service WITH RE gives its block. See
+	// WithActionsAlways.
+	actionsAlways bool
 	// strict withholds the constructs that make a build unrepeatable. See
 	// WithStrict.
 	strict bool
@@ -512,6 +515,17 @@ func WithUnsafeUnpinnedRemoteLocally(on bool) Option {
 // under one engine's `--strict` builds under the other's.
 func WithStrict(on bool) Option {
 	return func(o *options) { o.strict = on }
+}
+
+// WithActionsAlways gives every RUN the execution service a WITH RE block gives
+// the steps inside it: `EARTH_RE=always`.
+//
+// **The same mark, not a second mechanism.** Each RUN becomes the step WITH RE
+// would have made, so it keys identically and shares entries with an Earthfile
+// that wraps it. WITH RE stays the opt-in by default because the service is a
+// property of the step, in its key: turning this on re-keys every RUN once.
+func WithActionsAlways(on bool) Option {
+	return func(o *options) { o.actionsAlways = on }
 }
 
 // WithPush says this build is a push, so `RUN --push` steps run.

@@ -48,3 +48,32 @@ func TestTheUnpackersDigestIsTheEnginesDigest(t *testing.T) {
 		}
 	}
 }
+
+// The unpacker follows the store when it is SHA-256 too, as a store a Buck2
+// client reads is: else every pulled layer is filed under a BLAKE3 name in a
+// SHA-256 store, and no read of it finds it again.
+//
+// Not parallel: ℋ is process-wide.
+func TestTheUnpackersDigestFollowsTheStoresFunction(t *testing.T) {
+	restore := ir.SelectHashForTest(t, ir.HashSHA256)
+	defer restore()
+
+	body := []byte("the quick brown fox")
+	engine := ir.NewHasher()
+
+	_, err := engine.Write(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	unpacker := image.NewContentHasher()
+
+	_, err = unpacker.Write(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if ir.NodeID(unpacker.Sum(nil)) != engine.Sum() {
+		t.Fatalf("under SHA-256 the unpacker gives %x and the engine %v", unpacker.Sum(nil), engine.Sum())
+	}
+}

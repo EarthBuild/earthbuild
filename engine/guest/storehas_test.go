@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/EarthBuild/earthbuild/engine/decl"
 	"github.com/EarthBuild/earthbuild/engine/guest"
 	"github.com/EarthBuild/earthbuild/engine/ir"
 )
@@ -187,4 +188,36 @@ func dialFrom(t *testing.T, reply func(guest.Request) guest.Response) *guest.Cli
 	}
 
 	return c
+}
+
+// The store answers for a declaration it holds, as it does for a layer.
+//
+// An image's stack is its layers and, when its configuration says anything,
+// a declaration. A host that could ask only about the layers could not tell
+// whether the whole stack was held, so an image that declared anything - which
+// is nearly every image, `alpine` among them - was fetched from its registry
+// again on every build, 1.6s of a 3s warm one.
+func TestTheStoreAnswersForADeclarationItHolds(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+
+	declares, err := decl.Write(root, decl.Declaration{Env: []string{"PATH=/bin"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	absent := decl.ID(decl.Declaration{Env: []string{"PATH=/usr/bin"}})
+
+	c := pairWith(t, &guest.Server{LayerDir: root})
+
+	got, err := c.StoreHas(context.Background(), []ir.NodeID{declares, absent})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got) != 1 || got[0] != declares {
+		t.Fatalf("the store holds declaration %s and not %s, and reported %v",
+			declares, absent, got)
+	}
 }

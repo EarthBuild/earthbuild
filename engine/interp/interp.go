@@ -1562,6 +1562,7 @@ func (p *Plan) command(c earthfile.Command, prev *ir.Node, rs *state) (*ir.Node,
 		return &ir.Node{
 			Op: ir.Op{
 				Kind: ir.OpExec, Args: argv, Entrypoint: fromImage,
+				Actions:         p.opt.actionsAlways,
 				EntrypointShell: rf.entrypointShell && fromImage,
 				NoNetwork:       rf.noNet,
 				Privileged:      rf.privileged,

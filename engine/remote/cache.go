@@ -279,7 +279,14 @@ func (c *Cache) ActionResult(key ir.NodeID) ([]byte, bool) {
 		return nil, false
 	}
 
+	// **No Tree, no hit.** The root size above can be answered from the node
+	// alone, after the manifest a Tree is folded from has gone; Buck2 refuses a
+	// result without `tree_digest` and fails the build ("Tree digest not
+	// defined"), where a miss re-runs the action.
 	treeID, treeSize := c.treeOf(e)
+	if treeID == (ir.NodeID{}) {
+		return nil, false
+	}
 
 	return resultOf(e, size, treeID, treeSize, c.declaredBy(key, e)), true
 }
@@ -323,6 +330,10 @@ func (c *Cache) declaredBy(key ir.NodeID, e core.Entry) layer.Declared {
 	}
 
 	for _, d := range declared.Dirs {
+		for _, f := range d.Files {
+			_ = c.Store.LinkBlob(e.Layer, f.Path, f.Digest)
+		}
+
 		for id, b := range d.Nodes {
 			_ = c.Store.Accept(id, b)
 		}

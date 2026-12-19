@@ -96,6 +96,8 @@ type Options struct {
 	// Strict withholds the constructs that make a build unrepeatable - a host
 	// step, an interactive one. `--ci` implies it (interp.WithStrict).
 	Strict bool
+	// actionsAlways is EARTH_RE=always, read by Run (interp.WithActionsAlways).
+	actionsAlways bool
 	// NoCache builds every step, reading no cache entry that is already there.
 	//
 	// Two of the corpus's own invocations pass `--no-cache` and the gate could
@@ -185,6 +187,11 @@ func Run(ctx context.Context, o Options) (err error) { //nolint:nonamedreturns /
 	// resolved it; only the command line refused it, which put this
 	// repository's own corpus out of reach of its own engine. See splitTargetRef.
 	o.Dir, o.Target = splitTargetRef(o.Dir, o.Target)
+
+	o.actionsAlways, err = actionsAlwaysFromEnv(o.env(EnvRE))
+	if err != nil {
+		return err
+	}
 
 	path := filepath.Join(o.Dir, "Earthfile")
 
@@ -391,6 +398,7 @@ func Run(ctx context.Context, o Options) (err error) { //nolint:nonamedreturns /
 		interp.WithAllowPrivileged(o.AllowPrivileged),
 		interp.WithPush(o.Push),
 		interp.WithStrict(o.Strict),
+		interp.WithActionsAlways(o.actionsAlways),
 		interp.WithUnsafeUnpinnedRemoteLocally(o.UnsafeAllowUnpinnedRemoteLocally),
 		interp.WithPlatform(o.platformOrDefault()),
 		interp.WithGitClone(g.gitClone(ctx)),

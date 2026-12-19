@@ -224,6 +224,13 @@ func run() error {
 		// After serving starts: a trim only discards free blocks, so it
 		// cannot disturb a build, and nothing should wait on it.
 		trimAfterCollecting(root, scratch)
+
+		// And again while serving: one agent serves a whole build, which
+		// frees far more than it keeps. Never stopped, as the agent's end
+		// ends it.
+		trimWhileServing(nil, trimServingEvery, func() {
+			trimIfDue(trimServingEvery, root, scratch)
+		})
 	}()
 
 	// Off Linux newMaterialiser always fails - see mat_other.go, which refuses

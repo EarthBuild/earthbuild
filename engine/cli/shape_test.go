@@ -55,8 +55,9 @@ func TestEverythingThatChangesTheBuildMovesTheShape(t *testing.T) {
 		"a changed secret": func(in *shapeInput) {
 			in.SecretDigests = map[string]string{"S": "a-keyed-digest"}
 		},
-		"--push":   func(in *shapeInput) { in.Push = true },
-		"--strict": func(in *shapeInput) { in.Strict = true },
+		"--push":          func(in *shapeInput) { in.Push = true },
+		"--strict":        func(in *shapeInput) { in.Strict = true },
+		"EARTH_RE=always": func(in *shapeInput) { in.ActionsAlways = true },
 		"a version flag": func(in *shapeInput) {
 			in.VersionFlags = []string{"--sync"}
 		},

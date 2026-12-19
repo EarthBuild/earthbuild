@@ -297,8 +297,15 @@ func namedOutputs(st store.DirStore, id ir.NodeID, paths []string) (layer.Declar
 	}
 
 	// A client fetches a directory's Tree by digest a moment after reading it,
-	// so it is filed now rather than rebuilt then.
+	// so it is filed now rather than rebuilt then - and its files, which the
+	// client names in the next action's input root without fetching them.
 	for _, d := range declared.Dirs {
+		for _, f := range d.Files {
+			if linkErr := st.LinkBlob(id, f.Path, f.Digest); linkErr != nil {
+				return layer.Declared{}, fmt.Errorf("make %s fetchable: %w", f.Path, linkErr)
+			}
+		}
+
 		for blobID, b := range d.Nodes {
 			if acceptErr := st.Accept(blobID, b); acceptErr != nil {
 				return layer.Declared{}, fmt.Errorf("keep the tree for %s: %w", d.Path, acceptErr)

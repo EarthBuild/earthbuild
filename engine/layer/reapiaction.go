@@ -192,7 +192,7 @@ type Result struct {
 	// Declared is what the action said it produces, named one path at a time.
 	//
 	// **A client asks about paths and is answered about paths.** Where this is
-	// empty the whole delta is named instead, under no path at all, which is
+	// nothing was asked for the whole delta is named instead, under no path, which is
 	// what every ordinary step produces and what a step declaring nothing
 	// means.
 	Declared Declared
@@ -240,7 +240,7 @@ func EncodeActionResult(r Result) []byte {
 	// **The whole delta, only where nothing was declared.** A step that named
 	// its outputs has had them named above; adding an unnamed entry beside them
 	// would offer a client a second answer to a question it asked once.
-	if len(r.Declared.Files) > 0 || len(r.Declared.Dirs) > 0 {
+	if r.Declared.Asked || len(r.Declared.Files) > 0 || len(r.Declared.Dirs) > 0 {
 		return encodeResultTail(out, r)
 	}
 
@@ -409,6 +409,8 @@ const (
 	fieldExecStage      = 1 // ExecuteOperationMetadata.stage
 	fieldExecMetaDigest = 2 // ExecuteOperationMetadata.action_digest
 
+	// stageExecuting is ExecutionStage.Value.EXECUTING.
+	stageExecuting = 3
 	// stageCompleted is ExecutionStage.Value.COMPLETED.
 	stageCompleted = 4
 )
@@ -467,6 +469,21 @@ func EncodeDoneOperation(name string, action Blob, response []byte) []byte {
 	any = appendBytes(any, fieldAnyValue, response)
 
 	return appendMessage(out, fieldOpResponse, any)
+}
+
+// EncodeRunningOperation is an Operation for an action still running: its
+// stage and nothing else, sent while the client waits.
+func EncodeRunningOperation(name string, action Blob) []byte {
+	out := appendString(nil, fieldOpName, name)
+
+	meta := appendVarintField(nil, fieldExecStage, stageExecuting)
+	meta = appendMessage(meta, fieldExecMetaDigest,
+		encodeDigest(&scratch{}, action.ID, action.Size))
+
+	any := appendString(nil, fieldAnyTypeURL, executeMetadataType)
+	any = appendBytes(any, fieldAnyValue, meta)
+
+	return appendMessage(out, fieldOpMetadata, any)
 }
 
 // EncodeTree writes a `Tree`: one Directory and every directory beneath it.

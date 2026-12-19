@@ -58,7 +58,7 @@ func midBuildFixture(t *testing.T) (s *Server, old []ir.NodeID, used ir.NodeID) 
 	t.Cleanup(s.openSession())
 	used = idFor("used")
 
-	_, err := s.commit(deltaWith(t, "used"), used)
+	_, err := s.commit(deltaWith(t, "used"), used, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestACommitOnAShortStoreCollectsWhatNoStepIsUsing(t *testing.T) {
 
 	fresh := idFor("fresh")
 
-	_, err := s.commit(deltaWith(t, "fresh"), fresh)
+	_, err := s.commit(deltaWith(t, "fresh"), fresh, nil)
 	if err != nil {
 		t.Fatalf("the commit failed on a store that could have been collected: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestACollectionMidBuildNeverTakesALayerTheBuildIsUsing(t *testing.T) {
 	s.StoreFree = 1 << 30
 	s.free = func(string) (uint64, error) { return 0, nil }
 
-	_, err = s.commit(deltaWith(t, "fresh"), idFor("fresh"))
+	_, err = s.commit(deltaWith(t, "fresh"), idFor("fresh"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

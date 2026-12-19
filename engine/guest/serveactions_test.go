@@ -113,6 +113,12 @@ func TestAStepThatAskedCanReachTheActionService(t *testing.T) {
 
 	waitFor(t, at)
 
+	// And beside it the store's step seed, for a tool to key what it draws by.
+	seed, err := os.ReadFile(filepath.Join(filepath.Dir(at), guest.StepSeedName))
+	if err != nil || len(seed) != 64 {
+		t.Errorf("the step was given no seed beside its socket: %q, %v", seed, err)
+	}
+
 	// The service behind the socket answers this step, over this step's base.
 	//
 	// **Asked about an action it holds no result for, not asked to run one.**

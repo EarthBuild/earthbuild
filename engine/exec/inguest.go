@@ -85,31 +85,10 @@ func (e *Executor) materialiseImageInGuest(
 		return core.Result{}, fmt.Errorf("FROM %s (%s): %w", n.Op.Args[0], n.Meta.Source, err)
 	}
 
-	// **Asked, not stated.** A store on a device the guest owns is not on the
-	// host's filesystem, so a host that stats it reads an empty answer and
-	// rebuilds everything it already had.
-	if ids, ok := imageStackNamed(shared); ok {
-		held, herr := c.StoreHas(ctx, ids)
+	if held, ok := heldImage(ctx, shared, c.StoreHas); ok {
+		held.Captured = e.sb.Confines()
 
-		// **Only where there is no declaration to get wrong.** StoreHas answers
-		// for layers, which are directories; a declaration is a file beside
-		// them and no answer here can mention it. So a short circuit that
-		// returned a declaration remembered on the *host* named a stack element
-		// the guest had never written - and the base built on it failed at
-		// materialise with the store saying it holds neither a layer nor a
-		// declaration for it.
-		//
-		// That is the same lesson the fetch path below already carries: naming
-		// a declaration is not enough, because only the guest can write one.
-		// The remembered id cannot be re-filed faithfully from here either -
-		// what is kept beside the image is the id, and a declaration is derived
-		// from the configuration, which is not - so an image that declares
-		// anything takes the long way and lets the guest write it.
-		if herr == nil && len(held) == len(ids) && declarationRemembered(shared) == (ir.NodeID{}) {
-			return core.Result{
-				Layers: ids, Captured: e.sb.Confines(),
-			}, nil
-		}
+		return held, nil
 	}
 
 	// Beside the layers rather than in the image cache: this is where a blob
@@ -288,6 +267,43 @@ func (e *Executor) materialiseImageInGuest(
 	return core.Result{
 		Layers: ids, Captured: e.sb.Confines(), Declares: declares,
 	}, nil
+}
+
+// storeHas is the guest's answer to which of these stack elements it holds.
+type storeHas func(ctx context.Context, ids []ir.NodeID) ([]ir.NodeID, error)
+
+// heldImage is the image's remembered stack, where the guest holds all of it.
+//
+// **Asked, not stated.** A store on a device the guest owns is not on the
+// host's filesystem, so a host that stats it reads an empty answer and
+// rebuilds everything it already had.
+//
+// **The declaration too, where the image has one.** A declaration is a stack
+// element only the guest writes; a stack named here whose declaration the guest
+// did not hold would fail at materialise, saying the store holds neither a layer
+// nor a declaration for it. Asking only about layers, this refused every image
+// that declared anything - nearly all of them - and each was fetched from its
+// registry again on every build. A guest too old to answer for declarations
+// says it does not hold one, and the image is fetched as before.
+func heldImage(ctx context.Context, shared string, has storeHas) (core.Result, bool) {
+	ids, ok := imageStackNamed(shared)
+	if !ok {
+		return core.Result{}, false
+	}
+
+	declares := declarationRemembered(shared)
+
+	ask := ids
+	if declares != (ir.NodeID{}) {
+		ask = append(append([]ir.NodeID(nil), ids...), declares)
+	}
+
+	held, err := has(ctx, ask)
+	if err != nil || len(held) != len(ask) {
+		return core.Result{}, false
+	}
+
+	return core.Result{Layers: ids, Declares: declares}, true
 }
 
 // declarationSuffix names what an image's stack declares, beside the note of

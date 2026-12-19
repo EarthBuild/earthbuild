@@ -1639,13 +1639,15 @@ func (s *Server) storeHas(id ir.NodeID) bool {
 	s.marking.Lock()
 	defer s.marking.Unlock()
 
-	if !store.DirStore(s.LayerDir).Has(id) {
-		return false
+	if store.DirStore(s.LayerDir).Has(id) {
+		markUsed(s.LayerDir, id)
+
+		return true
 	}
 
-	markUsed(s.LayerDir, id)
-
-	return true
+	// A declaration is the other kind of stack element, and a host asking
+	// whether it holds an image's whole stack asks about both.
+	return decl.Has(s.LayerDir, id)
 }
 
 // markUsed records that the builds connected now are standing on these

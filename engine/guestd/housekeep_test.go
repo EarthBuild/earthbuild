@@ -122,3 +122,67 @@ func TestHostShortfallSettingParses(t *testing.T) {
 		t.Errorf("nonsense gave %d, wanted 0: a typo must not empty the store", got)
 	}
 }
+
+// A build is one agent, and one cold build freed 150G of blocks the host kept
+// - the image went from 3.8G to 157G while the guest used 22G - because the
+// only trim was the one when the agent started. While it serves, it trims
+// again every so often, and stops when it is told to.
+func TestALongAgentTrimsAgainWhileItRuns(t *testing.T) {
+	t.Parallel()
+
+	var (
+		trims = make(chan struct{}, 16)
+		done  = make(chan struct{})
+		ended = make(chan struct{})
+	)
+
+	go func() {
+		trimWhileServing(done, 5*time.Millisecond, func() { trims <- struct{}{} })
+		close(ended)
+	}()
+
+	for range 3 {
+		select {
+		case <-trims:
+		case <-time.After(5 * time.Second):
+			t.Fatal("an agent serving for a while did not trim again")
+		}
+	}
+
+	close(done)
+
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("trimming did not stop when the agent did")
+	}
+}
+
+// While serving a trim is due sooner than at an agent's start, and a stamp
+// still keeps agents running side by side from trimming twice over.
+func TestATrimWhileServingIsDueSooner(t *testing.T) {
+	t.Parallel()
+
+	stamp := filepath.Join(t.TempDir(), trimStamp)
+	now := time.Now()
+
+	err := os.WriteFile(stamp, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recent := now.Add(-trimServingEvery - time.Second)
+
+	err = os.Chtimes(stamp, recent, recent)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !trimDueAfter(stamp, now, trimServingEvery) {
+		t.Error("a trim while serving was not due after its interval")
+	}
+
+	if trimDueAfter(stamp, now, trimEvery) {
+		t.Error("a trim at an agent's start was due within the hour")
+	}
+}

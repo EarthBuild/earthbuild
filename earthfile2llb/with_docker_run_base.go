@@ -22,7 +22,7 @@ const (
 	dockerAutoInstallScriptPath = "/var/earthbuild/docker-auto-install.sh"
 	composeConfigFile           = "compose-config.yml"
 	startComposeFlag            = "--start-compose"
-	suggestedDINDImage          = "earthbuild/dind:alpine-3.24-docker-29.9.2-r0"
+	suggestedDINDImage          = "earthbuild/dind:alpine-3.25-docker-29.10.2-r0"
 )
 
 // DockerLoadOpt holds parameters for WITH DOCKER --load parameter.

@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	defaultGitImage = "alpine/git:v2.54.1"
+	defaultGitImage = "alpine/git:v2.56.1"
 )
 
 type gitResolver struct {
@@ -266,7 +266,7 @@ func (gr *gitResolver) resolveGitProject(
 	rgp, err = gr.projectCache.Load(
 		ctx, cacheKey,
 		func(ctx context.Context) (*resolvedGitProject, error) {
-			// Copy all Earthfile, build.earth and Dockerfile files.
+			// Copy all Earthfile and Dockerfile files.
 			vm := &vertexmeta.VertexMeta{
 				TargetName: cacheKey,
 				Internal:   true,

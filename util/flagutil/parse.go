@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/EarthBuild/earthbuild/earthfile2llb/cmdopts"
 	"github.com/EarthBuild/earthbuild/internal/earthfile"
@@ -204,43 +205,13 @@ func preprocessArgs(args []string, boolFlags map[string]bool, modFunc ArgumentMo
 				result = append(result, arg)
 
 				continue
-			case len(flagPart) == 1 && boolFlags[flagPart]:
-				// Single short flag, check if next arg is the value
-				if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-					value := args[i+1]
+			case len(flagPart) > 0:
+				// Single or clustered short flag (e.g., -v or -vd): only the last
+				// flag in a cluster can take the next argument as its value.
+				lastRune, _ := utf8.DecodeLastRuneInString(flagPart)
+				flagName := string(lastRune)
 
-					modifiedValue, err := modFunc(flagPart, nil, &value)
-					if err != nil {
-						return nil, err
-					}
-
-					if modifiedValue != nil {
-						result = append(result, arg, *modifiedValue)
-						i++ // Skip the next arg since we consumed it
-
-						continue
-					}
-				}
-			case len(flagPart) > 1:
-				// Handle clustered short flags (e.g., -abc)
-				// Check each character to see if any are boolean flags that need modification
-				modified := false
-
-				for j, c := range flagPart {
-					flagName := string(c)
-					if !boolFlags[flagName] {
-						continue
-					}
-
-					// For clustered flags, we can only modify if it's the last flag
-					// and the next arg is a value
-					isLastFlag := j == len(flagPart)-1
-					hasNextValue := i+1 < len(args) && !strings.HasPrefix(args[i+1], "-")
-
-					if !isLastFlag || !hasNextValue {
-						continue
-					}
-
+				if boolFlags[flagName] && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 					value := args[i+1]
 
 					modifiedValue, err := modFunc(flagName, nil, &value)
@@ -251,14 +222,9 @@ func preprocessArgs(args []string, boolFlags map[string]bool, modFunc ArgumentMo
 					if modifiedValue != nil {
 						result = append(result, arg, *modifiedValue)
 						i++ // Skip the next arg since we consumed it
-						modified = true
 
-						break
+						continue
 					}
-				}
-
-				if modified {
-					continue
 				}
 			}
 		}

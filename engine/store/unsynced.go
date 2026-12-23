@@ -77,6 +77,10 @@ func recoverUnsynced(root, boot string, now time.Time) (int, error) {
 		return 0, nil
 	}
 
+	// What an earlier recovery could only move aside. Best effort: it is out
+	// of the store either way, and only costs its disk.
+	_ = os.RemoveAll(filepath.Join(root, tornName))
+
 	dropped := 0
 
 	if found {
@@ -103,7 +107,16 @@ func syncedAt(root, boot string, began time.Time) error {
 	return writeUnsynced(root, unsyncedMark{Boot: boot, Since: since})
 }
 
+// tornName is where a layer that could not be removed is moved, out of
+// `layers/`, so it is never served. The next recovery removes it.
+const tornName = "torn"
+
 // dropChangedSince removes every layer whose directory changed at or after t.
+//
+// **Every one, past any that resists.** Stopping at the first failure left the
+// rest unchecked - each possibly torn and each still served. A layer that
+// cannot be removed is moved aside instead, which needs only its name; only a
+// layer that can be neither is an error, and the errors are reported together.
 func dropChangedSince(root string, t time.Time) (int, error) {
 	dir := filepath.Join(root, "layers")
 
@@ -118,6 +131,8 @@ func dropChangedSince(root string, t time.Time) (int, error) {
 
 	dropped := 0
 
+	var errs []error
+
 	for _, e := range entries {
 		p := filepath.Join(dir, e.Name())
 
@@ -128,15 +143,39 @@ func dropChangedSince(root string, t time.Time) (int, error) {
 			continue
 		}
 
-		err := os.RemoveAll(p)
-		if err != nil {
-			return dropped, fmt.Errorf("drop %s, written since the last sync before a crash: %w", p, err)
+		if err := dropLayer(root, p); err != nil {
+			errs = append(errs, err)
+
+			continue
 		}
 
 		dropped++
 	}
 
-	return dropped, nil
+	return dropped, errors.Join(errs...)
+}
+
+// dropLayer removes one layer, or failing that moves it under tornName.
+func dropLayer(root, p string) error {
+	removeErr := os.RemoveAll(p)
+	if removeErr == nil {
+		return nil
+	}
+
+	aside := filepath.Join(root, tornName)
+
+	err := os.MkdirAll(aside, 0o750)
+	if err == nil {
+		err = os.Rename(p, filepath.Join(aside, filepath.Base(p)))
+	}
+
+	if err != nil {
+		return fmt.Errorf("drop %s, written since the last sync before a crash: %w"+
+			"\n  and it could not be moved aside either (%v), so it may be served torn"+
+			"\n  remove it by hand", p, removeErr, err)
+	}
+
+	return nil
 }
 
 func readUnsynced(root string) (unsyncedMark, bool, error) {

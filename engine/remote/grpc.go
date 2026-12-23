@@ -273,7 +273,7 @@ func (s *Service) batchUpdateBlobs(_ context.Context, in []byte) ([]byte, error)
 	for _, u := range ups {
 		r := layer.Accepted{Digest: u.Digest}
 
-		if err := s.Cache.Store.Accept(u.Digest, u.Data); err != nil {
+		if err := s.Cache.Store.AcceptDurably(u.Digest, u.Data); err != nil {
 			r.Code, r.Message = layer.StatusInvalidArgument, err.Error()
 		}
 

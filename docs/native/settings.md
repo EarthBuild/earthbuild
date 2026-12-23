@@ -654,6 +654,11 @@ about the host. Three things keep it in bounds without anybody running a command
 On macOS, the most a VM sandbox's store disk may hold. Default: a quarter of the host's disk, at most 200G.
 Accepts the sizes `EARTH_STORE_FREE` does; `0` is no ceiling.
 
+Whatever is asked, `0` included, the ceiling is never above what the host's disk can give: what the
+store holds now plus the host's free space above its reserve. A lowered ceiling is said in one line
+at sandbox start. A larger setting once let the sparse image fill the host's disk, and the sandbox
+stopped mid-build.
+
 **A store is a cache, and past a point it keeps layers worth less than the disk they hold.** Without
 a ceiling the store grew to its image's 504G while the host had room, and gave it back only once the
 host ran short. Measured on the disk, so cache mounts sharing it count: the figure is the size the

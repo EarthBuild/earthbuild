@@ -38,7 +38,7 @@ func (d DirStore) NoteNodes(t layer.Tree) error {
 			continue // named by its bytes, so what is there is what would go
 		}
 
-		if err := writeNode(p, b); err != nil {
+		if err := writeNode(p, b, false); err != nil {
 			return err
 		}
 	}
@@ -52,13 +52,19 @@ func (d DirStore) NoteNodes(t layer.Tree) error {
 // and the whole contract here is that the bytes at a name hash to it - so a
 // reader finding a truncated file would reject a node the store does in fact
 // have, and keep rejecting it.
-func writeNode(at string, b []byte) error {
+//
+// durable syncs the bytes before the rename; the caller syncs the directory.
+func writeNode(at string, b []byte, durable bool) error {
 	tmp, err := os.CreateTemp(filepath.Dir(at), ".node-*")
 	if err != nil {
 		return fmt.Errorf("stage node beside %s: %w", at, err)
 	}
 
 	_, err = tmp.Write(b)
+	if err == nil && durable {
+		err = syncFile(tmp)
+	}
+
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
 	}
@@ -171,8 +177,53 @@ func (d DirStore) Accept(id ir.NodeID, b []byte) error {
 		return nil
 	}
 
-	return writeNode(p, b)
+	return writeNode(p, b, false)
 }
+
+// AcceptDurably is Accept for a blob a client will be told is kept, and so
+// never sends again: it is on disk before this returns.
+//
+// **Because a client's record outlives a crash and the page cache does not.**
+// buck2 remembers what the server has and does not ask again; after a sandbox
+// stopped with uploads unsynced, the next boot found them torn and removed them,
+// and buck2 kept sending actions over input roots this store no longer had - it
+// does not retry on a missing input. Step uppers stay volatile (see
+// unsyncedName): a layer the store made can be made again, an upload cannot.
+//
+// A node already held is written again rather than trusted: the write that put
+// it there was not synced, and after a crash it may be torn. A client sends only
+// what FindMissingBlobs named, so this is rare.
+func (d DirStore) AcceptDurably(id ir.NodeID, b []byte) error {
+	if got := ir.DigestOf(b); got != id {
+		return d.Accept(id, b) // the same refusal, in one place
+	}
+
+	at := filepath.Join(string(d), "nodes")
+	if err := os.MkdirAll(at, 0o750); err != nil {
+		return fmt.Errorf("make %s: %w", at, err)
+	}
+
+	err := writeNode(NodePath(string(d), id), b, true)
+	if err != nil {
+		return err
+	}
+
+	dir, err := os.Open(at) //nolint:gosec // the store's own directory
+	if err != nil {
+		return fmt.Errorf("open %s to sync it: %w", at, err)
+	}
+
+	defer func() { _ = dir.Close() }()
+
+	if err := syncFile(dir); err != nil {
+		return fmt.Errorf("sync %s, so the upload of %s survives a crash: %w", at, id, err)
+	}
+
+	return nil
+}
+
+// syncFile is a seam for the tests that a durable write syncs what it must.
+var syncFile = (*os.File).Sync
 
 // isEmptyBlob reports whether a digest names no bytes at all.
 //

@@ -145,7 +145,7 @@ func (s *Service) writeBlob(_ any, stream grpc.ServerStream) error {
 			"%s was sent as %d bytes and %d arrived", id, size, len(blob))
 	}
 
-	if err := s.Cache.Store.Accept(id, blob); err != nil {
+	if err := s.Cache.Store.AcceptDurably(id, blob); err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
 

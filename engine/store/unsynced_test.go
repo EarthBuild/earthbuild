@@ -147,3 +147,84 @@ func TestACleanStopDropsNothingOnTheNextBoot(t *testing.T) {
 		t.Errorf("a cleanly stopped store dropped %d layers (%v)", dropped, err)
 	}
 }
+
+// A layer that cannot be removed does not stop the drop, and is moved out of
+// the store so it is never served.
+//
+// **Found on a real crash**: `os.RemoveAll` failed with ENOTEMPTY on a
+// buck-out directory inside one layer, the drop returned, and every layer after
+// it was left unchecked - each possibly torn, each still served.
+func TestACrashDropsEveryTornLayerPastOneThatResists(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root removes a read-only directory anyway, so no layer resists")
+	}
+
+	root := t.TempDir()
+
+	_, err := recoverUnsynced(root, "boot-a", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(2 * sinceMargin)
+
+	before := placedLayer(t, root, ir.NodeID{2})
+	stuck := placedLayer(t, root, ir.NodeID{3})
+	after := placedLayer(t, root, ir.NodeID{4})
+
+	locked := filepath.Join(stuck, "ro")
+	if err := os.MkdirAll(filepath.Join(locked, "d"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(root, func(p string, d os.DirEntry, _ error) error {
+			if d != nil && d.IsDir() {
+				_ = os.Chmod(p, 0o700)
+			}
+
+			return nil
+		})
+	})
+
+	dropped, err := recoverUnsynced(root, "boot-b", time.Now())
+	if err != nil {
+		t.Errorf("a layer that could be moved out was reported as a failure: %v", err)
+	}
+
+	for _, p := range []string{before, stuck, after} {
+		if exists(p) {
+			t.Errorf("%s is still in the store after a crash: it may be torn", p)
+		}
+	}
+
+	if dropped != 3 {
+		t.Errorf("dropped %d layers, want 3", dropped)
+	}
+}
+
+// What a previous recovery could only move aside is gone by the next one.
+func TestTheNextRecoveryEmptiesWhatWasMovedAside(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	aside := filepath.Join(root, tornName, "old")
+
+	if err := os.MkdirAll(aside, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := recoverUnsynced(root, "boot-a", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	if exists(aside) {
+		t.Error("a layer moved aside by an earlier recovery is still on disk")
+	}
+}

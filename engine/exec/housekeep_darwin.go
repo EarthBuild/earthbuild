@@ -3,6 +3,7 @@
 package exec
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	osexec "os/exec"
@@ -267,9 +268,57 @@ func hostShortSetting() string {
 	return strconv.FormatUint(HostShortfall(hostDisk()), 10)
 }
 
-// storeMaxSetting is EnvStoreMax's value for this host.
-func storeMaxSetting() string {
-	_, size := hostDisk()
+// storeMaxSetting is EnvStoreMax's value for this host, said in one line when
+// the disk cannot give what was asked.
+func storeMaxSetting(name string) string {
+	avail, size := hostDisk()
+	reserve := hostReserve(size)
+	free := avail - min(avail, reserve)
 
-	return storeCeiling(guest.StoreInVM(), os.Getenv(guestd.EnvStoreMax), size)
+	r := unmeasured
+	held, known := volumeHeld(name)
+
+	if known {
+		r = storeRoom(held, avail, size)
+	}
+
+	asked := os.Getenv(guestd.EnvStoreMax)
+
+	ceiling, lowered := storeCeiling(guest.StoreInVM(), asked, size, r)
+	if lowered {
+		switch asked {
+		case "":
+			asked = "the default"
+		case "0":
+			asked = "none"
+		}
+
+		fmt.Fprintf(os.Stderr, "the store's ceiling is %dG, not %s: the store holds %dG"+
+			" and the host's disk has %dG free above its %dG reserve\n",
+			r.at>>30, asked, held>>30, free>>30, reserve>>30)
+	}
+
+	return ceiling
+}
+
+// volumeHeld is the host disk a volume holds, and whether that is known. A
+// volume not made yet holds nothing; one that cannot be read is unknown.
+func volumeHeld(name string) (uint64, bool) {
+	img := volumeImage(name)
+	if img == "" {
+		return 0, false
+	}
+
+	var st unix.Stat_t
+
+	err := unix.Stat(img, &st)
+	if errors.Is(err, unix.ENOENT) {
+		return 0, true
+	}
+
+	if err != nil {
+		return 0, false
+	}
+
+	return uint64(st.Blocks) * 512, true //nolint:gosec // a block count is never negative
 }

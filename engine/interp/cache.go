@@ -2,6 +2,8 @@ package interp
 
 import (
 	"fmt"
+	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -589,6 +591,73 @@ func (p *Plan) gitCloneNode(c earthfile.Command, prev *ir.Node, rs *state) (*ir.
 		Sources: []*ir.Node{src},
 		Meta:    ir.Meta{Source: where, Description: "GIT CLONE " + url + " " + dest},
 	}, nil
+}
+
+// gitAddNode plans a Dockerfile's git ADD without `--keep-git-dir=true`: the
+// checkout GIT CLONE makes, copied in one top-level entry at a time so that
+// `.git` is left out.
+//
+// **Per entry, because a copy has no exclusions.** A context node is a path
+// and its digest, and the guest copies the path whole; leaving `.git` out of
+// one copy would need an exclusion both the digest and the copy honour. Each
+// entry is keyed on its own content, as any context file is, so a commit that
+// changes one directory re-copies that one.
+func (p *Plan) gitAddNode(c earthfile.Command, prev *ir.Node, rs *state) (*ir.Node, error) {
+	where := loc(c.SourceLocation)
+
+	var opts cmdopts.GitClone
+
+	rest, err := flagutil.ParseArgsCleaned("ADD", &opts, c.Args)
+	if err != nil || len(rest) != 2 {
+		// gitAddCommand wrote these; anything else is a caller that skipped it.
+		return nil, fmt.Errorf("ADD at %s: expected a repository and a destination, found %q (%v)",
+			where, c.Args, err)
+	}
+
+	url, dest := rest[0], rest[1]
+
+	if p.opt.gitClone == nil {
+		return nil, fmt.Errorf(
+			"ADD %s (%s) needs somewhere to check the repository out: %w"+
+				"\n  this caller resolves plans without fetching anything",
+			url, where, ErrNoRunner)
+	}
+
+	dir, err := p.opt.gitClone(url, opts.Branch)
+	if err != nil {
+		return nil, fmt.Errorf("ADD %s (%s): %w", url, where, err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("ADD %s (%s): read the checkout: %w", url, where, err)
+	}
+
+	for _, e := range entries { // sorted by name, so the chain is the same every time
+		if e.Name() == ".git" {
+			continue
+		}
+
+		src, err := resolveContext("ADD", dir, e.Name(), where, p.opt.stubContext)
+		if err != nil {
+			return nil, err
+		}
+
+		src.Meta.Description = "ADD " + url + " " + e.Name()
+
+		prev = &ir.Node{
+			Platform: platformOf(rs.platform),
+			Op: ir.Op{
+				Kind: ir.OpFile, Args: []string{e.Name(), resolveDest(path.Join(dest, e.Name()), rs.dir)},
+				Dir: rs.dir, User: rs.user,
+			},
+			Inputs:  []*ir.Node{prev},
+			Sources: []*ir.Node{src},
+			Meta:    ir.Meta{Source: where, Description: "ADD " + url + " " + path.Join(dest, e.Name())},
+		}
+	}
+
+	return prev, nil
 }
 
 // urlAddNode plans a Dockerfile's `ADD <url>...`: each URL downloaded now, and

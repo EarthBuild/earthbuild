@@ -66,6 +66,9 @@ type Options struct {
 	Platform string
 	// Out receives progress. Diagnostics go to the returned error, not here.
 	Out io.Writer
+	// Color paints each step's prefix in Out. The caller decides, because only
+	// it knows what Out is attached to and what the user asked for.
+	Color bool
 	// Args are build argument values, overriding the Earthfile's defaults.
 	Args map[string]string
 	// Secrets are credentials a step may mount, by name.
@@ -666,7 +669,7 @@ func runPlan(
 	// Printed as it happens. A build that goes quiet for four minutes and then
 	// prints everything is indistinguishable from one that has hung.
 	e.Progress = func(step, line string, raw bool) {
-		fmt.Fprint(o.Out, progressLine(step, line, raw))
+		fmt.Fprint(o.Out, progressLine(step, line, raw, o.Color))
 	}
 
 	sb := e.Sandbox()

@@ -266,6 +266,7 @@ func TestEveryOptionIsAccountedFor(t *testing.T) {
 		checkInputs:     "c",
 		autoSkip:        true,
 		autoSkipDB:      "db",
+		colour:          true,
 	}
 
 	inv := reflect.ValueOf(in)
@@ -297,5 +298,22 @@ func TestEveryOptionIsAccountedFor(t *testing.T) {
 		t.Errorf("cli.Options.%s is never set by nativeOptions"+
 			"\n  every field of nativeInput was filled, so this one cannot be reached from the"+
 			"\n  command line at all - wire it, or add it to `excused` with why not", name)
+	}
+}
+
+// Colour reaches the native engine, and so does its absence.
+//
+// The decision is earth's, already made: `color.NoColor` folds in NO_COLOR,
+// FORCE_COLOR, TERM=dumb and whether stdout is a terminal. The engine is told
+// the answer rather than asking again, so the two cannot disagree.
+func TestColourReachesTheNativeEngine(t *testing.T) {
+	t.Parallel()
+
+	for _, on := range []bool{false, true} {
+		got := nativeOptions(nativeInput{dir: ".", target: "+x", colour: on})
+
+		if got.Color != on {
+			t.Errorf("colour %v arrived as %v", on, got.Color)
+		}
 	}
 }

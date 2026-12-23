@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fatih/color"
 	"github.com/joho/godotenv"
 	"github.com/urfave/cli/v3"
 
@@ -155,6 +156,7 @@ func (b *Build) nativeOptionsFor(
 		secrets:         secrets,
 		allowPrivileged: b.cli.Flags().AllowPrivileged,
 		noCache:         b.cli.Flags().NoCache,
+		colour:          !color.NoColor,
 		push:            b.cli.Flags().Push,
 		strict:          b.cli.Flags().Strict || b.cli.Flags().CI,
 		noOutput:        b.cli.Flags().NoOutput,
@@ -201,6 +203,10 @@ type nativeInput struct {
 	// Both plan and run nothing.
 	emitInputs  string
 	checkInputs string
+	// colour is whether stdout gets coloured prefixes: `color.NoColor` as
+	// earth's main left it, which already folds in NO_COLOR, FORCE_COLOR,
+	// TERM=dumb and whether stdout is a terminal.
+	colour bool
 }
 
 // nativeOptions is the whole of the translation, in one place that can be read.
@@ -227,6 +233,7 @@ func nativeOptions(in nativeInput) enginecli.Options {
 		EmitInputs:      in.emitInputs,
 		CheckInputs:     in.checkInputs,
 		Out:             os.Stdout,
+		Color:           in.colour,
 	}
 }
 

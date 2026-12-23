@@ -69,6 +69,9 @@ type Options struct {
 	// Color paints each step's prefix in Out. The caller decides, because only
 	// it knows what Out is attached to and what the user asked for.
 	Color bool
+	// Verbose lists every step in the table after a build, including the
+	// context entries the cache served. See stepTable.
+	Verbose bool
 	// Args are build argument values, overriding the Earthfile's defaults.
 	Args map[string]string
 	// Secrets are credentials a step may mount, by name.
@@ -908,12 +911,7 @@ func runPlan(
 		return nil, nil, runErr
 	}
 
-	for _, r := range rec.Steps {
-		// Ten wide because "uncaptured" is ten: an outcome column narrower than
-		// its widest outcome shunts the description out of line on exactly the
-		// steps whose outcome most needs reading.
-		fmt.Fprint(o.Out, stepRow(r.Meta.Source, r.Outcome.String(), r.Meta.Description))
-	}
+	fmt.Fprint(o.Out, stepTable(rec.Steps, o.Verbose))
 
 	// After the steps, because these are about the build as a whole and belong
 	// where a reader has finished reading the per-step lines.

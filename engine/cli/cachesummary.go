@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/EarthBuild/earthbuild/engine/core"
+	"github.com/EarthBuild/earthbuild/engine/ir"
 
 	"github.com/dustin/go-humanize"
 )
@@ -40,6 +41,26 @@ import (
 // whose outcome most needs reading.
 func stepRow(source, outcome, desc string) string {
 	return fmt.Sprintf("  %-14s %-10s %s\n", source, outcome, desc)
+}
+
+// stepTable is the per-step table printed after a build.
+//
+// **A served context entry is listed only when verbose.** `COPY . .` makes one
+// context step per top-level entry, so a warm build of a repository printed a
+// screen of `L1 hit context <name>` rows saying nothing changed. A context
+// entry that missed stays: a changed file is why the build reran.
+func stepTable(steps []core.StepRecord, verbose bool) string {
+	var b strings.Builder
+
+	for _, r := range steps {
+		if !verbose && r.Kind == ir.OpLocal && r.Outcome.Served() {
+			continue
+		}
+
+		b.WriteString(stepRow(r.Meta.Source, r.Outcome.String(), r.Meta.Description))
+	}
+
+	return b.String()
 }
 
 func cacheSummary(s core.Stats) string {

@@ -31,7 +31,7 @@ require (
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/sirupsen/logrus v1.10.2
 	github.com/stretchr/testify v1.12.1
-	github.com/tonistiigi/fsutil v0.0.0-20250410151801-5b74a7ad7583
+	github.com/tonistiigi/fsutil v0.0.0-20250417144416-3f76f8130144
 	github.com/urfave/cli/v3 v3.16.1
 	go.etcd.io/bbolt v1.5.1
 	go.opentelemetry.io/contrib/exporters/autoexport v0.73.0
@@ -148,4 +148,4 @@ require (
 	howett.net/plist v1.0.1 // indirect
 )
 
-replace github.com/moby/buildkit => github.com/EarthBuild/buildkit v0.0.0-20261223132058-bc5f9ace9252
+replace github.com/moby/buildkit => github.com/EarthBuild/buildkit v0.0.0-20261223163509-2213ae7c1f8d

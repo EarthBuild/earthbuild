@@ -650,7 +650,7 @@ func (a *Apple) Start(ctx context.Context) (Conn, error) {
 		"-e", guestd.EnvHostShort + "=" + hostShortSetting(),
 		// And a ceiling on it: a quarter of the host's disk, at most 200G, or
 		// the operator's EARTH_STORE_MAX.
-		"-e", guestd.EnvStoreMax + "=" + storeMaxSetting(),
+		"-e", guestd.EnvStoreMax + "=" + storeMaxSetting(a.name),
 		// **Four settings the operator can set and this backend was not
 		// carrying.** Documented in docs/native/settings.md, read by the guest,
 		// and silently ignored here - which is the shape E555 had for EnvIdle

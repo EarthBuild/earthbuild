@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -235,7 +236,7 @@ func TestStoreCeiling(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if got := storeCeiling(true, c.setting, c.size); got != c.want {
+		if got, _ := storeCeiling(true, c.setting, c.size, unmeasured); got != c.want {
 			t.Errorf("%s: storeCeiling(%q, %d) = %s, wanted %s", c.name, c.setting, c.size, got, c.want)
 		}
 	}
@@ -251,8 +252,68 @@ func TestASharedStoreIsNotCapped(t *testing.T) {
 	t.Parallel()
 
 	for _, setting := range []string{"", "50G"} {
-		if got := storeCeiling(false, setting, 3700<<30); got != "0" {
+		if got, _ := storeCeiling(false, setting, 3700<<30, room{at: 1 << 30, measured: true}); got != "0" {
 			t.Errorf("a store on the host's disk got ceiling %s with setting %q, wanted 0", got, setting)
 		}
+	}
+}
+
+// A ceiling the host's disk cannot reach is lowered to what it can.
+//
+// **Found the hard way**: `EARTH_STORE_MAX=450G` on a disk with less than that
+// free let the store's sparse image grow until the host's disk was full, and
+// the sandbox stopped mid-build - tearing what it had not synced.
+func TestStoreCeilingIsWhatTheDiskCanGive(t *testing.T) {
+	t.Parallel()
+
+	const g = 1 << 30
+
+	cases := []struct {
+		name    string
+		setting string
+		room    room
+		want    uint64
+		lowered bool
+	}{
+		{"operator's size above the room", "450G", room{100 * g, true}, 100 * g, true},
+		{"the default above the room", "", room{50 * g, true}, 50 * g, true},
+		{"no ceiling on a disk with an end", "0", room{50 * g, true}, 50 * g, true},
+		{"room enough", "50G", room{100 * g, true}, 50 * g, false},
+		{"unmeasured room is not a guess", "450G", unmeasured, 450 * g, false},
+	}
+
+	for _, c := range cases {
+		got, lowered := storeCeiling(true, c.setting, 3700*g, c.room)
+		if got != strconv.FormatUint(c.want, 10) || lowered != c.lowered {
+			t.Errorf("%s: storeCeiling(%q, %+v) = %s, %v; want %d, %v",
+				c.name, c.setting, c.room, got, lowered, c.want, c.lowered)
+		}
+	}
+}
+
+// The room is what the store holds now plus what the host has free above its
+// reserve: the image can grow by that much and no more.
+func TestStoreRoom(t *testing.T) {
+	t.Parallel()
+
+	const g = 1 << 30
+
+	cases := []struct {
+		name                    string
+		held, avail, size, want uint64
+	}{
+		{"free above the reserve", 30 * g, 300 * g, 1000 * g, 30*g + 250*g},
+		{"free below the reserve", 30 * g, 10 * g, 1000 * g, 30 * g},
+		{"small disk, 20G reserve", 0, 100 * g, 200 * g, 80 * g},
+	}
+
+	for _, c := range cases {
+		if got := storeRoom(c.held, c.avail, c.size); got.at != c.want || !got.measured {
+			t.Errorf("%s: storeRoom = %+v, want %d", c.name, got, c.want)
+		}
+	}
+
+	if got := storeRoom(30*g, 300*g, 0); got.measured {
+		t.Errorf("an unmeasured disk gave a room: %+v", got)
 	}
 }

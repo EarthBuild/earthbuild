@@ -177,7 +177,7 @@ func HostShortfall(avail, size uint64) uint64 {
 		return 0
 	}
 
-	reserve := max(size/20, 20<<30)
+	reserve := hostReserve(size)
 	if avail >= reserve {
 		return 0
 	}
@@ -236,10 +236,33 @@ func trySweepName(dir, name string, take func()) bool {
 	return true
 }
 
+// hostReserve is the free space the host's disk keeps for everything else.
+func hostReserve(size uint64) uint64 { return max(size/20, 20<<30) }
+
+// room is how far the store's disk can grow on the host, if it was measured.
+type room struct {
+	at       uint64
+	measured bool
+}
+
+// unmeasured is a room nobody could measure, which caps nothing.
+var unmeasured = room{}
+
+// storeRoom is what the store's sparse image can hold: what it holds now and
+// what the host has free above its reserve. Unmeasured where the disk was.
+func storeRoom(held, avail, size uint64) room {
+	if size == 0 {
+		return unmeasured
+	}
+
+	return room{at: held + avail - min(avail, hostReserve(size)), measured: true}
+}
+
 // storeCeilingCap is the most the default ceiling ever is.
 const storeCeilingCap = 200 << 30
 
-// storeCeiling is EARTH_STORE_MAX's value for the guest, in bytes.
+// storeCeiling is EARTH_STORE_MAX's value for the guest, in bytes, and whether
+// it was lowered to the room the host's disk has.
 //
 // The operator's size if they gave one, `0` meaning no ceiling; otherwise the
 // smaller of a quarter of the host's disk and 200G. A store is a cache: past
@@ -247,24 +270,34 @@ const storeCeilingCap = 200 << 30
 // default rather than no ceiling, and an unmeasured disk is no ceiling rather
 // than a guess.
 //
+// **Never above the room.** The guest sees only its own sparse image, which
+// grows into the host's disk unasked: `EARTH_STORE_MAX=450G` on a disk with
+// less free filled it, and the sandbox stopped mid-build, tearing what it had
+// not synced. A ceiling the disk cannot reach - none at all included - is
+// lowered to what it can.
+//
 // **Only for a store on its own disk.** The guest caps the filesystem the store
 // is on, and a store shared from the host is on the host's whole disk: 3.0T used
 // read as 2.8T over a 200G ceiling, and the guest collected every layer.
-func storeCeiling(ownDisk bool, setting string, hostSize uint64) string {
+func storeCeiling(ownDisk bool, setting string, hostSize uint64, r room) (string, bool) {
 	if !ownDisk {
-		return "0"
+		return "0", false
 	}
 
-	if setting != "" {
-		n, err := store.ParseSize(setting)
-		if err == nil {
-			return strconv.FormatUint(n, 10)
-		}
+	ceiling := uint64(0)
+
+	n, err := store.ParseSize(setting)
+
+	switch {
+	case setting != "" && err == nil:
+		ceiling = n
+	case hostSize != 0:
+		ceiling = min(hostSize/4, storeCeilingCap)
 	}
 
-	if hostSize == 0 {
-		return "0"
+	if r.measured && (ceiling == 0 || ceiling > r.at) {
+		return strconv.FormatUint(r.at, 10), true
 	}
 
-	return strconv.FormatUint(min(hostSize/4, storeCeilingCap), 10)
+	return strconv.FormatUint(ceiling, 10), false
 }

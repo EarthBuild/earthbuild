@@ -93,5 +93,5 @@ func copyBlob(from, at string, id ir.NodeID) error {
 		return fmt.Errorf("read %s to file it under %s: %w", from, id, err)
 	}
 
-	return writeNode(at, b)
+	return writeNode(at, b, false)
 }

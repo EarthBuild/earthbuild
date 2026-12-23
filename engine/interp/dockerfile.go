@@ -1142,8 +1142,6 @@ func gitAddCommand(v *instructions.AddCommand, ref *gitutil.GitRef,
 	switch {
 	case len(v.SourcePaths) != 1:
 		return refuse("a repository is added as the one source, and this ADD has others beside it")
-	case !v.KeepGitDir:
-		return refuse("without --keep-git-dir=true docker drops .git, and a clone keeps it")
 	case ref.SubDir != "":
 		return refuse("the fragment names the subdirectory " + ref.SubDir + ", and a clone takes the whole repository")
 	case v.Chown != "" || v.Chmod != "":
@@ -1159,8 +1157,17 @@ func gitAddCommand(v *instructions.AddCommand, ref *gitutil.GitRef,
 		args = append([]string{"--branch", ref.Commit}, args...)
 	}
 
+	if !v.KeepGitDir {
+		return earthfile.Command{Name: gitAdd, Args: args, SourceLocation: loc}, nil
+	}
+
 	return earthfile.Command{Name: earthfile.CmdGitClone, Args: args, SourceLocation: loc}, nil
 }
+
+// gitAdd is a Dockerfile's git ADD without `--keep-git-dir=true`: the checkout
+// with `.git` left out, as docker makes it. Spelt, like urlAdd, so that no
+// Earthfile can name it; it takes GIT CLONE's arguments.
+const gitAdd earthfile.Cmd = "ADD <git>"
 
 // archiveLike reports whether a name is one docker would unpack.
 //

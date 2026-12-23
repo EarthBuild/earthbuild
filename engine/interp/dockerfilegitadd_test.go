@@ -1,6 +1,7 @@
 package interp_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,7 +73,6 @@ func TestADockerfileGitAddIsRefusedWhereItIsNotAClone(t *testing.T) {
 	for _, tc := range []struct {
 		name, line, says string
 	}{
-		{"drops .git", `ADD https://github.com/o/r.git#v1 /r`, "keep-git-dir"},
 		{"a subdirectory", `ADD --keep-git-dir=true https://github.com/o/r.git#v1:sub /r`, "sub"},
 		{"owned", `ADD --keep-git-dir=true --chown=1:1 https://github.com/o/r.git#v1 /r`, "chown"},
 		{"checked", `ADD --keep-git-dir=true --checksum=sha256:00 https://github.com/o/r.git#v1 /r`, "checksum"},
@@ -96,5 +96,56 @@ main:
 				t.Errorf("the refusal does not name %q:\n%v", tc.says, err)
 			}
 		})
+	}
+}
+
+// Without `--keep-git-dir=true`, a git ADD is the checkout with `.git` left
+// out, which is what docker makes of it - and docker's default.
+//
+// **Refused until now**, so any Dockerfile using the plain form stopped
+// planning. Each top-level entry but `.git` is copied in, keyed on its content
+// as a clone is, and the files land where docker puts them.
+func TestADockerfileGitAddWithoutKeepGitDirLeavesGitOut(t *testing.T) {
+	t.Parallel()
+
+	c := &cloner{dir: ctxWith(t, map[string]string{
+		"README.md":   "runc\n",
+		"src/main.go": "package main\n",
+		".git/HEAD":   "ref: refs/heads/main\n",
+	})}
+
+	dir := withDockerfile(t, "Dockerfile", `FROM alpine:3.22
+WORKDIR /src
+ADD https://github.com/opencontainers/runc.git#v1.1.14 runc
+`)
+
+	p, err := interp.Build(versioned+`
+main:
+    FROM DOCKERFILE .
+`, testMain, interp.WithContext(dir), interp.WithGitClone(c.clone))
+	if err != nil {
+		t.Fatalf("a git ADD without --keep-git-dir was refused: %v", err)
+	}
+
+	var landed []string
+
+	for _, n := range p.Graph.Nodes() {
+		if n.Op.Kind != ir.OpFile {
+			continue
+		}
+
+		for _, src := range n.Sources {
+			if src.Op.Kind == ir.OpLocal && len(src.Op.Args) > 0 && src.Op.Args[0] == ".git" {
+				t.Errorf("%s copied .git, which docker leaves out", n.Meta.Description)
+			}
+		}
+
+		landed = append(landed, n.Op.Args[len(n.Op.Args)-1])
+	}
+
+	slices.Sort(landed)
+
+	if want := []string{"/src/runc/README.md", "/src/runc/src"}; !slices.Equal(landed, want) {
+		t.Errorf("landed at %q, want %q:\n%s", landed, want, describe(p.Graph.Nodes()))
 	}
 }

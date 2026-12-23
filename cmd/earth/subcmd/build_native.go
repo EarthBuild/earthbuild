@@ -157,6 +157,7 @@ func (b *Build) nativeOptionsFor(
 		allowPrivileged: b.cli.Flags().AllowPrivileged,
 		noCache:         b.cli.Flags().NoCache,
 		colour:          !color.NoColor,
+		verbose:         b.cli.Flags().Verbose,
 		push:            b.cli.Flags().Push,
 		strict:          b.cli.Flags().Strict || b.cli.Flags().CI,
 		noOutput:        b.cli.Flags().NoOutput,
@@ -207,6 +208,8 @@ type nativeInput struct {
 	// earth's main left it, which already folds in NO_COLOR, FORCE_COLOR,
 	// TERM=dumb and whether stdout is a terminal.
 	colour bool
+	// verbose is --verbose: list every step after the build.
+	verbose bool
 }
 
 // nativeOptions is the whole of the translation, in one place that can be read.
@@ -234,6 +237,7 @@ func nativeOptions(in nativeInput) enginecli.Options {
 		CheckInputs:     in.checkInputs,
 		Out:             os.Stdout,
 		Color:           in.colour,
+		Verbose:         in.verbose,
 	}
 }
 

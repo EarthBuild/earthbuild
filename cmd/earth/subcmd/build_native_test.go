@@ -267,6 +267,7 @@ func TestEveryOptionIsAccountedFor(t *testing.T) {
 		autoSkip:        true,
 		autoSkipDB:      "db",
 		colour:          true,
+		verbose:         true,
 	}
 
 	inv := reflect.ValueOf(in)
@@ -314,6 +315,19 @@ func TestColourReachesTheNativeEngine(t *testing.T) {
 
 		if got.Color != on {
 			t.Errorf("colour %v arrived as %v", on, got.Color)
+		}
+	}
+}
+
+// --verbose reaches the native engine, which lists every step only when asked.
+func TestVerboseReachesTheNativeEngine(t *testing.T) {
+	t.Parallel()
+
+	for _, on := range []bool{false, true} {
+		got := nativeOptions(nativeInput{dir: ".", target: "+x", verbose: on})
+
+		if got.Verbose != on {
+			t.Errorf("--verbose %v arrived as %v", on, got.Verbose)
 		}
 	}
 }

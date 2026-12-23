@@ -155,9 +155,12 @@ func dropChangedSince(root string, t time.Time) (int, error) {
 	return dropped, errors.Join(errs...)
 }
 
+// removeAll is a seam for the test of a layer that resists removal.
+var removeAll = os.RemoveAll
+
 // dropLayer removes one layer, or failing that moves it under tornName.
 func dropLayer(root, p string) error {
-	removeErr := os.RemoveAll(p)
+	removeErr := removeAll(p)
 	if removeErr == nil {
 		return nil
 	}

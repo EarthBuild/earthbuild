@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -154,13 +155,10 @@ func TestACleanStopDropsNothingOnTheNextBoot(t *testing.T) {
 // **Found on a real crash**: `os.RemoveAll` failed with ENOTEMPTY on a
 // buck-out directory inside one layer, the drop returned, and every layer after
 // it was left unchecked - each possibly torn, each still served.
+//
+// The failure is injected: as root, which CI is, no permission makes
+// RemoveAll fail. Not parallel: it swaps the package's removal seam.
 func TestACrashDropsEveryTornLayerPastOneThatResists(t *testing.T) {
-	t.Parallel()
-
-	if os.Geteuid() == 0 {
-		t.Skip("root removes a read-only directory anyway, so no layer resists")
-	}
-
 	root := t.TempDir()
 
 	_, err := recoverUnsynced(root, "boot-a", time.Now())
@@ -174,24 +172,16 @@ func TestACrashDropsEveryTornLayerPastOneThatResists(t *testing.T) {
 	stuck := placedLayer(t, root, ir.NodeID{3})
 	after := placedLayer(t, root, ir.NodeID{4})
 
-	locked := filepath.Join(stuck, "ro")
-	if err := os.MkdirAll(filepath.Join(locked, "d"), 0o750); err != nil {
-		t.Fatal(err)
+	was := removeAll
+	removeAll = func(p string) error {
+		if p == stuck {
+			return &os.PathError{Op: "unlinkat", Path: p + "/out", Err: syscall.ENOTEMPTY}
+		}
+
+		return was(p)
 	}
 
-	if err := os.Chmod(locked, 0o500); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_ = filepath.WalkDir(root, func(p string, d os.DirEntry, _ error) error {
-			if d != nil && d.IsDir() {
-				_ = os.Chmod(p, 0o700)
-			}
-
-			return nil
-		})
-	})
+	t.Cleanup(func() { removeAll = was })
 
 	dropped, err := recoverUnsynced(root, "boot-b", time.Now())
 	if err != nil {

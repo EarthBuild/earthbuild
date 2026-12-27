@@ -200,15 +200,34 @@ type Record struct {
 // change it did not make.
 const LayerRule = 2
 
-// find returns the record for a step position, if present.
-func (r *Record) find(ident string) (StepRecord, bool) {
-	for _, s := range r.Steps {
-		if s.Ident == ident {
-			return s, true
-		}
+// position is a step's place in a build: its identity, and which of the steps
+// sharing that identity it is.
+//
+// **The ordinal is not optional.** An identity is a source line, and one line
+// can make many steps - `COPY . ./` makes a context step and a copy per
+// top-level entry. Matched on the line alone, every one of them was compared
+// with the first step on that line in the other build, so two identical builds
+// reported "the command changed" where nothing had. Steps are in traversal
+// order in both records, so the k-th step on a line pairs with the k-th.
+type position struct {
+	ident string
+	nth   int
+}
+
+// positions gives each step's position, in step order, and the steps by
+// position.
+func (r *Record) positions() ([]position, map[position]StepRecord) {
+	order := make([]position, len(r.Steps))
+	at := make(map[position]StepRecord, len(r.Steps))
+	seen := map[string]int{}
+
+	for i, s := range r.Steps {
+		p := position{s.Ident, seen[s.Ident]}
+		seen[s.Ident]++
+		order[i], at[p] = p, s
 	}
 
-	return StepRecord{}, false
+	return order, at
 }
 
 // Cause classifies why two builds diverged at a step.
@@ -298,8 +317,11 @@ func (d Divergence) String() string {
 // where `git bisect` costs a build per probe - and it names the *step*, which is
 // usually the more useful answer than the commit.
 func Diverge(a, b *Record) Divergence {
-	for _, sa := range a.Steps {
-		sb, ok := b.find(sa.Ident)
+	aOrder, aAt := a.positions()
+	bOrder, bAt := b.positions()
+
+	for i, sa := range a.Steps {
+		sb, ok := bAt[aOrder[i]]
 		if !ok {
 			return Divergence{Cause: CauseGraphShape, Step: sa.Node, Meta: sa.Meta, A: sa}
 		}
@@ -349,8 +371,8 @@ func Diverge(a, b *Record) Divergence {
 	}
 
 	// A is a prefix of B, or they agree everywhere A has steps.
-	for _, sb := range b.Steps {
-		if _, ok := a.find(sb.Ident); !ok {
+	for i, sb := range b.Steps {
+		if _, ok := aAt[bOrder[i]]; !ok {
 			return Divergence{Cause: CauseGraphShape, Step: sb.Node, Meta: sb.Meta, A: sb}
 		}
 	}

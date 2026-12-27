@@ -168,14 +168,17 @@ func suspicion(p string) string {
 // switched on. If the number is small, that is an argument against building it,
 // which is the point of measuring rather than assuming.
 func Counterfactual(prev, cur *Record) (wouldHaveHit, missed int) {
-	for _, c := range cur.Steps {
+	curOrder, _ := cur.positions()
+	_, prevAt := prev.positions()
+
+	for i, c := range cur.Steps {
 		if c.Outcome != OutcomeMiss || !c.Observed {
 			continue
 		}
 
 		missed++
 
-		p, ok := prev.find(c.Ident)
+		p, ok := prevAt[curOrder[i]]
 		if !ok || !p.Observed {
 			continue
 		}

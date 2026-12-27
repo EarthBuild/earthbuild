@@ -156,7 +156,7 @@ func syncDockerKey(cfg *configfile.ConfigFile) {
 }
 
 // NewDocker returns buildkit's docker auth provider for cfg. Cached
-// credentials are re-read after 10 minutes (buildkit default ExpireCachedAuth).
+// credentials are re-read after 4m50s (buildkit default ExpireCachedAuth).
 func NewDocker(cfg *configfile.ConfigFile) session.Attachable {
 	return authprovider.NewDockerAuthProvider(authprovider.DockerAuthProviderConfig{ConfigFile: cfg})
 }

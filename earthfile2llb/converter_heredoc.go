@@ -400,6 +400,15 @@ func isBareRunHeredocArg(args []string, h RunHeredoc) bool {
 	return ok && decl.Name == h.Name && decl.Chomp == h.Chomp
 }
 
+// setupHeredocRun lowers RUN heredoc commands through three paths:
+//  1. Bare RUN <<EOF without a shebang or --entrypoint (and <= 32 KiB post-escape,
+//     with no NUL bytes) runs inline via /bin/sh -c, ignoring delimiter quoting.
+//  2. Bare RUN <<EOF with a shebang (#!) or --entrypoint, or any script exceeding
+//     32 KiB post-escape or containing NUL bytes, mounts an executable script
+//     (/dev/pipes/earth-heredoc-script in containers, or a temp file in LOCALLY targets).
+//  3. Complex RUN commands (custom interpreter, multiple heredocs, or redirections)
+//     are reconstituted verbatim with terminators for /bin/sh -c so POSIX shell rules
+//     handle <<- and delimiter quoting.
 func (c *Converter) setupHeredocRun(opts *ConvertRunOpts, entrypoint []string) ([]string, string, error) {
 	if len(opts.Args) == 0 {
 		return nil, "", errors.New("RUN heredoc requires command arguments")
@@ -543,6 +552,7 @@ func (c *Converter) setupLocalHeredocScript(content string) (string, error) {
 
 	ok = true
 
+	// Callers passing a nil CleanCollection own deleting the returned temp script path.
 	if c.opt.CleanCollection != nil {
 		c.opt.CleanCollection.Add(func() error {
 			err := os.Remove(tmpPath)

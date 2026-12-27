@@ -1769,6 +1769,9 @@ func scanHeredocDelimiter(rem string) (string, bool, bool) {
 				quote = c
 				hasQuotes = true
 			case '\\':
+				// Unquoted backslash escapes intentionally leave hasQuotes false:
+				// only single/double quotes disable Expand (matching Dockerfile/BuildKit's
+				// quote-only delimiter rule rather than POSIX <<\EOF).
 				if i+1 >= len(rem) {
 					return "", false, false
 				}

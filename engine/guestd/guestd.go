@@ -573,6 +573,32 @@ func storeWant(root string) uint64 {
 	return want
 }
 
+// shortMessage is what the agent says when the store gave up every layer and
+// still could not make the room it was asked for.
+//
+// **In the host's numbers when the host is the one short.** The target is then
+// the image's own free space plus the host's shortfall - 637G on a Mac 137G
+// under its reserve - which names a filesystem that was not full and a figure
+// nobody can act on. What the reader can act on is that the host's disk is
+// short and that this store, holding 3G, was never going to fix it.
+func shortMessage(want, hostShort, freed uint64) string {
+	if hostShort > 0 {
+		return fmt.Sprintf("%s: the host's disk is %dG under the space it keeps free,"+
+			" and this store held %.1fG, so giving up every layer could not make that"+
+			" room; this build will rebuild or refetch everything\n"+
+			"  something other than this store is using the host's disk: free space"+
+			" there and the store will keep its layers again\n",
+			label(), hostShort>>30, float64(freed)/(1<<30))
+	}
+
+	return fmt.Sprintf("%s: this store gave up every layer it had and the"+
+		" filesystem still has less than %dG free, so this build will rebuild"+
+		" or refetch everything and may still run out of room\n"+
+		"  something other than this store is using the disk, or %s is set"+
+		" higher than this filesystem can give\n",
+		label(), want>>30, EnvStoreFree)
+}
+
 func reclaim(root string) {
 	want := storeWant(root)
 	if want == 0 {
@@ -598,12 +624,7 @@ func reclaim(root string) {
 	// joined them: a worker on a full disk said `0 layers and 0 B left` and
 	// then a delegated step said a layer was missing, ten lines apart (E-F1).
 	if report.Short {
-		fmt.Fprintf(os.Stderr, "%s: this store gave up every layer it had and the"+
-			" filesystem still has less than %dG free, so this build will rebuild"+
-			" or refetch everything and may still run out of room\n"+
-			"  something other than this store is using the disk, or %s is set"+
-			" higher than this filesystem can give\n",
-			label(), want>>30, EnvStoreFree)
+		fmt.Fprint(os.Stderr, shortMessage(want, hostShortFrom(os.Getenv(EnvHostShort)), report.Freed()))
 
 		return
 	}

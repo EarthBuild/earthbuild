@@ -50,11 +50,8 @@ reviews:
         - Insist on fixing the underlying code or architecture rather than suppressing linter errors.
 
         7. TESTING STANDARDS:
-        - Encourage table-driven tests with descriptive test case names.
-        - Strictly require `github.com/stretchr/testify` (`require` for fatal/precondition checks, `assert` for validations) in all Go tests. Flag manual assertion checks using `t.Errorf`, `t.Fatalf`, `t.Fail`, or `t.FailNow` when an equivalent `testify` assertion exists, as well as alternative assertion libraries.
-        - Recommend `t.Parallel()` for unit tests where state is safe.
-        - Prefer lightweight fakes, stubs, in-memory implementations, or `httptest.NewServer` over heavy generated mock suites.
-        - Check whether E2E tests under `./tests` should be added if needed (for example, when changing Earthfile commands, CLI flags, caching, outputs, or `buildkitd` interactions that unit tests alone cannot cover).
+        - Enforce the repository's `earth-testing` skill (`.agents/skills/earth-testing/SKILL.md`) for Go tests (`stretchr/testify` `require`/`assert`, `want` naming, `t.Parallel()` safety, `testing.F` fuzz/property checks, `testing/synctest` for concurrency/clocks, stdlib fakes over mocks, and `./tests` E2E coverage where appropriate).
+        - Flag manual `t.Errorf`/`t.Fatalf`/`t.Fail`/`t.FailNow` assertion checks when an equivalent `testify` assertion exists, wall-clock `time.Sleep` used for goroutine synchronization, and new third-party test dependencies.
     - path: ".golangci*.{yaml,yml}"
       instructions: |
         - Strictly forbid removing or relaxing lint rules or linters from `.golangci-lint.yaml` or `.golangci.yaml`.

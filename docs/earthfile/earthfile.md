@@ -178,7 +178,7 @@ To avoid any ambiguity regarding whether an argument is a `RUN` flag option or p
 
 Heredoc syntax (`<<EOF ... EOF`, with optional spaces or tabs after `<<` or `<<-`, such as `<< EOF` or `<<- EOF`) allows embedding multi-line scripts directly into an Earthfile target without using line continuation backslashes (`\`) and command chaining (`&& \`). Matching Dockerfile and POSIX heredoc rules, closing terminator lines must match the delimiter at column 0 for `<<EOF`, and may have leading tab (`\t`) characters only for `<<-EOF` (no leading spaces or trailing whitespace).
 
-Heredoc syntax is enabled without a `VERSION` feature flag (it works with `VERSION 0.8` and earlier `VERSION` declarations on supporting `earth` binaries; older `earth` binaries without heredoc support will reject heredoc syntax).
+Introduced in EarthBuild v0.8.21, heredoc syntax is enabled without a `VERSION` feature flag (it works with `VERSION 0.8` and earlier `VERSION` declarations; `earth` binaries older than v0.8.21 will reject heredoc syntax).
 
 Previously, running multiple commands in a single layer required chaining them with `&& \`:
 
@@ -670,7 +670,7 @@ Heredocs in `COPY` support leading tab stripping (`<<-EOF`), optional whitespace
 
 ##### Constraints
 
-* Heredoc `COPY` is enabled without a `VERSION` feature flag (compatible with `VERSION 0.8` and earlier `VERSION` declarations on supporting `earth` binaries; older `earth` binaries without heredoc support will reject heredoc syntax).
+* Introduced in EarthBuild v0.8.21, heredoc `COPY` is enabled without a `VERSION` feature flag (compatible with `VERSION 0.8` and earlier `VERSION` declarations; `earth` binaries older than v0.8.21 will reject heredoc syntax).
 * Heredoc `COPY` is supported for container build targets (it is not supported in `LOCALLY` targets).
 * Heredoc sources can be mixed with local build-context files, but cannot be combined with `+target/artifact` references in the same `COPY` instruction.
 * A heredoc cannot be used as the destination of a `COPY` instruction.

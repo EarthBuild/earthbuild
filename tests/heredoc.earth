@@ -279,7 +279,7 @@ EOF
     RUN test "$(cat ./flags.txt)" = "heredoc run with flags"
 
 test-with-docker-heredoc:
-    FROM earthbuild/dind:alpine-3.24-docker-29.9.2-r0
+    FROM earthbuild/dind:alpine-3.25-docker-29.10.2-r0
     WORKDIR /test
     WITH DOCKER
         RUN sh -s first-arg "second arg" <<'EOF'

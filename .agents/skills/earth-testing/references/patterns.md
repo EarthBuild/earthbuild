@@ -40,28 +40,25 @@ Good property ideas for EarthBuild:
 - **Parsers:** never panic; AST invariants hold on every successful parse; source locations stay non-negative.
 - **Hashers:** distinct inputs produce distinct hashes (or identical inputs hash identically across runs).
 
-### Structured Inputs with `testing/quick` (Secondary)
+### Structured Inputs with `testing.F`
 
-Prefer `testing.F` for strings, bytes, and primitives (coverage-guided exploration, shrinking, and `testdata/fuzz/` regression replay). Because `testing/quick` is frozen (no shrinking, no coverage guidance, legacy `math/rand`), limit it to composite inputs (slices, maps, structs) where decoding from `[]byte` in `f.Fuzz` is awkward—and **always** supply a fixed-seed `rand.Rand` so CI tests remain deterministic:
+Avoid `testing/quick` (frozen and proposed for deprecation in `golang/go#70304`). When testing composite structs or invariants with `testing.F`, pass the struct's fields directly as primitive `f.Fuzz` parameters (and add a `bool` toggle for an extra slice element). For arbitrary-length slices, maps, or trees, accept a single `data []byte` and decode fields sequentially with a cursor.
 
 ```go
-func TestSliceProperty_Quick(t *testing.T) {
-	t.Parallel()
-
-	cfg := &quick.Config{
-		Rand:     rand.New(rand.NewSource(42)), // fixed seed avoids CI flake
-		MaxCount: 200,
-	}
-
-	err := quick.Check(func(xs []string) bool {
-		// Replace with the real invariant (e.g. round-trip, deduplication, ordering).
-		return len(slices.Clone(xs)) == len(xs)
-	}, cfg)
-	require.NoError(t, err)
+func FuzzStructInvariant(f *testing.F) {
+	f.Add("RUN", "echo hi\n", uint32(0), false, true)
+	f.Fuzz(func(t *testing.T, name, content string, fd uint32, chomp, expand bool) {
+		item := Heredoc{
+			Name:           name,
+			Content:        content,
+			FileDescriptor: fd,
+			Chomp:          chomp,
+			Expand:         expand,
+		}
+		assert.Equal(t, item, item.Clone())
+	})
 }
 ```
-
-*(For differential checks on structured inputs, `quick.CheckEqual(fast, oracle, cfg)` compares two functions across the same generated arguments.)*
 
 ## 2. Deterministic Concurrency & Virtual Clocks (`testing/synctest`)
 

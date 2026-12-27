@@ -19,7 +19,7 @@ Pick every layer that pays off for the code shape—do not stop at happy-path ta
 | Code Shape | Recommended Test Layers | Why |
 | :--- | :--- | :--- |
 | Lexers, parsers, escapers, expanders, path normalizers, hashers | Table tests + **`testing.F` fuzz** + **property invariants** | Pure and fast (millions of execs/sec); catches panics, NULs, bare CR, UTF-8 splits, stray `\`, and edge-case bugs table tests miss. |
-| Composite/structured property checks (slices, maps, structs) | **`testing/quick`** *(secondary; fixed seed)* | Useful when unpacking random structs from `[]byte` in `f.Fuzz` is awkward. Note: `testing/quick` is frozen (no shrinking, no coverage guidance, legacy `math/rand`)—default to `testing.F` for strings, bytes, and primitives, and always pass a fixed-seed `*quick.Config` so CI never flakes. |
+| Composite/structured property checks (structs, slices, maps) | **`testing.F` fuzz** *(primitive params or `[]byte` cursor)* | Pass struct fields directly to `f.Fuzz`, or decode variable-length slices/trees from a `[]byte` cursor—gives coverage guidance, shrinking, and `testdata/fuzz/` regression replay without `testing/quick`. |
 | Optimized or custom algorithms replacing a simpler version | **Differential / oracle** checks inside `f.Fuzz` | Proves parity against a simple reference model across mutated inputs. |
 | Goroutines, retries, backoff, timeouts, caches, cancellation | **`testing/synctest`** + **`-race`** | Replaces flaky `time.Sleep` with instant virtual clocks and deterministic `synctest.Wait()` synchronization. |
 | Streaming I/O, readers/writers, temp files, HTTP clients | `t.TempDir()`, `httptest`, **`testing/iotest`**, **`testing/fstest`** | Exercises partial reads, mid-stream errors, timeouts, and permission/cleanup paths without mocks. |
@@ -30,6 +30,7 @@ Pick every layer that pays off for the code shape—do not stop at happy-path ta
 
 **Avoid:**
 - Mock generators (`mockgen`, `gomock`, `testify/mock`) and third-party fuzz/property libraries.
+- `testing/quick` (frozen and proposed for deprecation in `golang/go#70304`: no shrinking, no coverage guidance, legacy `math/rand`)—use `testing.F` instead.
 - Wall-clock `time.Sleep` for goroutine coordination or timeout assertions.
 - Heavy chaos testing on pure frontend/compiler logic (prefer deterministic fault injection and unit tests for temp-file/error paths).
 - Asserting `want` with invented metrics or adding unmeasured micro-optimizations.

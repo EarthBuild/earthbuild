@@ -310,13 +310,24 @@ unit-test-scripts:
 fuzz-test:
     FROM +go
     COPY --dir +code/earth /
+
+    ARG --description="Duration or iteration count to fuzz each target (e.g. 8s, 1m, 1000x)" fuzztime=8s
+    ARG --description="Go package pattern to fuzz" pkgname=./...
+
     # --no-cache so every invocation actually fuzzes, rather than replaying a
     # cached result for unchanged inputs. Do not use RUN --push here: it is
     # skipped entirely unless the build is invoked with --push (see #729).
     RUN --no-cache \
         --mount type=cache,target=/go/pkg/mod,sharing=shared,id=go-mod \
         --mount type=cache,target=/root/.cache/go-build,sharing=shared,id=go-build \
-        go test -run=^$ -fuzz=. -fuzztime=10s ./internal/earthfile
+        set -eu; \
+        list_out=$(go test -list='^Fuzz' "$pkgname"); \
+        targets=$(printf '%s\n' "$list_out" | awk '/^Fuzz/ { f[++n] = $1 } /^ok[[:space:]]/ { for (i = 1; i <= n; i++) print $2, f[i]; n = 0 }'); \
+        if [ -z "$targets" ]; then echo "no fuzz tests found in $pkgname" >&2; exit 1; fi; \
+        printf '%s\n' "$targets" | while IFS=' ' read -r pkg fn; do \
+            echo "=== Fuzzing $pkg $fn (-fuzztime=$fuzztime) ==="; \
+            go test -run='^$' -fuzz="^${fn}$" -fuzztime="$fuzztime" "$pkg"; \
+        done
 
 # integration-test runs integration tests (including unit tests).
 integration-test:

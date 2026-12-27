@@ -42,7 +42,7 @@ Pick every layer that pays off for the code shape—do not stop at happy-path ta
   - Call `t.Parallel()` on safe top-level tests (and I/O or `synctest` subtests).
   - **Never** call `t.Parallel()` or `t.Run()` on the inner `*testing.T` inside `synctest.Test(t, func(t *testing.T) { ... })`—call them on the outer `t` only.
   - **Never** call `t.Parallel()` in any test/ancestor that calls `t.Setenv`, `t.Chdir`, or mutates globals.
-- **`Earthfile` `+fuzz-test` gotcha:** `earth +fuzz-test` currently runs `go test -run=^$ -fuzz=. -fuzztime=10s ./internal/earthfile`. Go's `-fuzz` flag allows only **one** matching fuzz function per package per invocation—so if you add another `Fuzz*` target in `./internal/earthfile` or another package, invoke each with `-fuzz=^FuzzName$` and update `Earthfile`'s `fuzz-test` target if CI should run it.
+- **`Earthfile` `+fuzz-test` auto-discovery:** `earth +fuzz-test` auto-discovers every `Fuzz*` function across `--pkgname` (default `./...`) and runs each with `--fuzztime` (default `8s`, e.g., `earth +fuzz-test --fuzztime=1m`). When calling `go test -fuzz=` directly, remember Go allows only **one** matching fuzz function per package per invocation—anchor each with `-fuzz=^FuzzName$`.
 - **`Earthfile` `+code` staging:** When adding a new package directory or `testdata/`, verify it is copied into `+code` in `Earthfile` so `earth +unit-test` and `earth +fuzz-test` include it.
 - **ABNF & `buildkitd` guardrails:**
   - Parser tests must match [internal/earthfile/earthfile.abnf](../../../internal/earthfile/earthfile.abnf).

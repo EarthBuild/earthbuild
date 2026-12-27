@@ -21,13 +21,22 @@ fail() {
 }
 
 earthfile_sha="$(sed -n "s|^ *ARG BUILDKIT_BASE_IMAGE=github.com/$repo:\([0-9a-f]\{40\}\)+build\$|\1|p" "$root/$earthfile")"
-gomod_sha="$(sed -n "s|^replace github.com/moby/buildkit => github.com/$repo v[0-9.]*-[0-9]\{14\}-\([0-9a-f]\{12\}\)\$|\1|p" "$root/go.mod")"
+gomod_version="$(sed -n "s|^replace github.com/moby/buildkit => github.com/$repo \(v[^ ]*\)\$|\1|p" "$root/go.mod")"
+# A pseudo-version ends in a 12-char commit prefix; a release tag is resolved to its commit.
+if [[ "$gomod_version" =~ ^v[0-9.]+-[0-9]{14}-([0-9a-f]{12})$ ]]; then
+    gomod_sha="${BASH_REMATCH[1]}"
+elif [[ "$gomod_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    gomod_sha="$(gh api "repos/$repo/commits/$gomod_version" --jq .sha)" ||
+        fail "could not resolve go.mod tag $gomod_version in $repo"
+else
+    gomod_sha=""
+fi
 
 if ! [[ "$earthfile_sha" =~ ^[0-9a-f]{40}$ ]]; then
     fail "expected exactly one 'ARG BUILDKIT_BASE_IMAGE=github.com/$repo:<40-char sha>+build' line in $earthfile"
 fi
-if ! [[ "$gomod_sha" =~ ^[0-9a-f]{12}$ ]]; then
-    fail "expected exactly one 'replace github.com/moby/buildkit => github.com/$repo <pseudo-version>' line in go.mod"
+if ! [[ "$gomod_sha" =~ ^[0-9a-f]{12}([0-9a-f]{28})?$ ]]; then
+    fail "expected exactly one 'replace github.com/moby/buildkit => github.com/$repo <pseudo-version or vX.Y.Z tag>' line in go.mod, found '$gomod_version'"
 fi
 
 echo "$earthfile pins $repo@$earthfile_sha"

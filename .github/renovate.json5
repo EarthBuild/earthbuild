@@ -418,14 +418,21 @@
         'github.com/aws/**',
       ],
     },
-    // group Go version updates
+    // group Go version updates across go.mod, .mise.toml, GitHub Actions (setup-go)
+    // and the golang base image in the Earthfile, so they are bumped in a single PR.
+    // This rule must stay after the monthly group rules above so its groupName/schedule win.
     {
       groupName: 'go',
       matchPackageNames: [
         'go',
+        'golang',
       ],
       matchDatasources: [
         'golang-version',
+        'docker',
+      ],
+      schedule: [
+        'at any time',
       ],
     },
     // group all OpenTelemetry dependencies

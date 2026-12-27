@@ -19,12 +19,12 @@ build:
 docker:
     COPY +build/bin bin
     COPY +build/lib lib
-    ARG tag='latest'
+    ARG --description="Image tag to build" tag='latest'
     ENTRYPOINT ["/java-example/bin/java-example"]
     SAVE IMAGE java-example:$tag
 
 integration-tests:
-    FROM earthbuild/dind:alpine-3.24-docker-29.9.2-r0
+    FROM earthbuild/dind:alpine-3.25-docker-29.10.2-r0
 	COPY ./docker-compose.yml .
 	RUN apk update
 	RUN apk add --no-cache postgresql-client

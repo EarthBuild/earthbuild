@@ -6,11 +6,11 @@
           "--global",
           "DIND_IMAGE",
           "=",
-          "earthbuild/dind:alpine-3.24-docker-29.9.2-r0"
+          "earthbuild/dind:alpine-3.25-docker-29.10.2-r0"
         ],
         "name": "ARG",
         "sourceLocation": {
-          "endColumn": 69,
+          "endColumn": 70,
           "endLine": 3,
           "file": "with-docker.earth",
           "startColumn": 1,
@@ -1939,11 +1939,11 @@
             "args": [
               "+cgroup-v2-test",
               "--DIND_IMG=$DIND_IMAGE",
-              "--DIND_IMG=earthbuild/dind:ubuntu-26.04-docker-29.9.2-1"
+              "--DIND_IMG=earthbuild/dind:ubuntu-26.04-docker-29.10.2-1"
             ],
             "name": "BUILD",
             "sourceLocation": {
-              "endColumn": 64,
+              "endColumn": 65,
               "endLine": 190,
               "file": "with-docker.earth",
               "startColumn": 5,

@@ -21,19 +21,14 @@ const (
 	tmpOutputDirWithSlash = tmpOutputDir + "/"
 )
 
-const (
-	buildEarthFile = "build.earth"
-
-	// Earthfile is the default project configuration file.
-	Earthfile = "Earthfile"
-)
+// Earthfile is the default project configuration file.
+const Earthfile = "Earthfile"
 
 var errDuplicateIgnoreFile = errors.New("both .earthignore and .earthlyignore exist - please remove one")
 
 // ImplicitExcludes is a list of implicit patterns to exclude.
 var ImplicitExcludes = []string{
 	tmpOutputDirWithSlash,
-	buildEarthFile,
 	Earthfile,
 	earthIgnoreFile,
 	earthlyIgnoreFile,

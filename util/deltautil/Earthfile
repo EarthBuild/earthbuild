@@ -19,7 +19,7 @@ code:
 # unit-test runs the unit tests in the deltautil package.
 unit-test:
     FROM +code
-    ARG testname
+    ARG --description="Specific unit test name to run (runs all if omitted)" testname
     RUN \
         --mount type=cache,target=/go/pkg/mod,sharing=shared,id=go-mod \
         --mount type=cache,target=/root/.cache/go-build,sharing=shared,id=go-build \

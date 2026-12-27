@@ -19,7 +19,6 @@ import (
 	gwclient "github.com/moby/buildkit/frontend/gateway/client"
 	"github.com/moby/buildkit/session"
 	"github.com/moby/buildkit/session/pullping"
-	"github.com/moby/buildkit/util/entitlements"
 	"github.com/moby/buildkit/util/grpcerrors"
 	"golang.org/x/sync/errgroup"
 	// statusChanSize is used to ensure we consume all BK status messages without
@@ -41,7 +40,7 @@ type solver struct {
 	cacheExport     string
 	maxCacheExport  string
 	attachables     []session.Attachable
-	enttlmnts       []entitlements.Entitlement
+	enttlmnts       []string
 	saveInlineCache bool
 }
 

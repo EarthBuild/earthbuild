@@ -41,7 +41,6 @@ import (
 	"github.com/moby/buildkit/session"
 	"github.com/moby/buildkit/solver/pb"
 	"github.com/moby/buildkit/util/apicaps"
-	"github.com/moby/buildkit/util/entitlements"
 	buildkitgitutil "github.com/moby/buildkit/util/gitutil"
 	"golang.org/x/sync/errgroup"
 )
@@ -79,7 +78,7 @@ type Opt struct {
 	GitBranchOverride                     string
 	FeatureFlagOverrides                  string
 	CacheExport                           string
-	Enttlmnts                             []entitlements.Entitlement
+	Enttlmnts                             []string
 	Attachables                           []session.Attachable
 	DarwinProxyWait                       time.Duration
 	GitLogLevel                           buildkitgitutil.GitLogLevel

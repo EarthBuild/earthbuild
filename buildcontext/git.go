@@ -266,7 +266,7 @@ func (gr *gitResolver) resolveGitProject(
 	rgp, err = gr.projectCache.Load(
 		ctx, cacheKey,
 		func(ctx context.Context) (*resolvedGitProject, error) {
-			// Copy all Earthfile, build.earth and Dockerfile files.
+			// Copy all Earthfile and Dockerfile files.
 			vm := &vertexmeta.VertexMeta{
 				TargetName: cacheKey,
 				Internal:   true,

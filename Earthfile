@@ -138,13 +138,14 @@ golangci-lint-install:
     RUN curl -sSfL --retry 7 --retry-all-errors -o /tmp/golangci-install.sh https://raw.githubusercontent.com/golangci/golangci-lint/main/install.sh && \
         sh /tmp/golangci-install.sh -b $(go env GOPATH)/bin v$golangci_lint_version && \
         rm /tmp/golangci-install.sh
+    SAVE ARTIFACT /go/bin/golangci-lint
 
 # lint-deps installs golangci-lint at the pinned version and copies the source
 # tree. Both +lint and +lint-fix build FROM this target.
 lint-deps:
-    FROM +golangci-lint-install
+    FROM +code
+    COPY +golangci-lint-install/golangci-lint /usr/local/bin/
     COPY ./.golangci.yaml .
-    COPY --dir +code/earth /
 
 # lint-fix runs golangci-lint --fix inside a container using the pinned version,
 # then saves the auto-corrected source tree back to the local working directory.
@@ -284,8 +285,7 @@ unit-test-parser:
 
 # unit-test runs unit tests
 unit-test:
-    FROM +go
-    COPY --dir +code/earth /
+    FROM +code
     COPY +unit-test-parser/testparser .
 
     ARG --description="Specific unit test name to run (runs all if omitted)" testname

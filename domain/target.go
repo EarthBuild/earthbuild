@@ -14,7 +14,7 @@ var targetNameRegex = regexp.MustCompile(targetNamePattern)
 // Target is an earth target identifier.
 type Target struct {
 	// Remote representation.
-	GitURL string `json:"gitUrl"` // e.g. "github.com/EarthBuild/earthbuild/examples/go"
+	GitURL string `json:"gitUrl"` // e.g. "github.com/EarthBuild/examples/go"
 	Tag    string `json:"tag"`    // e.g. "main"
 	// Local representation. E.g. in "./some/path+something" this is "./some/path".
 	LocalPath string `json:"localPath"`

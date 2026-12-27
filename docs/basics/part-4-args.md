@@ -1,7 +1,7 @@
-To copy the files for [this example ( Part 4 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/go/part4) run
+To copy the files for [this example ( Part 4 )](https://github.com/EarthBuild/examples/tree/main/tutorial/go/part4) run
 
 ```bash
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/go:main+part4/part4 ./part4
+earth --artifact github.com/EarthBuild/examples/tutorial/go:main+part4/part4 ./part4
 ```
 
 Examples in [Python](#more-examples), [JavaScript](#more-examples) and [Java](#more-examples) are at the bottom of this page.
@@ -86,10 +86,10 @@ In this case we've declared the `ARG` `USERARCH` which is a builtin that holds t
 <details open>
 <summary>JavaScript</summary>
 
-To copy the files for [this example ( Part 4 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/js/part4) run
+To copy the files for [this example ( Part 4 )](https://github.com/EarthBuild/examples/tree/main/tutorial/js/part4) run
 
 ```bash
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/js:main+part4/part4 ./part4
+earth --artifact github.com/EarthBuild/examples/tutorial/js:main+part4/part4 ./part4
 ```
 
 `./Earthfile`
@@ -128,10 +128,10 @@ docker:
 <details open>
 <summary>Java</summary>
 
-To copy the files for [this example ( Part 4 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/java/part4) run
+To copy the files for [this example ( Part 4 )](https://github.com/EarthBuild/examples/tree/main/tutorial/java/part4) run
 
 ```bash
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/java:main+part4/part4 ./part4
+earth --artifact github.com/EarthBuild/examples/tutorial/java:main+part4/part4 ./part4
 ```
 
 `./Earthfile`
@@ -167,10 +167,10 @@ docker:
 <details open>
 <summary>Python</summary>
 
-To copy the files for [this example ( Part 4 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/python/part4) run
+To copy the files for [this example ( Part 4 )](https://github.com/EarthBuild/examples/tree/main/tutorial/python/part4) run
 
 ```bash
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/python:main+part4/part4 ./part4
+earth --artifact github.com/EarthBuild/examples/tutorial/python:main+part4/part4 ./part4
 ```
 
 `./Earthfile`

@@ -1,8 +1,0 @@
-VERSION 0.8
-FROM node:26.13.1-alpine3.24
-
-WORKDIR /example-js
-
-build:
-    COPY index.js ./
-    SAVE ARTIFACT index.js

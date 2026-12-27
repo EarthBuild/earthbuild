@@ -6,7 +6,7 @@ Running unit tests in a build pipeline is relatively simple. By definition, unit
 
 ## Prerequisites
 
-*This integration approach can work with most applications and development stacks. See [examples](https://github.com/earthbuild/earthbuild/tree/main/examples) for guidance on using earth in other languages.*
+*This integration approach can work with most applications and development stacks. See [examples](https://github.com/EarthBuild/examples) for guidance on using earth in other languages.*
 
 ### Our Application
 
@@ -183,9 +183,7 @@ project-files:
     RUN touch a.scala && sbt compile && rm a.scala
 ```
 
-<!-- due to gitbook bug, https://github.com/earthbuild/earthbuild/blob/main/examples/integration-test/Earthfile changed to https://tinyurl.com/4m6hbd6a -->
-
-[Full file](https://tinyurl.com/4m6hbd6a)
+[Full file](https://github.com/EarthBuild/examples/blob/main/integration-test/Earthfile)
 
 {% sample lang="Compile" %}
 
@@ -198,7 +196,7 @@ build:
     RUN sbt compile
 ```
 
-[Full file](https://tinyurl.com/4m6hbd6a)
+[Full file](https://github.com/EarthBuild/examples/blob/main/integration-test/Earthfile)
 
 {% sample lang="Unit Test" %}
 
@@ -213,7 +211,7 @@ unit-test:
 
 ```
 
-[Full file](https://tinyurl.com/4m6hbd6a)
+[Full file](https://github.com/EarthBuild/examples/blob/main/integration-test/Earthfile)
 
 {% sample lang="Docker" %}
 
@@ -358,5 +356,5 @@ There we have it, a reproducible integration process. If you have questions abou
 ## See also
 
 - [Docker In EarthBuild](./docker-in-earthbuild.md)
-- [Source code for example](https://github.com/earthbuild/earthbuild/tree/main/examples/integration-test)
+- [Source code for example](https://github.com/EarthBuild/examples/tree/main/integration-test)
 - [Integration Testing vs Unit Testing](https://blog.earthly.dev/unit-vs-integration/)

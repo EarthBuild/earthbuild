@@ -15,11 +15,11 @@ Learning EarthBuild does not stop here. Discover more of what EarthBuild can do 
 
 ##### More examples:
 
-- [Examples directory on GitHub](https://github.com/earthbuild/earthbuild/tree/main/examples)
-- [Go](https://github.com/earthbuild/earthbuild/tree/main/examples/go)
-- [JavaScript](https://github.com/earthbuild/earthbuild/tree/main/examples/js)
-- [Java](https://github.com/earthbuild/earthbuild/tree/main/examples/java)
-- [Python](https://github.com/earthbuild/earthbuild/tree/main/examples/python)
+- [Examples directory on GitHub](https://github.com/EarthBuild/examples)
+- [Go](https://github.com/EarthBuild/examples/tree/main/go)
+- [JavaScript](https://github.com/EarthBuild/examples/tree/main/js)
+- [Java](https://github.com/EarthBuild/examples/tree/main/java)
+- [Python](https://github.com/EarthBuild/examples/tree/main/python)
 
 ## Questions & Feedback
 

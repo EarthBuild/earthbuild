@@ -39,7 +39,6 @@ echo ""
 # Count in key directories
 echo "By directory:"
 echo "  /docs:                 $(count_in_pattern "docs/*" "Documentation")"
-echo "  /examples:             $(count_in_pattern "examples/*" "Examples")"
 echo "  /cmd:                  $(count_in_pattern "cmd/*" "Commands")"
 echo "  /tests:                $(count_in_pattern "tests/*" "Tests")"
 echo "  Root directory:        $(git grep -i "earthly" --max-depth=0 2>/dev/null | wc -l || echo "0")"

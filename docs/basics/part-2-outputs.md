@@ -1,7 +1,7 @@
-To copy the files for [this example ( Part 2 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/go/part2) run
+To copy the files for [this example ( Part 2 )](https://github.com/EarthBuild/examples/tree/main/tutorial/go/part2) run
 
 ```bash
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/go:main+part2/part2 ./part2
+earth --artifact github.com/EarthBuild/examples/tutorial/go:main+part2/part2 ./part2
 ```
 
 Examples in [Python](#more-examples), [JavaScript](#more-examples) and [Java](#more-examples) are at the bottom of this page.
@@ -168,12 +168,12 @@ Just like saving files, any command that uses `--push` **will only produce outpu
 <details open>
 <summary>JavaScript</summary>
 
-To copy the files for [this example ( Part 2 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/js/part2) run
+To copy the files for [this example ( Part 2 )](https://github.com/EarthBuild/examples/tree/main/tutorial/js/part2) run
 
 ```bash
 mkdir tutorial
 cd tutorial
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/js:main+part2/part2 ./part2
+earth --artifact github.com/EarthBuild/examples/tutorial/js:main+part2/part2 ./part2
 ```
 
 `./Earthfile`
@@ -208,12 +208,12 @@ console.log("hello world");
 <details open>
 <summary>Java</summary>
 
-To copy the files for [this example ( Part 2 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/java/part2) run
+To copy the files for [this example ( Part 2 )](https://github.com/EarthBuild/examples/tree/main/tutorial/java/part2) run
 
 ```bash
 mkdir tutorial
 cd tutorial
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/java:main+part2/part2 ./part2
+earth --artifact github.com/EarthBuild/examples/tutorial/java:main+part2/part2 ./part2
 ```
 
 `./Earthfile`
@@ -256,7 +256,7 @@ public class HelloWorld {
 
 `./build.gradle`
 
-[build.gradle](../../examples/tutorial/java/part2/build.gradle)
+[build.gradle](https://github.com/EarthBuild/examples/blob/main/tutorial/java/part2/build.gradle)
 
 </details>
 
@@ -265,12 +265,12 @@ public class HelloWorld {
 <details open>
 <summary>Python</summary>
 
-To copy the files for [this example ( Part 2 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/python/part2) run
+To copy the files for [this example ( Part 2 )](https://github.com/EarthBuild/examples/tree/main/tutorial/python/part2) run
 
 ```bash
 mkdir tutorial
 cd tutorial
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/python:main+part2/part2 ./part2
+earth --artifact github.com/EarthBuild/examples/tutorial/python:main+part2/part2 ./part2
 ```
 
 `./Earthfile`

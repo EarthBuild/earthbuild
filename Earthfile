@@ -208,7 +208,7 @@ fmt:
 # (see .golangci.yaml's formatters.enable). Runs in a container so no
 # formatter binaries need to be installed locally.
 # Unlike +lint-deps, this copies the whole repo rather than +code's curated
-# subset, since staged files can come from any module (tests/, examples/),
+# subset, since staged files can come from any module (tests/),
 # not just the one +code targets. Pass --files to format specific files
 # instead of the whole repo, e.g. for use from a pre-commit hook:
 # earth +fmt-go --files="$(printf '%s\n' a.go 'b c.go')"
@@ -924,75 +924,15 @@ smoke-test:
     BUILD ./tests/with-docker-kind+alpine-kind
     BUILD ./tests/platform+test
 
-# test runs examples, no-qemu, qemu, and experimental tests
+# test-all runs unit, script, integration, fuzz, no-qemu, qemu, and experimental tests
 test-all:
     BUILD +unit-test
     BUILD +unit-test-scripts
     BUILD +integration-test
     BUILD +fuzz-test
-    BUILD +examples
     BUILD --pass-args +test-no-qemu
     BUILD --pass-args +test-qemu
     BUILD --pass-args ./tests+experimental
-
-examples:
-    BUILD +examples-1
-    BUILD +examples-2
-    BUILD +examples-3
-    BUILD +examples-4
-    BUILD +examples-5
-
-examples-1:
-    FROM alpine:3.24.4
-    ARG TARGETARCH
-    BUILD ./examples/c+docker
-    BUILD ./examples/cpp+docker
-    IF [ "$TARGETARCH" = "amd64" ]
-        # This only works on amd64 for now.
-        BUILD ./examples/dotnet+docker
-    END
-    BUILD ./examples/elixir+docker
-    BUILD ./examples/go+docker
-    BUILD ./examples/multirepo+docker
-
-examples-2:
-    BUILD ./examples/readme/go1+all
-    BUILD ./examples/readme/go2+build
-    # TODO: This example is flaky for some reason.
-    # BUILD ./examples/terraform+localstack
-    BUILD ./examples/ruby+docker
-    BUILD ./examples/ruby-on-rails+docker
-    BUILD ./examples/scala+docker
-    BUILD ./examples/clojure+docker
-    BUILD ./examples/cobol+docker
-    BUILD ./examples/rust+docker
-    BUILD ./examples/multiplatform+all
-    BUILD ./examples/multiplatform-cross-compile+build-all-platforms
-    BUILD github.com/EarthBuild/hello-world:main+hello
-    BUILD ./examples/cache-command/npm+docker
-    BUILD ./examples/cache-command/mvn+docker
-
-examples-3:
-    BUILD ./examples/python+docker
-    BUILD ./examples/bazel+run
-    BUILD ./examples/bazel+image
-    BUILD ./examples/mkdocs+build
-    BUILD ./examples/zig+docker
-
-examples-4:
-    BUILD ./examples/grpc+test
-
-examples-5:
-    BUILD ./examples/java+docker
-    BUILD ./examples/js+docker
-    BUILD ./examples/monorepo+all
-    BUILD ./examples/react+docker
-    BUILD ./examples/typescript-node+docker
-    BUILD ./examples/cutoff-optimization+run
-    BUILD ./examples/import+build
-    BUILD ./examples/secrets+base
-    BUILD ./examples/readme/proto+docker
-    BUILD ./examples/integration-test+integration-test
 
 # license copies the license file and saves it as an artifact
 license:
@@ -1007,15 +947,6 @@ npm-update-all:
     COPY . /code
     WORKDIR /code
     FOR nodepath IN \
-            examples/cache-command/npm \
-            examples/js \
-            examples/react \
-            examples/ruby-on-rails \
-            examples/tutorial/js/part3 \
-            examples/tutorial/js/part4 \
-            examples/tutorial/js/part5/services/service-one \
-            examples/tutorial/js/part6/api \
-            examples/tutorial/js/part6/app \
             tests/remote-cache/test2
         RUN \
             --mount type=cache,target=/root/.npm,id=npm \

@@ -924,15 +924,45 @@ smoke-test:
     BUILD ./tests/with-docker-kind+alpine-kind
     BUILD ./tests/platform+test
 
-# test-all runs unit, script, integration, fuzz, no-qemu, qemu, and experimental tests
+# test-all runs unit, script, integration, fuzz, examples, no-qemu, qemu, and experimental tests
 test-all:
     BUILD +unit-test
     BUILD +unit-test-scripts
     BUILD +integration-test
     BUILD +fuzz-test
+    BUILD +examples
     BUILD --pass-args +test-no-qemu
     BUILD --pass-args +test-qemu
     BUILD --pass-args ./tests+experimental
+
+# examples runs the example suite from EarthBuild/examples.
+examples:
+    ARG --description="Git ref (branch, tag, or SHA) of EarthBuild/examples to build" EXAMPLES_REF="main"
+    BUILD +examples-1 --EXAMPLES_REF="$EXAMPLES_REF"
+    BUILD +examples-2 --EXAMPLES_REF="$EXAMPLES_REF"
+    BUILD +examples-3 --EXAMPLES_REF="$EXAMPLES_REF"
+    BUILD +examples-4 --EXAMPLES_REF="$EXAMPLES_REF"
+    BUILD +examples-5 --EXAMPLES_REF="$EXAMPLES_REF"
+
+examples-1:
+    ARG --description="Git ref (branch, tag, or SHA) of EarthBuild/examples to build" EXAMPLES_REF="main"
+    BUILD github.com/EarthBuild/examples:$EXAMPLES_REF+examples-1
+
+examples-2:
+    ARG --description="Git ref (branch, tag, or SHA) of EarthBuild/examples to build" EXAMPLES_REF="main"
+    BUILD github.com/EarthBuild/examples:$EXAMPLES_REF+examples-2
+
+examples-3:
+    ARG --description="Git ref (branch, tag, or SHA) of EarthBuild/examples to build" EXAMPLES_REF="main"
+    BUILD github.com/EarthBuild/examples:$EXAMPLES_REF+examples-3
+
+examples-4:
+    ARG --description="Git ref (branch, tag, or SHA) of EarthBuild/examples to build" EXAMPLES_REF="main"
+    BUILD github.com/EarthBuild/examples:$EXAMPLES_REF+examples-4
+
+examples-5:
+    ARG --description="Git ref (branch, tag, or SHA) of EarthBuild/examples to build" EXAMPLES_REF="main"
+    BUILD github.com/EarthBuild/examples:$EXAMPLES_REF+examples-5
 
 # license copies the license file and saves it as an artifact
 license:

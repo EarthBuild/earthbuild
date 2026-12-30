@@ -152,6 +152,20 @@
       ],
       datasourceTemplate: 'github-runners',
     },
+    {
+      customType: 'regex',
+      description: 'Update pinned EarthBuild/examples commit SHA in reusable-example.yml',
+      managerFilePatterns: [
+        '/^\\.github/workflows/reusable-example\\.yml$/',
+      ],
+      matchStrings: [
+        'repository:\\s*EarthBuild/examples\\s+ref:\\s*(?<currentDigest>[a-f0-9]{40})',
+      ],
+      currentValueTemplate: 'main',
+      depNameTemplate: 'EarthBuild/examples',
+      packageNameTemplate: 'https://github.com/EarthBuild/examples',
+      datasourceTemplate: 'git-refs',
+    },
   ],
   labels: [
     'renovate',
@@ -162,6 +176,17 @@
         'git.sr.ht/~nelsam/hel',
       ],
       allowedVersions: '< 1.0.0',
+    },
+    {
+      matchPackageNames: [
+        'EarthBuild/examples',
+      ],
+      matchDatasources: [
+        'git-refs',
+      ],
+      schedule: [
+        'every month',
+      ],
     },
     {
       matchPackageNames: [

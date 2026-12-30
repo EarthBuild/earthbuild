@@ -15,8 +15,7 @@ user-invocable: true
 2. **Watch** target SHA push runs, parallel with step 3:
    - `CI` step `Build and push +ci-release using latest earth build`.
    - `staging release` run (`ci-staging-deploy.yml`) -> whole run `completed success`; `release dockerhub (main)` ~30 min.
-   - After `staging release` succeeds, trigger and watch `EarthBuild/examples` against `<sha8>`: `gh workflow run nightly-staging.yml -R EarthBuild/examples -f earth_image_tag=<sha8>`, then `gh run watch <id> -R EarthBuild/examples --exit-status` -> `completed success`.
-   - Failure -> stop, report (for `EarthBuild/examples`, classify `earth`/`buildkitd` regression vs. upstream ecosystem outage; require user approval before overriding).
+   - Failure -> stop, report.
 3. **Notes** per `.agents/skills/earth-release/references/release-notes.md`:
    - RC -> only `<prev-rc>..<sha>`.
    - Final -> merge RC notes since last stable, dedupe, drop fixes for bugs introduced since `<last-stable>`, collapse dependency hops; cross-check every commit in `git log <last-stable>..<sha>`.

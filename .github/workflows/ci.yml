@@ -172,6 +172,21 @@ jobs:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
       OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
 
+  docker-examples:
+    name: Docker Examples
+    needs: fast-check-and-build
+    permissions:
+      contents: read
+      packages: read
+    uses: $/.github/workflows/ci-examples-suite.yml
+    with:
+      FRONTEND: "docker"
+    secrets:
+      DOCKERHUB_MIRROR_PASSWORD: ${{ secrets.DOCKERHUB_MIRROR_PASSWORD }}
+      DOCKERHUB_MIRROR_USERNAME: ${{ secrets.DOCKERHUB_MIRROR_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
+
   docker-integrations:
     name: Docker Integrations
     needs: fast-check-and-build
@@ -202,6 +217,22 @@ jobs:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
       OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
 
+  podman-examples:
+    name: Podman Examples
+    needs: fast-check-and-build
+    permissions:
+      contents: read
+      packages: read
+    uses: $/.github/workflows/ci-examples-suite.yml
+    with:
+      FRONTEND: "podman"
+      SUDO: "sudo"
+    secrets:
+      DOCKERHUB_MIRROR_PASSWORD: ${{ secrets.DOCKERHUB_MIRROR_PASSWORD }}
+      DOCKERHUB_MIRROR_USERNAME: ${{ secrets.DOCKERHUB_MIRROR_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
+
   # --- Merge Gate ---
   # The ONLY check that branch protection should require. Every other job's
   # context name is free to churn (renamed suites, re-grouped tests, new
@@ -215,8 +246,10 @@ jobs:
       - fast-check-and-build
       - buildkit-pin
       - docker-tests
+      - docker-examples
       - docker-integrations
       - podman-tests
+      - podman-examples
     runs-on: ubuntu-26.04
     permissions: {}
     steps:

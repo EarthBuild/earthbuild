@@ -111,7 +111,7 @@ To run most tests you can issue
   +test --DOCKERHUB_AUTH=true
 ```
 
-To run all test suites (unit, script, integration, fuzz, no-qemu, qemu, and experimental), you can run
+To run all test suites (unit, script, integration, fuzz, examples from [EarthBuild/examples](https://github.com/EarthBuild/examples), no-qemu, qemu, and experimental), you can run
 
 ```bash
 ./build/*/*/earth -P  \
@@ -119,8 +119,6 @@ To run all test suites (unit, script, integration, fuzz, no-qemu, qemu, and expe
   --secret DOCKERHUB_PASS=<my-docker-password-or-token> \
   +test-all --DOCKERHUB_AUTH=true
 ```
-
-Example Earthfiles live in the separate [EarthBuild/examples](https://github.com/EarthBuild/examples) repository.
 
 It is also possible to run tests without credentials. But running all of them, or running too frequently may incur rate limits. You could run a single test, without credentials like this:
 

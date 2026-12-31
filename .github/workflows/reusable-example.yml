@@ -79,6 +79,14 @@ jobs:
           BINARY: "${{ inputs.BINARY }}"
           USE_QEMU: "${{ inputs.USE_QEMU }}"
           SUDO: "${{ inputs.SUDO }}"
+      - name: Checkout EarthBuild/examples
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # Pinned commit SHA on EarthBuild/examples (updated monthly by Renovate).
+          repository: EarthBuild/examples
+          ref: 0eafd6f7388a5d5c184f9ef788746f91894ecdcd
+          path: examples
+          persist-credentials: false
       - name: Free up more space
         if: ${{inputs.MORE_SPACE}}
         run: |
@@ -92,35 +100,25 @@ jobs:
           echo "EARTH_VERSION_FLAG_OVERRIDES=$EARTH_VERSION_FLAG_OVERRIDES" >> "$GITHUB_ENV"
       - name: Link Earth dir to Earth dev dir
         run: mkdir -p ~/.earth && ln -s ~/.earth ~/.earth-dev
-      - name: Build ${{inputs.EXAMPLE_NAME}} (PR build)
+      - name: Build ${{inputs.EXAMPLE_NAME}}
         # -P is --allow-privileged, required by examples that use
         # WITH DOCKER RUN (e.g. +examples-4/grpc).
-        # On push events to main, only Docker pushes images to Docker Hub;
-        # other frontends (e.g. Podman) run the non-push build.
-        if: github.event_name != 'push' || inputs.BINARY != 'docker'
         run: |
+          BUILT_EARTH="$(realpath "${INPUTS_BUILT_EARTH_PATH}")"
+          EARTH_RETRY="$(realpath scripts/ci/earth-retry.sh)"
           # shellcheck disable=SC2086  # INPUTS_SUDO is "" or "sudo -E": it must word-split
-          scripts/ci/earth-retry.sh --binary "$INPUTS_BINARY" --sudo "$INPUTS_SUDO" \
-            -- ${INPUTS_SUDO} "${INPUTS_BUILT_EARTH_PATH}" --ci -P "${INPUTS_EXAMPLE_NAME}"
-        env:
-          INPUTS_SUDO: ${{inputs.SUDO}}
-          INPUTS_BINARY: ${{inputs.BINARY}}
-          INPUTS_BUILT_EARTH_PATH: ${{inputs.BUILT_EARTH_PATH}}
-          INPUTS_EXAMPLE_NAME: ${{inputs.EXAMPLE_NAME}}
-      - name: Build ${{inputs.EXAMPLE_NAME}} (main build)
-        if: github.event_name == 'push' && inputs.BINARY == 'docker'
-        run: |
-          # shellcheck disable=SC2086  # INPUTS_SUDO is "" or "sudo -E": it must word-split
-          scripts/ci/earth-retry.sh --binary "$INPUTS_BINARY" --sudo "$INPUTS_SUDO" \
-            -- ${INPUTS_SUDO} "${INPUTS_BUILT_EARTH_PATH}" --ci --push -P "${INPUTS_EXAMPLE_NAME}"
+          (cd examples && "$EARTH_RETRY" --binary "$INPUTS_BINARY" --sudo "$INPUTS_SUDO" \
+            -- ${INPUTS_SUDO} "${BUILT_EARTH}" --ci -P "${INPUTS_EXAMPLE_NAME}")
         env:
           INPUTS_SUDO: ${{inputs.SUDO}}
           INPUTS_BINARY: ${{inputs.BINARY}}
           INPUTS_BUILT_EARTH_PATH: ${{inputs.BUILT_EARTH_PATH}}
           INPUTS_EXAMPLE_NAME: ${{inputs.EXAMPLE_NAME}}
       - name: Build and test multi-platform example
+        if: inputs.EXAMPLE_NAME == '+examples-2'
         run: |
-          ${INPUTS_SUDO} "${INPUTS_BUILT_EARTH_PATH}" ./examples/multiplatform+all
+          BUILT_EARTH="$(realpath "${INPUTS_BUILT_EARTH_PATH}")"
+          (cd examples && ${INPUTS_SUDO} "${BUILT_EARTH}" ./multiplatform+all)
           ${INPUTS_SUDO} "${INPUTS_BINARY}" run --rm earthbuild/examples:multiplatform_linux_arm64 | grep aarch64
         env:
           INPUTS_SUDO: ${{inputs.SUDO}}

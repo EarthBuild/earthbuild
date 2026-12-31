@@ -919,7 +919,7 @@ When designing builds, it is advisable to place lower-level build logic closer t
 
 This allows for low coupling between modules within your code and creates a "build API" for your directories, whereby all externally accessible artifacts are exposed explicitly.
 
-As one example, you might find the [monorepo example](https://github.com/earthbuild/earthbuild/tree/main/examples/monorepo) to be a useful case-study. However, even when a repository contains a single project, you might still find it useful to split logic across multiple Earthfiles. An example might be including Protocol Buffers generation logic inside the subdirectory containing the `.proto` files, in its own Earthfile.
+As one example, you might find the [monorepo example](https://github.com/EarthBuild/examples/tree/main/monorepo) to be a useful case-study. However, even when a repository contains a single project, you might still find it useful to split logic across multiple Earthfiles. An example might be including Protocol Buffers generation logic inside the subdirectory containing the `.proto` files, in its own Earthfile.
 
 For a real-world example, you can also take a look at EarthBuild's own build, where several Earthfiles are scattered across the repository to help organize build logic across modules, very much like regular code. Here are some examples:
 

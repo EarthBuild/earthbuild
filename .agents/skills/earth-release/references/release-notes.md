@@ -23,7 +23,6 @@ Write curated notes; never ship GitHub auto-generated "What's Changed" list.
    - `Core Go Runtime & Modules` (include release Go toolchain)
    - `CLI, Build & Linting Tools (CI & repo tooling)` (Go tools, GitHub Actions)
    - `Base & Test Container Images (CI & tests)`
-   - `Languages & Example Ecosystems (examples only — not shipped in earth or buildkitd)` (mark `(security)` bumps)
    - Table: `| Dependency | Previous Version | Updated Version | PR |`; one row per package, first-to-last version; collapse >5 Renovate bumps to `<first-PR> .. <last-PR> (<N> PRs)`.
 7. `### 🙏 Contributors`: thank human contributors by GitHub `@handle` (exclude bots); call out first-time contributors with their PR link if any.
 8. `**Full Changelog:**` line linking `<base>...<tag>` to `https://github.com/EarthBuild/earthbuild/compare/<base>...<tag>`.

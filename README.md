@@ -122,24 +122,24 @@ To build from source, check the [contributing page](./CONTRIBUTING.md).
 Here are some resources to get you started with EarthBuild
 
 - 🏁 [Getting started guide](https://docs.earthbuild.dev/basics)
-- 👀 [Examples](./examples)
-- [Go](./examples/go)
-- [JavaScript](./examples/js)
-- [Python](./examples/python)
-- [Java](./examples/java)
-- [Rust](./examples/rust)
-- [TypeScript (Node)](./examples/typescript-node)
-- [C++](./examples/cpp)
-- [C](./examples/c)
-- [dotnet (C#)](./examples/dotnet)
-- [Ruby](./examples/ruby)
-- [Scala](./examples/scala)
-- [Elixir](./examples/elixir)
-- [COBOL](./examples/cobol)
-- [Monorepo](./examples/monorepo)
-- [Multirepo](./examples/multirepo)
-- [Multiplatform Builds](./examples/multiplatform)
-- [Integration Tests](./examples/integration-test)
+- 👀 [Examples](https://github.com/EarthBuild/examples)
+- [Go](https://github.com/EarthBuild/examples/tree/main/go)
+- [JavaScript](https://github.com/EarthBuild/examples/tree/main/js)
+- [Python](https://github.com/EarthBuild/examples/tree/main/python)
+- [Java](https://github.com/EarthBuild/examples/tree/main/java)
+- [Rust](https://github.com/EarthBuild/examples/tree/main/rust)
+- [TypeScript (Node)](https://github.com/EarthBuild/examples/tree/main/typescript-node)
+- [C++](https://github.com/EarthBuild/examples/tree/main/cpp)
+- [C](https://github.com/EarthBuild/examples/tree/main/c)
+- [dotnet (C#)](https://github.com/EarthBuild/examples/tree/main/dotnet)
+- [Ruby](https://github.com/EarthBuild/examples/tree/main/ruby)
+- [Scala](https://github.com/EarthBuild/examples/tree/main/scala)
+- [Elixir](https://github.com/EarthBuild/examples/tree/main/elixir)
+- [COBOL](https://github.com/EarthBuild/examples/tree/main/cobol)
+- [Monorepo](https://github.com/EarthBuild/examples/tree/main/monorepo)
+- [Multirepo](https://github.com/EarthBuild/examples/tree/main/multirepo)
+- [Multiplatform Builds](https://github.com/EarthBuild/examples/tree/main/multiplatform)
+- [Integration Tests](https://github.com/EarthBuild/examples/tree/main/integration-test)
 - 🔍 Explore [EarthBuild's own build](https://docs.earthbuild.dev/docs/examples#earthbuilds-own-build)
 - ✔️ [Best practices](https://docs.earthbuild.dev/docs/guides/best-practices)
 
@@ -195,7 +195,7 @@ Invoke the build using `earth +all`.
 
 <div align="center"><a href="https://asciinema.org/a/351683?speed=2"><img src="img/demo-351683.gif" alt="Demonstration of a simple earth build" title="View on asciinema.org" width="600px" /></a></div>
 
-Examples for other languages are available in the [examples dir](./examples).
+Examples for other languages are available in the [examples repository](https://github.com/EarthBuild/examples).
 
 ## Features
 
@@ -254,7 +254,7 @@ build:
   SAVE ARTIFACT build/proto-example
 ```
 
-See full [example code](./examples/readme/proto).
+See full [example code](https://github.com/EarthBuild/examples/tree/main/readme/proto).
 
 ### 📦 Modern import system
 
@@ -262,7 +262,7 @@ EarthBuild can be used to reference and build targets from other directories or 
 
 ```bash
 # Try it yourself! No need to clone.
-earthbuild github.com/earthbuild/earthbuild/examples/go:main+docker
+earth github.com/EarthBuild/examples/go:main+docker
 # Run the resulting image.
 docker run --rm earthbuild/examples:go
 ```

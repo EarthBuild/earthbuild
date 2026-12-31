@@ -13,4 +13,4 @@ brew upgrade earthly
 
 "$earthly" --version
 
-"$earthly" github.com/earthbuild/earthbuild/examples/go:main+docker
+"$earthly" github.com/EarthBuild/examples/go:main+docker

@@ -20,12 +20,12 @@ Throughout this tutorial, we'll build up this example Earthfile from scratch and
 
 This tutorial focuses on using EarthBuild with a Go project, but you can find examples of Earthfiles for [Python](#more-examples), [JavaScript](#more-examples) and [Java](#more-examples) at the bottom of each page.
 
-To copy the files for [this example ( Part 1 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/go/part1) run
+To copy the files for [this example ( Part 1 )](https://github.com/EarthBuild/examples/tree/main/tutorial/go/part1) run
 
 ```bash
 mkdir tutorial
 cd tutorial
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/go:main+part1/part1 ./part1
+earth --artifact github.com/EarthBuild/examples/tutorial/go:main+part1/part1 ./part1
 ```
 
 ## Creating Your First Earthfile
@@ -157,12 +157,12 @@ podman run --rm go-example:latest
 <details open>
 <summary>JavaScript</summary>
 
-To copy the files for [this example ( Part 1 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/js/part1) run
+To copy the files for [this example ( Part 1 )](https://github.com/EarthBuild/examples/tree/main/tutorial/js/part1) run
 
 ```bash
 mkdir tutorial
 cd tutorial
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/js:main+part1/part1 ./part1
+earth --artifact github.com/EarthBuild/examples/tutorial/js:main+part1/part1 ./part1
 ```
 
 `./Earthfile`
@@ -197,12 +197,12 @@ console.log("hello world");
 <details open>
 <summary>Java</summary>
 
-To copy the files for [this example ( Part 1 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/java/part1) run
+To copy the files for [this example ( Part 1 )](https://github.com/EarthBuild/examples/tree/main/tutorial/java/part1) run
 
 ```bash
 mkdir tutorial
 cd tutorial
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/java:main+part1/part1 ./part1
+earth --artifact github.com/EarthBuild/examples/tutorial/java:main+part1/part1 ./part1
 ```
 
 `./Earthfile`
@@ -245,7 +245,7 @@ public class HelloWorld {
 
 `./build.gradle`
 
-[build.gradle](../../examples/tutorial/java/part1/build.gradle)
+[build.gradle](https://github.com/EarthBuild/examples/blob/main/tutorial/java/part1/build.gradle)
 
 ```groovy
 plugins {
@@ -281,12 +281,12 @@ tasks.named('jar') {
 <details open>
 <summary>Python</summary>
 
-To copy the files for [this example ( Part 1 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/python/part1) run
+To copy the files for [this example ( Part 1 )](https://github.com/EarthBuild/examples/tree/main/tutorial/python/part1) run
 
 ```bash
 mkdir tutorial
 cd tutorial
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/python:main+part1/part1 ./part1
+earth --artifact github.com/EarthBuild/examples/tutorial/python:main+part1/part1 ./part1
 ```
 
 `./Earthfile`

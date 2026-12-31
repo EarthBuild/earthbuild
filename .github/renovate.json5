@@ -20,7 +20,6 @@
     '**/go.mod',
     '**/go.sum',
     'docs/**',
-    'examples/**',
     '.github/**',
     'release/**',
     'buildcontext/**',
@@ -43,12 +42,6 @@
     enabled: true,
     rangeStrategy: 'pin',
   },
-  "pip_requirements": {
-    enabled: true
-  },
-  bundler: {
-    enabled: true
-  },
   "docker-compose": {
     enabled: true
   },
@@ -60,15 +53,6 @@
       '/Dockerfile*/',
       '/docker-compose*/',
     ],
-  },
-  customDatasources: {
-    zig: {
-      defaultRegistryUrlTemplate: 'https://ziglang.org/download/index.json',
-      format: 'json',
-      transformTemplates: [
-        '{ "releases": $.*.version[$not($contains($, "-dev"))].{"version": $} }',
-      ],
-    },
   },
   customManagers: [
     {
@@ -159,17 +143,6 @@
     },
     {
       customType: 'regex',
-      description: 'Update Python package versions in requirements.txt',
-      managerFilePatterns: [
-        '**/requirements.txt',
-      ],
-      matchStrings: [
-        '^(?<depName>[a-zA-Z0-9_-]+)==(?<currentValue>.+?)$',
-      ],
-      datasourceTemplate: 'pypi',
-    },
-    {
-      customType: 'regex',
       description: 'Update GitHub Actions runner versions',
       managerFilePatterns: [
         '/(^|/)\\.github/workflows/.+\\.ya?ml$/',
@@ -178,6 +151,20 @@
         '(?:runs-on|RUNS_ON):\\s*[\'"]?(?<depName>ubuntu|macos|windows)-(?<currentValue>[^\'"\\s#]+)[\'"]?',
       ],
       datasourceTemplate: 'github-runners',
+    },
+    {
+      customType: 'regex',
+      description: 'Update pinned EarthBuild/examples commit SHA in reusable-example.yml',
+      managerFilePatterns: [
+        '/^\\.github/workflows/reusable-example\\.yml$/',
+      ],
+      matchStrings: [
+        'repository:\\s*EarthBuild/examples\\s+ref:\\s*(?<currentDigest>[a-f0-9]{40})',
+      ],
+      currentValueTemplate: 'main',
+      depNameTemplate: 'EarthBuild/examples',
+      packageNameTemplate: 'https://github.com/EarthBuild/examples',
+      datasourceTemplate: 'git-refs',
     },
   ],
   labels: [
@@ -189,6 +176,17 @@
         'git.sr.ht/~nelsam/hel',
       ],
       allowedVersions: '< 1.0.0',
+    },
+    {
+      matchPackageNames: [
+        'EarthBuild/examples',
+      ],
+      matchDatasources: [
+        'git-refs',
+      ],
+      schedule: [
+        'every month',
+      ],
     },
     {
       matchPackageNames: [
@@ -211,10 +209,10 @@
     // from main, so the docs half of that split updated a branch nobody read and
     // the published pins were frozen (they sat at v0.8.13). Multi-version docs
     // branches are deferred until v0.9.x; until then main is the only base
-    // branch and every pin -- docs, examples, source and tests -- is maintained
+    // branch and every pin -- docs, source and tests -- is maintained
     // here. The three rules implementing the old split have been removed,
-    // including the one that disabled earthbuild/dind bumps under docs/ and
-    // examples/ on main, which would otherwise have frozen those the same way.
+    // including the one that disabled earthbuild/dind bumps under docs/ on
+    // main, which would otherwise have frozen those the same way.
     // group all alpine/git updates across the repo to one PR and schedule it to once a month
     {
       groupName: 'alpine/git',
@@ -307,58 +305,14 @@
       matchCurrentVersion: '/^2027\\..*/',
       allowedVersions: '/^2027\\..*/',
     },
-    // group all examples and docs dependency updates together (except EarthBuild/earthbuild and earthbuild/dind)
+    // group all Node.js dependencies in tests
     {
       matchFileNames: [
-        '**/.mise.toml',
-      ],
-      separateMajorMinor: false,
-      groupName: 'examples-and-docs-dependencies',
-      matchPackageNames: [
-        '!EarthBuild/earthbuild',
-        '!earthbuild/dind',
-      ],
-      schedule: [
-        'every month',
-      ],
-    },
-    // group all Node.js dependencies in examples
-    {
-      matchFileNames: [
-        'examples/**/package.json',
         'tests/**/package.json',
       ],
-      groupName: 'nodejs-examples-dependencies',
+      groupName: 'nodejs-test-dependencies',
       matchManagers: [
         'npm',
-      ],
-      schedule: [
-        'every month',
-      ],
-    },
-    // group all Python dependencies in examples
-    {
-      matchFileNames: [
-        'examples/**/requirements.txt',
-        'tests/**/requirements.txt',
-      ],
-      groupName: 'python-examples-dependencies',
-      matchManagers: [
-        'pip_requirements',
-      ],
-      schedule: [
-        'every month',
-      ],
-    },
-    // group all Ruby dependencies in examples
-    {
-      matchFileNames: [
-        'examples/**/Gemfile',
-        'tests/**/Gemfile',
-      ],
-      groupName: 'ruby-examples-dependencies',
-      matchManagers: [
-        'bundler',
       ],
       schedule: [
         'every month',

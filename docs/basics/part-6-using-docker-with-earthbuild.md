@@ -1,7 +1,7 @@
-To copy the files for [this example ( Part 6 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/go/part6) run
+To copy the files for [this example ( Part 6 )](https://github.com/EarthBuild/examples/tree/main/tutorial/go/part6) run
 
 ```bash
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/go:main+part6/part6 ./part6
+earth --artifact github.com/EarthBuild/examples/tutorial/go:main+part6/part6 ./part6
 ```
 
 Examples in [Python](#more-examples), [JavaScript](#more-examples) and [Java](#more-examples) are at the bottom of this page.
@@ -138,7 +138,7 @@ test-setup:
     COPY main.go .
     COPY main_integration_test.go .
     ENV CGO_ENABLED=0
-    ENTRYPOINT ["go", "test", "github.com/earthbuild/earthbuild/examples/go"]
+    ENTRYPOINT ["go", "test", "github.com/EarthBuild/examples/go"]
     SAVE IMAGE test:latest
 
 integration-tests:
@@ -162,10 +162,10 @@ earth --allow-privileged +integration-tests
 <details open>
 <summary>JavaScript</summary>
 
-To copy the files for [this example ( Part 6 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/js/part6) run
+To copy the files for [this example ( Part 6 )](https://github.com/EarthBuild/examples/tree/main/tutorial/js/part6) run
 
 ```bash
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/js:main+part6/part6 ./part6
+earth --artifact github.com/EarthBuild/examples/tutorial/js:main+part6/part6 ./part6
 ```
 
 In this example, we use `WITH DOCKER` to run a frontend app and backend api together using EarthBuild.
@@ -373,12 +373,12 @@ Now you can run `earth -P +app-with-api` to run the app and api side-by-side.
 <details open>
 <summary>Java</summary>
 
-To copy the files for [this example ( Part 6 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/java/part6) run
+To copy the files for [this example ( Part 6 )](https://github.com/EarthBuild/examples/tree/main/tutorial/java/part6) run
 
 ```bash
 mkdir tutorial
 cd tutorial
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/java:main+part6/part6 ./part6
+earth --artifact github.com/EarthBuild/examples/tutorial/java:main+part6/part6 ./part6
 ```
 
 `./Earthfile`
@@ -476,17 +476,17 @@ public class PostgreSQLJDBC {
 
 `./build.gradle`
 
-[build.gradle](../../examples/tutorial/java/part6/build.gradle)
+[build.gradle](https://github.com/EarthBuild/examples/blob/main/tutorial/java/part6/build.gradle)
 
 </details>
 
 <details open>
 <summary>Python</summary>
 
-To copy the files for [this example ( Part 6 )](https://github.com/earthbuild/earthbuild/tree/main/examples/tutorial/python/part6) run
+To copy the files for [this example ( Part 6 )](https://github.com/EarthBuild/examples/tree/main/tutorial/python/part6) run
 
 ```bash
-earth --artifact github.com/earthbuild/earthbuild/examples/tutorial/python:main+part6/part6 ./part6
+earth --artifact github.com/EarthBuild/examples/tutorial/python:main+part6/part6 ./part6
 ```
 
 `./tests/test_db_connection.py`

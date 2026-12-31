@@ -111,7 +111,7 @@ To run most tests you can issue
   +test --DOCKERHUB_AUTH=true
 ```
 
-To also build the examples, you can run
+To run all test suites (unit, script, integration, fuzz, examples from [EarthBuild/examples](https://github.com/EarthBuild/examples), no-qemu, qemu, and experimental), you can run
 
 ```bash
 ./build/*/*/earth -P  \

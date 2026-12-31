@@ -264,7 +264,7 @@ govulncheck:
 # markdown-spellcheck runs vale against md files
 markdown-spellcheck:
     # renovate: datasource=docker packageName=jdkato/vale
-    ARG --description="Vale version used for markdown spellcheck" vale_version=3.32.0
+    ARG --description="Vale version used for markdown spellcheck" vale_version=3.33.2
     FROM jdkato/vale:v$vale_version
     COPY .vale/ /etc/vale
     WORKDIR /everything

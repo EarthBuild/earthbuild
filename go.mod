@@ -32,7 +32,7 @@ require (
 	github.com/sirupsen/logrus v1.10.2
 	github.com/stretchr/testify v1.12.1
 	github.com/tonistiigi/fsutil v0.0.0-20250605211040-586307ad452f
-	github.com/urfave/cli/v3 v3.16.1
+	github.com/urfave/cli/v3 v3.17.1
 	go.etcd.io/bbolt v1.5.1
 	go.opentelemetry.io/contrib/exporters/autoexport v0.73.0
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
@@ -148,4 +148,4 @@ require (
 	howett.net/plist v1.0.1 // indirect
 )
 
-replace github.com/moby/buildkit => github.com/EarthBuild/buildkit v0.0.0-20261227124506-0ff2402c2bde
+replace github.com/moby/buildkit => github.com/EarthBuild/buildkit v0.22.1-0.20261231152951-acef189517dd

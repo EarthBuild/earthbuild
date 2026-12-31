@@ -22,9 +22,10 @@ fail() {
 
 earthfile_sha="$(sed -n "s|^ *ARG BUILDKIT_BASE_IMAGE=github.com/$repo:\([0-9a-f]\{40\}\)+build\$|\1|p" "$root/$earthfile")"
 gomod_version="$(sed -n "s|^replace github.com/moby/buildkit => github.com/$repo \(v[^ ]*\)\$|\1|p" "$root/go.mod")"
-# A pseudo-version ends in a 12-char commit prefix; a release tag is resolved to its commit.
-if [[ "$gomod_version" =~ ^v[0-9.]+-[0-9]{14}-([0-9a-f]{12})$ ]]; then
-    gomod_sha="${BASH_REMATCH[1]}"
+# A pseudo-version (vX.0.0-<ts>-<sha>, vX.Y.Z-pre.0.<ts>-<sha> or vX.Y.(Z+1)-0.<ts>-<sha>)
+# ends in a 12-char commit prefix; a release tag is resolved to its commit.
+if [[ "$gomod_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z.-]+\.)?[0-9]{14}-([0-9a-f]{12})$ ]]; then
+    gomod_sha="${BASH_REMATCH[2]}"
 elif [[ "$gomod_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     gomod_sha="$(gh api "repos/$repo/commits/$gomod_version" --jq .sha)" ||
         fail "could not resolve go.mod tag $gomod_version in $repo"

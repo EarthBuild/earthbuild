@@ -12,7 +12,7 @@ buildkitd:
             ARG BUILDKIT_BASE_IMAGE=$BUILDKIT_PROJECT+build
         END
     ELSE
-        ARG BUILDKIT_BASE_IMAGE=github.com/EarthBuild/buildkit:89081798c9065602c678fd294410d42ea4be6697+build
+        ARG BUILDKIT_BASE_IMAGE=github.com/EarthBuild/buildkit:acef189517dd5411c4cbde12a8722597853915b8+build
     END
     ARG EARTHLY_TARGET_TAG_DOCKER
     ARG --description="Image tag for the buildkitd image" TAG="dev-$EARTHLY_TARGET_TAG_DOCKER"

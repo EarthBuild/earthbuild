@@ -3,6 +3,7 @@ package variables
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -208,6 +209,18 @@ func (c *Collection) SortedOverridingVariables() []string {
 	return c.overriding().Sorted()
 }
 
+type mapEnvGetter map[string]string
+
+func (m mapEnvGetter) Get(key string) (string, bool) {
+	v, ok := m[key]
+
+	return v, ok
+}
+
+func (m mapEnvGetter) Keys() []string {
+	return slices.Sorted(maps.Keys(m))
+}
+
 // ExpandOld expands variables within the given word, it does not perform shelling-out.
 // It will eventually be removed when the ShellOutAnywhere feature is fully-adopted.
 //
@@ -242,6 +255,21 @@ func (c *Collection) Expand(word string, shellOut shell.EvalShellOutFn) (string,
 	varMap := c.effective().Map(WithActive())
 
 	return shlex.ProcessWordWithMap(word, varMap, ShellOutEnvs)
+}
+
+// ExpandHeredoc expands active variables in a COPY heredoc body using
+// Dockerfile heredoc rules (quotes preserved verbatim, no $(...) shell-outs,
+// and case-sensitive variable lookup across all host operating systems).
+func (c *Collection) ExpandHeredoc(word string) (string, error) {
+	shlex := dfShell.NewLex('\\')
+	shlex.SkipProcessQuotes = true
+
+	ret, _, err := shlex.ProcessWord(word, mapEnvGetter(c.effective().Map(WithActive())))
+	if err != nil {
+		return "", err
+	}
+
+	return ret, nil
 }
 
 func (c *Collection) overridingOrDefault(

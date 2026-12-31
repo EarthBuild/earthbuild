@@ -170,6 +170,22 @@ func (l *loader) handleCopy(ctx context.Context, cmd earthfile.Command) error {
 	srcs := args[:len(args)-1]
 	mustExist := !opts.IfExists
 
+	if len(cmd.Heredocs) > 0 {
+		matched, err := earthfile.MatchCopyHeredocs(srcs, args[len(args)-1], cmd.Heredocs)
+		if err != nil {
+			return addErrorSrc(err, cmd.SourceLocation)
+		}
+
+		nonHeredocSrcs := make([]string, 0, len(matched)-len(cmd.Heredocs))
+		for _, src := range matched {
+			if src.Heredoc == nil {
+				nonHeredocSrcs = append(nonHeredocSrcs, src.Arg)
+			}
+		}
+
+		srcs = nonHeredocSrcs
+	}
+
 	for _, src := range srcs {
 		err := l.handleCopySrc(ctx, cmd, src, mustExist)
 		if err != nil {
@@ -257,6 +273,10 @@ func (l *loader) handleCopySrc(ctx context.Context, cmd earthfile.Command, src s
 	}
 
 	if !classical {
+		if len(cmd.Heredocs) > 0 {
+			return newError(cmd.SourceLocation, "combining artifacts and heredocs in a single COPY command is not allowed")
+		}
+
 		extraArgs, err = l.expandArgsSlice(extraArgs)
 		if err != nil {
 			return wrapError(err, cmd.SourceLocation, "failed to expand args")

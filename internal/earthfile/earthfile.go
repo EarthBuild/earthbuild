@@ -74,11 +74,33 @@ func (s Statement) Location() SourceLocation {
 	}
 }
 
+// Heredoc represents an inline multi-line document associated with a command.
+// Content stores the raw, unchomped heredoc body; consumers apply
+// ChompHeredocContent for COPY and bare RUN, while complex RUN reconstitutes
+// raw content so /bin/sh handles <<- natively.
+type Heredoc struct {
+	Name           string         `json:"name"`
+	Content        string         `json:"content"`
+	SourceLocation SourceLocation `json:"sourceLocation,omitzero"`
+	FileDescriptor uint32         `json:"fileDescriptor,omitzero"`
+	Chomp          bool           `json:"chomp,omitzero"`
+	Expand         bool           `json:"expand,omitzero"`
+}
+
+// MatchesDecl reports whether h has the same declaration metadata as d.
+func (h Heredoc) MatchesDecl(d HeredocDecl) bool {
+	return h.Name == d.Name &&
+		h.FileDescriptor == d.FileDescriptor &&
+		h.Chomp == d.Chomp &&
+		h.Expand == d.Expand
+}
+
 // Command is the AST representation of an Earthfile command.
 type Command struct {
 	Name           Cmd            `json:"name"`
 	Docs           string         `json:"docs,omitempty"`
 	Args           []string       `json:"args,omitempty"`
+	Heredocs       []Heredoc      `json:"heredocs,omitempty"`
 	SourceLocation SourceLocation `json:"sourceLocation,omitzero"`
 	ExecMode       bool           `json:"execMode,omitzero"`
 }
@@ -87,8 +109,57 @@ type Command struct {
 func (c Command) Clone() Command {
 	newCmd := c
 	newCmd.Args = slices.Clone(c.Args)
+	newCmd.Heredocs = slices.Clone(c.Heredocs)
 
 	return newCmd
+}
+
+// CanContainHeredoc reports whether cmd supports heredoc syntax.
+func CanContainHeredoc(cmd Cmd) bool {
+	return cmd == CmdRun || cmd == CmdCopy
+}
+
+// CopySource represents either a non-heredoc COPY source argument (Heredoc == nil)
+// or a matched heredoc declaration (Heredoc != nil) in original argument order.
+type CopySource struct {
+	Heredoc *Heredoc
+	Arg     string
+}
+
+// MatchCopyHeredocs validates that dest is not a heredoc declaration and aligns
+// heredoc declarations in srcs positionally with heredocs.
+func MatchCopyHeredocs(srcs []string, dest string, heredocs []Heredoc) ([]CopySource, error) {
+	if _, ok := ParseHeredocDecl(dest); ok {
+		return nil, fmt.Errorf("COPY destination %q cannot be a heredoc; missing destination path", dest)
+	}
+
+	out := make([]CopySource, 0, len(srcs))
+	heredocIdx := 0
+
+	for _, src := range srcs {
+		decl, ok := ParseHeredocDecl(src)
+		if !ok {
+			out = append(out, CopySource{Arg: src})
+
+			continue
+		}
+
+		if heredocIdx >= len(heredocs) || !heredocs[heredocIdx].MatchesDecl(decl) {
+			return nil, fmt.Errorf("heredoc declaration %q does not match parsed heredoc", src)
+		}
+
+		out = append(out, CopySource{
+			Arg:     src,
+			Heredoc: &heredocs[heredocIdx],
+		})
+		heredocIdx++
+	}
+
+	if heredocIdx != len(heredocs) {
+		return nil, fmt.Errorf("COPY heredoc count (%d) does not match declarations (%d)", len(heredocs), heredocIdx)
+	}
+
+	return out, nil
 }
 
 // WithStatement is the AST representation of a "WITH" statement.

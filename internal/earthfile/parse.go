@@ -285,7 +285,7 @@ func isCommandToken(t itemType) bool {
 	case itemError, itemEOF, itemNL, itemIndent, itemDedent, itemWS, itemComment,
 		itemEOLComment, itemElseIf, itemElse, itemEnd, itemVersion, itemDocker,
 		itemCatch, itemFinally, itemTarget, itemUserCommand, itemFunction,
-		itemAtom, itemEquals:
+		itemAtom, itemEquals, itemHeredoc:
 		return false
 	}
 
@@ -676,7 +676,21 @@ func (p *parser) parseCommand() (Command, error) {
 		return cmd, err
 	}
 
+	isHeredocCmd := tok.Typ == itemRun || tok.Typ == itemCopy
+
 	for i := range args {
+		if strings.IndexByte(args[i], '\\') < 0 {
+			continue
+		}
+
+		if isHeredocCmd {
+			if cleaned, _, ok := cleanHeredocAtom(args[i]); ok {
+				args[i] = cleaned
+
+				continue
+			}
+		}
+
 		args[i] = replaceEscape(args[i])
 	}
 
@@ -700,10 +714,77 @@ func (p *parser) parseCommand() (Command, error) {
 		}
 	}
 
+	if isHeredocCmd {
+		var heredocs []Heredoc
+
+		for p.peek().Typ == itemHeredoc {
+			hTok := p.next()
+			hLoc := tokenLocation(p.lex.name, hTok)
+			hLoc.EndLine = hTok.Line + strings.Count(hTok.Val, "\n")
+			heredocs = append(heredocs, Heredoc{
+				SourceLocation: hLoc,
+				Content:        hTok.Val,
+			})
+			endLoc = hLoc
+		}
+
+		if errTok := p.peek(); errTok.Typ == itemError {
+			p.next()
+			return cmd, p.errorf(errTok, "%s", errTok.Val)
+		}
+
+		if !cmd.ExecMode {
+			err := p.validateAndAssignHeredocs(tok, &cmd, heredocs)
+			if err != nil {
+				return cmd, err
+			}
+		}
+	}
+
 	cmd.SourceLocation.EndLine = endLoc.EndLine
 	cmd.SourceLocation.EndColumn = endLoc.EndColumn
 
 	return cmd, nil
+}
+
+func (p *parser) validateAndAssignHeredocs(tok item, cmd *Command, heredocs []Heredoc) error {
+	var heredocDecls []HeredocDecl
+
+	for _, arg := range cmd.Args {
+		if decl, ok := ParseHeredocDecl(arg); ok {
+			heredocDecls = append(heredocDecls, decl)
+		}
+	}
+
+	if len(heredocs) == 0 && len(heredocDecls) == 0 {
+		return nil
+	}
+
+	if cmd.Name == CmdCopy && len(cmd.Args) > 0 {
+		if _, ok := ParseHeredocDecl(cmd.Args[len(cmd.Args)-1]); ok {
+			return p.errorf(tok, "COPY cannot accept a heredoc as a destination")
+		}
+	}
+
+	if len(heredocs) != len(heredocDecls) {
+		return p.errorf(
+			tok,
+			"number of heredocs (%d) does not match number of declarations (%d)",
+			len(heredocs),
+			len(heredocDecls),
+		)
+	}
+
+	for idx := range heredocs {
+		heredocs[idx].Name = heredocDecls[idx].Name
+		heredocs[idx].FileDescriptor = heredocDecls[idx].FileDescriptor
+		heredocs[idx].Chomp = heredocDecls[idx].Chomp
+		heredocs[idx].Expand = heredocDecls[idx].Expand
+	}
+
+	cmd.Heredocs = heredocs
+
+	return nil
 }
 
 func (p *parser) parseArgsUntilNL() ([]string, SourceLocation, error) {
@@ -730,6 +811,10 @@ func (p *parser) parseArgsUntilNL() ([]string, SourceLocation, error) {
 			// ignore
 		case itemNL, itemEOLComment:
 			p.next()
+
+			if t.Typ == itemEOLComment && p.peek().Typ == itemNL {
+				p.next()
+			}
 
 			endLoc.EndLine = t.Line
 			endLoc.EndColumn = t.Col
@@ -1441,9 +1526,7 @@ func matchLineContinuationFrom(s string, i int) int {
 	pos := i + 1
 
 	// Consume [ \t]*
-	for pos < len(s) && (s[pos] == ' ' || s[pos] == '\t') {
-		pos++
-	}
+	pos = skipHorizontalSpace(s, pos)
 
 	// Consume optional comment (#[^\n\r]*)?
 	if pos < len(s) && s[pos] == '#' {
@@ -1454,19 +1537,15 @@ func matchLineContinuationFrom(s string, i int) int {
 	}
 
 	// Consume newline: (\n|(\r\n))
-	switch {
-	case pos < len(s) && s[pos] == '\n':
-		pos++
-	case pos+1 < len(s) && s[pos] == '\r' && s[pos+1] == '\n':
-		pos += 2
-	default:
+	n := lineBreakLen(s, pos)
+	if n == 0 {
 		return 0
 	}
 
+	pos += n
+
 	// Consume [ \t]*
-	for pos < len(s) && (s[pos] == ' ' || s[pos] == '\t') {
-		pos++
-	}
+	pos = skipHorizontalSpace(s, pos)
 
 	// Consume ((#[^\n\r]*)?(\n|(\r\n))[\t ]*)*
 loop:
@@ -1481,79 +1560,156 @@ loop:
 		}
 
 		// Newline
-		switch {
-		case pos < len(s) && s[pos] == '\n':
-			pos++
-		case pos+1 < len(s) && s[pos] == '\r' && s[pos+1] == '\n':
-			pos += 2
-		default:
+		n := lineBreakLen(s, pos)
+		if n == 0 {
 			pos = start
 			break loop
 		}
 
+		pos += n
+
 		// Spaces/tabs
-		for pos < len(s) && (s[pos] == ' ' || s[pos] == '\t') {
-			pos++
-		}
+		pos = skipHorizontalSpace(s, pos)
 	}
 
 	return pos - i
 }
 
+// matchQuotedLineContinuationFrom matches a backslash line continuation inside quotes starting at index i of s.
+// It matches strictly `\` + `[ \t]*` + `(\n|\r\n)` + `[ \t]*` with zero `#` comment stripping
+// and a single line break per `\` continuation, returning 0 on bare `\r` or EOF.
+func matchQuotedLineContinuationFrom(s string, i int) int {
+	if i >= len(s) || s[i] != '\\' {
+		return 0
+	}
+
+	pos := i + 1
+
+	pos = skipHorizontalSpace(s, pos)
+
+	n := lineBreakLen(s, pos)
+	if n == 0 {
+		return 0
+	}
+
+	pos += n
+
+	pos = skipHorizontalSpace(s, pos)
+
+	return pos - i
+}
+
 func replaceEscape(str string) string {
-	if !strings.ContainsAny(str, "\\'\"") {
+	if strings.IndexByte(str, '\\') < 0 {
+		return str
+	}
+
+	var sb strings.Builder
+	sb.Grow(len(str))
+
+	for i := 0; i < len(str); {
+		if str[i] != '\\' {
+			sb.WriteByte(str[i])
+
+			i++
+
+			continue
+		}
+
+		// Strip legacy non-heredoc line continuations regardless of quote state
+		// because Earthfile continuations are resolved before the shell ever sees
+		// the command (matching the pre-0.8.18 ANTLR parser).
+		if n := matchLineContinuationFrom(str, i); n > 0 {
+			i += n
+
+			continue
+		}
+
+		sb.WriteByte('\\')
+
+		i++
+
+		if i < len(str) {
+			sb.WriteByte(str[i])
+
+			i++
+		}
+	}
+
+	return sb.String()
+}
+
+func replaceHeredocEscape(str string) string {
+	if strings.IndexByte(str, '\\') < 0 {
 		return str
 	}
 
 	var (
-		sb       strings.Builder
-		inDouble bool
-		inSingle bool
-		i        int
+		sb              strings.Builder
+		quote           byte
+		sawInvalidDelim bool
 	)
 
 	sb.Grow(len(str))
 
-	for i < len(str) {
+	for i := 0; i < len(str); {
+		if quote == 0 && sawInvalidDelim {
+			sb.WriteString(replaceEscape(str[i:]))
+
+			break
+		}
+
 		c := str[i]
 
 		switch {
 		case c == '\\':
-			// Line continuations are stripped regardless of quote state:
-			// Earthfile continuations are resolved before the shell ever
-			// sees the command (the pre-0.8.18 antlr parser behaved the
-			// same), so a trailing backslash inside quotes joins lines
-			// rather than surviving as a literal.
-			n := matchLineContinuationFrom(str, i)
-			if n > 0 {
-				i += n
+			var n int
+			if quote != 0 {
+				n = matchQuotedLineContinuationFrom(str, i)
 			} else {
-				sb.WriteByte(c)
-
-				i++
-
-				if i < len(str) {
-					sb.WriteByte(str[i])
-
-					i++
-				}
+				n = matchLineContinuationFrom(str, i)
 			}
 
-		case c == '"' && !inSingle:
-			inDouble = !inDouble
+			if n > 0 {
+				i += n
+
+				continue
+			}
 
 			sb.WriteByte(c)
 
 			i++
 
-		case c == '\'' && !inDouble:
-			inSingle = !inSingle
+			if quote == '\'' {
+				continue
+			}
+
+			if i < len(str) {
+				if isInvalidHeredocDelimByte(str[i]) {
+					sawInvalidDelim = true
+				}
+
+				sb.WriteByte(str[i])
+
+				i++
+			}
+
+		case (c == '"' || c == '\'') && (quote == 0 || quote == c):
+			if quote == 0 {
+				quote = c
+			} else {
+				quote = 0
+			}
 
 			sb.WriteByte(c)
 
 			i++
 
 		default:
+			if isInvalidHeredocDelimByte(c) {
+				sawInvalidDelim = true
+			}
+
 			sb.WriteByte(c)
 
 			i++

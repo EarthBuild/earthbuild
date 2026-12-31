@@ -47,6 +47,7 @@ type WithDockerOpt struct {
 	CacheID               string
 	Pulls                 []DockerPullOpt
 	Secrets               []string
+	Heredocs              []RunHeredoc
 	extraRunOpts          []llb.RunOption
 	Mounts                []string
 	TryCatchSaveArtifacts []debuggercommon.SaveFilesSettings

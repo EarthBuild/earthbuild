@@ -615,6 +615,138 @@ build:
 	require.NotContains(t, out, "--UNUSED_FLAG")
 }
 
+func TestDocGlobalArgHeredocs(t *testing.T) {
+	t.Parallel()
+
+	content := `VERSION 0.8
+
+ARG --global --description="Run unquoted arg" RUN_UNQUOTED="a"
+ARG --global --description="Run quoted arg" RUN_QUOTED="b"
+ARG --global --description="Run complex quoted arg" RUN_COMPLEX_QUOTED="b1"
+ARG --global --description="Run flagged quoted arg" RUN_FLAGGED_QUOTED="b2"
+ARG --global --description="Run bool flag arg" RUN_BOOL_FLAG="true"
+ARG --global --description="Run dynamic flag quoted arg" RUN_DYN_FLAG_QUOTED="b3"
+ARG --global --description="Run double-dash quoted arg" RUN_DOUBLE_DASH_QUOTED="b4"
+ARG --global --description="Run unknown flag quoted arg" RUN_UNKNOWN_FLAG_QUOTED="b6"
+ARG --global --description="Run fd quoted arg" RUN_FD_QUOTED="b5"
+ARG --global --description="Copy unquoted arg" COPY_UNQUOTED="c"
+ARG --global --description="Copy single-quoted arg" COPY_SQUOTED="d"
+ARG --global --description="Copy double-quoted arg" COPY_DQUOTED="e"
+ARG --global --description="Run delimiter arg" RUN_DELIM="EOF"
+ARG --global --description="Copy delimiter arg" COPY_DELIM="EOF"
+ARG --global --description="With Docker unquoted arg" WD_UNQUOTED="wd1"
+ARG --global --description="With Docker bare quoted arg" WD_BARE_QUOTED="wd2"
+ARG --global --description="With Docker complex quoted arg" WD_COMPLEX_QUOTED="wd3"
+ARG --global --description="Multi-heredoc unquoted arg" MULTI_UNQUOTED="m1"
+ARG --global --description="Multi-heredoc quoted arg" MULTI_QUOTED="m2"
+ARG --global --description="Mixed copy local src arg" LOCAL_SRC="src.txt"
+ARG --global --description="Mixed copy dest dir arg" DEST_DIR="/dst/"
+ARG --global --description="Mixed copy quoted body arg" MIXED_COPY_QUOTED="mc1"
+
+# build documents build
+build:
+    RUN <<EOF
+echo "$RUN_UNQUOTED"
+EOF
+    RUN <<'EOF'
+echo "$RUN_QUOTED"
+EOF
+    RUN cat <<'EOF' > /tmp/out
+echo "$RUN_COMPLEX_QUOTED"
+EOF
+    RUN --no-cache --secret=S <<'EOF'
+echo "$RUN_FLAGGED_QUOTED"
+EOF
+    RUN --no-cache=$RUN_BOOL_FLAG <<'EOF'
+echo "$RUN_DYN_FLAG_QUOTED"
+EOF
+    RUN -- <<'EOF'
+echo "$RUN_DOUBLE_DASH_QUOTED"
+EOF
+    RUN --nonexistent-flag <<'EOF'
+echo "$RUN_UNKNOWN_FLAG_QUOTED"
+EOF
+    RUN 3<<'EOF' cat <&3
+echo "$RUN_FD_QUOTED"
+EOF
+    WITH DOCKER
+        RUN <<EOF
+echo "$WD_UNQUOTED"
+EOF
+    END
+    WITH DOCKER
+        RUN <<'EOF'
+echo "$WD_BARE_QUOTED"
+EOF
+    END
+    WITH DOCKER
+        RUN cat <<'EOF'
+echo "$WD_COMPLEX_QUOTED"
+EOF
+    END
+    RUN cat <<EOF1 <<'EOF2'
+$MULTI_UNQUOTED
+EOF1
+$MULTI_QUOTED
+EOF2
+    COPY <<EOF /etc/unquoted.conf
+val=$COPY_UNQUOTED
+EOF
+    COPY <<'EOF' /etc/squoted.conf
+val=$COPY_SQUOTED
+EOF
+    COPY <<"EOF" /etc/dquoted.conf
+val=$COPY_DQUOTED
+EOF
+    COPY $LOCAL_SRC <<'EOF' $DEST_DIR
+val=$MIXED_COPY_QUOTED
+EOF
+    RUN <<$RUN_DELIM
+echo "no var here"
+$RUN_DELIM
+    COPY <<$COPY_DELIM /etc/delim.conf
+val=literal
+$COPY_DELIM
+`
+	ef, err := earthfile.Parse("Earthfile", content)
+	require.NoError(t, err)
+
+	ftrs, _, err := features.Get(ef.Version)
+	require.NoError(t, err)
+	_, err = ftrs.ProcessFlags()
+	require.NoError(t, err)
+
+	tgt := mustFindDocTarget(t, ef, "build")
+
+	out, err := captureDoc(func(d *Doc) error {
+		return d.documentSingleTarget(d.writer(), "", ftrs, ef.BaseRecipe, tgt, true)
+	})
+	require.NoError(t, err)
+
+	require.Contains(t, out, "--RUN_UNQUOTED (global)")
+	require.Contains(t, out, "--RUN_QUOTED (global)")
+	require.NotContains(t, out, "--RUN_COMPLEX_QUOTED")
+	require.Contains(t, out, "--RUN_FLAGGED_QUOTED (global)")
+	require.Contains(t, out, "--RUN_BOOL_FLAG (global)")
+	require.Contains(t, out, "--RUN_DYN_FLAG_QUOTED (global)")
+	require.Contains(t, out, "--RUN_DOUBLE_DASH_QUOTED (global)")
+	require.Contains(t, out, "--RUN_UNKNOWN_FLAG_QUOTED (global)")
+	require.NotContains(t, out, "--RUN_FD_QUOTED")
+	require.Contains(t, out, "--WD_UNQUOTED (global)")
+	require.Contains(t, out, "--WD_BARE_QUOTED (global)")
+	require.NotContains(t, out, "--WD_COMPLEX_QUOTED")
+	require.Contains(t, out, "--MULTI_UNQUOTED (global)")
+	require.NotContains(t, out, "--MULTI_QUOTED")
+	require.Contains(t, out, "--COPY_UNQUOTED (global)")
+	require.NotContains(t, out, "--COPY_SQUOTED")
+	require.NotContains(t, out, "--COPY_DQUOTED")
+	require.Contains(t, out, "--LOCAL_SRC (global)")
+	require.Contains(t, out, "--DEST_DIR (global)")
+	require.NotContains(t, out, "--MIXED_COPY_QUOTED")
+	require.NotContains(t, out, "--RUN_DELIM")
+	require.NotContains(t, out, "--COPY_DELIM")
+}
+
 func TestDocString(t *testing.T) {
 	t.Parallel()
 

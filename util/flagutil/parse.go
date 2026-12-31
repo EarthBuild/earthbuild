@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -28,18 +29,54 @@ func ParseArgs(command string, data any, args []string) ([]string, error) {
 	return ParseArgsWithValueModifier(command, data, args, nil)
 }
 
+// CleanArgs merges quoted and parenthesized tokens in args while keeping
+// heredoc declarations atomic for commands that support heredocs.
+func CleanArgs(cmdName string, args []string) []string {
+	if !earthfile.CanContainHeredoc(earthfile.Cmd(cmdName)) {
+		return stringutil.ProcessParamsAndQuotes(args)
+	}
+
+	return stringutil.ProcessParamsAndQuotesWithAtomic(args, func(arg string) bool {
+		_, ok := earthfile.ParseHeredocDecl(arg)
+		return ok
+	})
+}
+
 // ParseArgsCleaned parses arguments properly handling quoting rules.
 func ParseArgsCleaned(cmdName string, opts any, args []string) ([]string, error) {
-	processed := stringutil.ProcessParamsAndQuotes(args)
-	return ParseArgs(cmdName, opts, processed)
+	return ParseArgs(cmdName, opts, CleanArgs(cmdName, args))
 }
 
 // ParseArgsWithValueModifierCleaned parses args similarly, extracting a value modifier if applicable.
 func ParseArgsWithValueModifierCleaned(
 	cmdName string, opts any, args []string, argumentModFunc ArgumentModFunc,
 ) ([]string, error) {
-	processed := stringutil.ProcessParamsAndQuotes(args)
-	return ParseArgsWithValueModifier(cmdName, opts, processed, argumentModFunc)
+	return ParseArgsWithValueModifier(cmdName, opts, CleanArgs(cmdName, args), argumentModFunc)
+}
+
+// ParseArgsCleanedStatic parses cleaned command arguments for static AST
+// inspection (such as earthfile2llb.IsBareRunHeredoc) without printing flag
+// errors or help to stderr, preserving valid boolean literals (such as
+// --flag=false) while treating dynamic long boolean flag values (such as
+// --flag=$VAR) as flag-present. Dynamic-value coercion inherits
+// preprocessArgs behavior and applies only to long boolean flags.
+func ParseArgsCleanedStatic(cmdName string, opts any, args []string) ([]string, error) {
+	return ParseArgsWithValueModifierAndOptions(
+		cmdName,
+		opts,
+		CleanArgs(cmdName, args),
+		func(_ string, _ *flags.Option, flagVal *string) (*string, error) {
+			if flagVal != nil {
+				_, err := strconv.ParseBool(*flagVal)
+				if err == nil {
+					return flagVal, nil
+				}
+			}
+
+			return nil, nil
+		},
+		flags.PassDoubleDash|flags.PassAfterNonOption|flags.AllowBoolValues,
+	)
 }
 
 // ParseArgsWithValueModifier parses flags and args from a command string; it accepts an optional argumentModFunc

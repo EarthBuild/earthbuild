@@ -3,6 +3,7 @@ package earthfile
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -79,6 +80,7 @@ const (
 	itemFunction
 	itemAtom
 	itemEquals
+	itemHeredoc
 )
 
 // Cmd represents a custom string type for Earthfile command names.
@@ -161,6 +163,8 @@ func (i item) String() string {
 		return "dedent"
 	case itemWS:
 		return "whitespace"
+	case itemHeredoc:
+		return "heredoc"
 	case itemComment, itemFrom, itemFromDockerfile, itemLocally, itemCopy, itemSaveArtifact,
 		itemSaveImage, itemRun, itemExpose, itemVolume, itemEnv, itemArg,
 		itemSet, itemLet, itemLabel, itemBuild, itemWorkdir, itemIf,
@@ -183,26 +187,37 @@ func (i item) String() string {
 // stateFn represents the state of the scanner as a function that returns the next state.
 type stateFn func(*lexer) stateFn
 
+type heredocPrefixState uint8
+
+const (
+	heredocPrefixUnknown heredocPrefixState = iota
+	heredocPrefixNo
+	heredocPrefixYes
+)
+
 // lexer holds the state of the scanner.
 type lexer struct {
-	input           string
-	name            string
-	keyValueCmdType Cmd
-	state           stateFn
-	itemsArr        [32]item
-	indentArr       [16]int
-	itemsStart      int
-	itemsEnd        int
-	indentLen       int
-	line            int
-	lastPos         pos
-	width           pos
-	start           pos
-	col             int
-	startLine       int
-	startCol        int
-	pos             pos
-	isStartOfLine   bool
+	input             string
+	name              string
+	currentCmd        Cmd
+	state             stateFn
+	pendingHeredocs   []pendingHeredoc
+	itemsArr          [32]item
+	indentArr         [16]int
+	itemsStart        int
+	itemsEnd          int
+	indentLen         int
+	line              int
+	lastPos           pos
+	width             pos
+	start             pos
+	col               int
+	startLine         int
+	startCol          int
+	pos               pos
+	heredocCheckedPos pos
+	heredocPrefix     heredocPrefixState
+	isStartOfLine     bool
 }
 
 // next returns the next rune in the input.
@@ -274,12 +289,26 @@ func (l *lexer) emit(t itemType) {
 		l.itemsEnd++
 	}
 
+	if t == itemAtom && CanContainHeredoc(l.currentCmd) {
+		if cleaned, _, ok := cleanHeredocAtom(l.input[l.start:l.pos]); ok {
+			if decl, ok := ParseHeredocDecl(cleaned); ok {
+				l.pendingHeredocs = append(l.pendingHeredocs, pendingHeredoc{
+					HeredocDecl: decl,
+					line:        l.startLine,
+				})
+			}
+		}
+	}
+
 	l.start = l.pos
 	l.startLine = l.line
 	l.startCol = l.col
+	l.heredocPrefix = heredocPrefixUnknown
+	l.heredocCheckedPos = 0
 
-	if t == itemNL {
+	if t == itemNL || t == itemEOF {
 		l.isStartOfLine = true
+		l.currentCmd = ""
 	} else if t != itemWS && t != itemComment {
 		l.isStartOfLine = false
 	}
@@ -290,6 +319,8 @@ func (l *lexer) ignore() {
 	l.start = l.pos
 	l.startLine = l.line
 	l.startCol = l.col
+	l.heredocPrefix = heredocPrefixUnknown
+	l.heredocCheckedPos = 0
 }
 
 // errorf returns an error token and terminates the scan by passing
@@ -379,6 +410,39 @@ func (l *lexer) skipSpaceCount() int {
 // isEndOfLine reports whether r is an end-of-line character.
 func isEndOfLine(r rune) bool {
 	return r == '\r' || r == '\n'
+}
+
+func lineBreakLen(s string, i int) int {
+	if i < len(s) && s[i] == '\n' {
+		return 1
+	}
+
+	if i+1 < len(s) && s[i] == '\r' && s[i+1] == '\n' {
+		return 2
+	}
+
+	return 0
+}
+
+func skipHorizontalSpace(s string, i int) int {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+
+	return i
+}
+
+func (l *lexer) advanceBytes(n int) {
+	for end := l.pos + pos(n); l.pos < end; {
+		l.next()
+	}
+}
+
+func (l *lexer) consumeLineBreak() bool {
+	n := lineBreakLen(l.input, int(l.pos))
+	l.advanceBytes(n)
+
+	return n > 0
 }
 
 // isAlphaNumeric reports whether r is an alphabetic, digit, or underscore.
@@ -660,19 +724,15 @@ func lexCommandKeyword(l *lexer) stateFn {
 		typ = itemVolume
 	case CmdEnv:
 		typ = itemEnv
-		l.keyValueCmdType = CmdEnv
 		nextState = lexKeyValueCommandArgs
 	case CmdArg:
 		typ = itemArg
-		l.keyValueCmdType = CmdArg
 		nextState = lexKeyValueCommandArgs
 	case CmdSet:
 		typ = itemSet
-		l.keyValueCmdType = CmdSet
 		nextState = lexKeyValueCommandArgs
 	case CmdLet:
 		typ = itemLet
-		l.keyValueCmdType = CmdLet
 		nextState = lexKeyValueCommandArgs
 	case CmdLabel:
 		typ = itemLabel
@@ -734,6 +794,7 @@ func lexCommandKeyword(l *lexer) stateFn {
 		return l.errorf("unknown command keyword: %q", val)
 	}
 
+	l.currentCmd = val
 	l.emit(typ)
 
 	return nextState
@@ -749,10 +810,21 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 				l.emit(itemAtom)
 			}
 
+			if len(l.pendingHeredocs) > 0 {
+				decl := l.pendingHeredocs[0]
+
+				return l.errorf("unterminated heredoc %q (opened at line %d)", decl.Name, decl.line)
+			}
+
 			l.emit(itemEOF)
 
 			return nil
 		case isSpace(r):
+			if l.shouldMergeHeredocOpSpace() {
+				l.skipSpace()
+				continue
+			}
+
 			if l.pos > l.start {
 				l.emit(itemAtom)
 			}
@@ -763,12 +835,21 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 				l.emit(itemAtom)
 			}
 
-			r = l.next()
-			if r == '\r' && l.peek() == '\n' {
-				l.next()
+			isCRLFOrLF := l.consumeLineBreak()
+			if !isCRLFOrLF {
+				l.next() // consume bare '\r'
+
+				if len(l.pendingHeredocs) > 0 {
+					decl := l.pendingHeredocs[0]
+					return l.errorf("heredoc %q header must end with LF or CRLF (opened at line %d)", decl.Name, decl.line)
+				}
 			}
 
 			l.emit(itemNL)
+
+			if len(l.pendingHeredocs) > 0 {
+				return lexHeredocBodies
+			}
 
 			return lexRecipe
 		case r == '#':
@@ -779,26 +860,7 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 			}
 
 			if isFullLineComment(l) {
-				l.next() // consume '#'
-
-				for {
-					r2 := l.peek()
-					if isEndOfLine(r2) || r2 == eof {
-						break
-					}
-
-					l.next()
-				}
-
-				if isEndOfLine(l.peek()) {
-					r2 := l.next()
-					if r2 == '\r' && l.peek() == '\n' {
-						l.next()
-					}
-				}
-
-				l.ignore()
-
+				lexSkipFullLineComment(l)
 				continue
 			}
 
@@ -806,52 +868,45 @@ func lexRecipeCommandArgs(l *lexer) stateFn {
 				l.emit(itemAtom)
 			}
 
-			isOnlySpace := true
-
-			for i := l.pos - 1; i >= 0; i-- {
-				if l.input[i] == '\n' || l.input[i] == '\r' {
-					break
-				}
-
-				if l.input[i] != ' ' && l.input[i] != '\t' {
-					isOnlySpace = false
-					break
-				}
-			}
-
 			lexConsumeComment(l)
-
-			if isOnlySpace {
-				r2 := l.peek()
-				if isEndOfLine(r2) {
-					r2 = l.next()
-					if r2 == '\r' && l.peek() == '\n' {
-						l.next()
-					}
-				}
-			}
 
 			return lexRecipeCommandArgs
 		case r == '\\':
 			lexConsumeEscapeOrContinuation(l)
 		case r == '"':
+			isHeredocQuote := l.inHeredocAtomPrefix()
+
 			l.next()
 
-			err := lexDoubleQuoteBody(l)
+			var err error
+			if isHeredocQuote {
+				err = lexHeredocDoubleQuoteBody(l)
+			} else {
+				err = lexDoubleQuoteBody(l)
+			}
+
 			if err != nil {
 				return l.errorf("%v", err)
 			}
 		case r == '\'':
+			isHeredocQuote := l.inHeredocAtomPrefix()
+
 			l.next()
 
-			err := lexSingleQuoteBody(l)
+			var err error
+			if isHeredocQuote {
+				err = lexPOSIXSingleQuoteBody(l)
+			} else {
+				err = lexSingleQuoteBody(l)
+			}
+
 			if err != nil {
 				return l.errorf("%v", err)
 			}
 		case r == '$':
 			l.next()
 
-			if l.peek() == '(' {
+			if l.peek() == '(' && !l.inHeredocAtomPrefix() {
 				l.next()
 
 				err := lexShellOutBody(l)
@@ -933,7 +988,7 @@ func lexKeyValueCommandArgs(l *lexer) stateFn {
 			l.next()
 		}
 
-		return l.errorf("invalid %s key definition %s", l.keyValueCmdType, l.input[l.start:l.pos])
+		return l.errorf("invalid %s key definition %s", l.currentCmd, l.input[l.start:l.pos])
 	}
 
 	l.next() // consume first char
@@ -962,7 +1017,7 @@ func lexKeyValueCommandArgs(l *lexer) stateFn {
 			l.next()
 		}
 
-		return l.errorf("invalid %s key definition %s", l.keyValueCmdType, l.input[l.start:l.pos])
+		return l.errorf("invalid %s key definition %s", l.currentCmd, l.input[l.start:l.pos])
 	}
 
 	// Key is valid! Emit it.
@@ -1011,26 +1066,7 @@ func lexGlobalCommandArgs(l *lexer) stateFn {
 			}
 
 			if isFullLineComment(l) {
-				l.next() // consume '#'
-
-				for {
-					r2 := l.peek()
-					if isEndOfLine(r2) || r2 == eof {
-						break
-					}
-
-					l.next()
-				}
-
-				if isEndOfLine(l.peek()) {
-					r2 := l.next()
-					if r2 == '\r' && l.peek() == '\n' {
-						l.next()
-					}
-				}
-
-				l.ignore()
-
+				lexSkipFullLineComment(l)
 				continue
 			}
 
@@ -1038,30 +1074,7 @@ func lexGlobalCommandArgs(l *lexer) stateFn {
 				l.emit(itemAtom)
 			}
 
-			isOnlySpace := true
-
-			for i := l.pos - 1; i >= 0; i-- {
-				if l.input[i] == '\n' || l.input[i] == '\r' {
-					break
-				}
-
-				if l.input[i] != ' ' && l.input[i] != '\t' {
-					isOnlySpace = false
-					break
-				}
-			}
-
 			lexConsumeComment(l)
-
-			if isOnlySpace {
-				r2 := l.peek()
-				if isEndOfLine(r2) {
-					r2 = l.next()
-					if r2 == '\r' && l.peek() == '\n' {
-						l.next()
-					}
-				}
-			}
 
 			return lexGlobalCommandArgs
 		case r == '\\':
@@ -1113,6 +1126,27 @@ func lexConsumeEscape(l *lexer) {
 	}
 }
 
+func lexSkipFullLineComment(l *lexer) {
+	if l.pos > l.start {
+		l.emit(itemAtom)
+	}
+
+	l.next() // consume '#'
+
+	for {
+		r2 := l.peek()
+		if isEndOfLine(r2) || r2 == eof {
+			break
+		}
+
+		l.next()
+	}
+
+	l.consumeLineBreak()
+
+	l.ignore()
+}
+
 func isFullLineComment(l *lexer) bool {
 	if l.peek() != '#' {
 		return false
@@ -1149,90 +1183,44 @@ func isCommentStart(l *lexer) bool {
 // lexConsumeEscapeOrContinuation determines whether a backslash indicates
 // a line continuation or an escaped character, and consumes it accordingly.
 func lexConsumeEscapeOrContinuation(l *lexer) {
-	idx := l.pos + 1
-	isContinuation := false
+	atStart := l.pos == l.start
 
-	for idx < pos(len(l.input)) {
-		r, w := utf8.DecodeRuneInString(l.input[idx:])
-		if r == ' ' || r == '\t' {
-			idx += pos(w)
-			continue
+	if n := matchLineContinuationFrom(l.input, int(l.pos)); n > 0 {
+		l.advanceBytes(n)
+
+		if atStart {
+			l.ignore()
 		}
 
-		if r == '#' {
-			isContinuation = true
-			break
-		}
-
-		if r == '\r' || r == '\n' || r == eof {
-			isContinuation = true
-			break
-		}
-
-		break
+		return
 	}
 
-	if idx >= pos(len(l.input)) {
-		isContinuation = true
-	}
-
-	if isContinuation {
-		lexConsumeContinuation(l, l.pos == l.start)
-	} else {
-		l.next() // consume \
-
-		r := l.next()
-		if r == '\r' && l.peek() == '\n' {
-			l.next()
+	idx := skipHorizontalSpace(l.input, int(l.pos)+1)
+	if idx < len(l.input) && l.input[idx] == '#' {
+		for idx < len(l.input) && l.input[idx] != '\n' && l.input[idx] != '\r' {
+			idx++
 		}
-	}
-}
 
-// lexConsumeContinuation consumes a backslash line continuation,
-// optionally ignoring the whitespace and comments that follow.
-func lexConsumeContinuation(l *lexer, shouldIgnore bool) {
+		l.advanceBytes(idx - int(l.pos))
+
+		if atStart {
+			l.ignore()
+		}
+
+		return
+	}
+
+	if idx >= len(l.input) && atStart {
+		l.advanceBytes(len(l.input) - int(l.pos))
+		l.ignore()
+
+		return
+	}
+
 	l.next() // consume \
 
-	for {
-		r2 := l.peek()
-		if r2 == eof {
-			break
-		}
-
-		if r2 == ' ' || r2 == '\t' {
-			l.next()
-			continue
-		}
-
-		if r2 == '#' {
-			l.next() // consume '#'
-
-			for {
-				r3 := l.peek()
-				if isEndOfLine(r3) || r3 == eof {
-					break
-				}
-
-				l.next()
-			}
-
-			continue
-		}
-
-		if isEndOfLine(r2) {
-			r3 := l.next()
-			if r3 == '\r' && l.peek() == '\n' {
-				l.next()
-			}
-
-			continue // continue loop to consume spaces/comments on next line
-		}
-
-		break
-	}
-
-	if shouldIgnore {
-		l.ignore()
+	if p := l.peek(); !isEndOfLine(p) && p != eof {
+		l.next()
 	}
 }
 
@@ -1260,6 +1248,42 @@ func lexDoubleQuoteBody(l *lexer) error {
 	}
 }
 
+// consumeQuotedLineContinuation consumes the remainder of a quoted backslash line
+// continuation. Callers must invoke it immediately after consuming '\\' (so l.pos-1
+// points to the backslash).
+func (l *lexer) consumeQuotedLineContinuation() bool {
+	n := matchQuotedLineContinuationFrom(l.input, int(l.pos-1))
+	if n <= 0 {
+		return false
+	}
+
+	l.advanceBytes(n - 1)
+
+	return true
+}
+
+// lexHeredocDoubleQuoteBody parses double-quoted heredoc delimiters where "$(" is literal.
+func lexHeredocDoubleQuoteBody(l *lexer) error {
+	for {
+		r := l.next()
+		switch r {
+		case eof, '\n', '\r':
+			return errors.New("unclosed double quote")
+		case '"':
+			return nil // done
+		case '\\':
+			if l.consumeQuotedLineContinuation() {
+				continue
+			}
+
+			nextR := l.next()
+			if nextR == eof || nextR == '\n' || nextR == '\r' {
+				return errors.New("unclosed double quote")
+			}
+		}
+	}
+}
+
 // lexSingleQuoteBody parses the contents inside single quotes.
 func lexSingleQuoteBody(l *lexer) error {
 	for {
@@ -1271,6 +1295,22 @@ func lexSingleQuoteBody(l *lexer) error {
 			return nil
 		case '\\':
 			lexConsumeEscape(l)
+		}
+	}
+}
+
+// lexPOSIXSingleQuoteBody parses single-quoted heredoc delimiters using POSIX rules,
+// where backslashes are literal (never escaping the closing single quote) except
+// when introducing a `*WSP [CR] LF` line continuation, matching earthfile.abnf.
+func lexPOSIXSingleQuoteBody(l *lexer) error {
+	for {
+		switch l.next() {
+		case eof, '\n', '\r':
+			return errors.New("unclosed single quote")
+		case '\'':
+			return nil
+		case '\\':
+			l.consumeQuotedLineContinuation()
 		}
 	}
 }
@@ -1445,4 +1485,399 @@ func (l *lexer) checkIndent(indent int) stateFn {
 	}
 
 	return nil
+}
+
+// HeredocDecl represents a parsed heredoc declaration from command arguments.
+type HeredocDecl struct {
+	Name           string
+	FileDescriptor uint32
+	Chomp          bool
+	Expand         bool
+}
+
+type pendingHeredoc struct {
+	HeredocDecl
+
+	line int
+}
+
+func isInvalidHeredocDelimByte(b byte) bool {
+	return b == '<' || (b < 0x20 && b != '\t') || b == 0x7f
+}
+
+func isHeredocMergeByte(b byte) bool {
+	return b != '#' && !isInvalidHeredocDelimByte(b)
+}
+
+func (l *lexer) shouldMergeHeredocOpSpace() bool {
+	if !CanContainHeredoc(l.currentCmd) {
+		return false
+	}
+
+	_, rem, ok := cleanHeredocAtom(l.input[l.start:l.pos])
+	if !ok || (rem != "" && rem != "-") {
+		return false
+	}
+
+	idx := int(l.pos)
+	for {
+		idx = skipHorizontalSpace(l.input, idx)
+
+		if idx >= len(l.input) || l.input[idx] != '\\' {
+			break
+		}
+
+		if n := matchLineContinuationFrom(l.input, idx); n > 0 {
+			idx += n
+			continue
+		}
+
+		if j := skipHorizontalSpace(l.input, idx+1); j >= len(l.input) || l.input[j] == '#' {
+			return false
+		}
+
+		// Test the escaped byte itself (e.g. reject control bytes, '#', or '\<'; accept '\ ').
+		escaped := l.input[idx+1]
+
+		return isHeredocMergeByte(escaped)
+	}
+
+	if idx >= len(l.input) {
+		return false
+	}
+
+	nextByte := l.input[idx]
+
+	return isHeredocMergeByte(nextByte)
+}
+
+func hasInvalidHeredocDelimByte(s string) bool {
+	for i := range len(s) {
+		if isInvalidHeredocDelimByte(s[i]) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (l *lexer) inHeredocAtomPrefix() bool {
+	if l.heredocPrefix == heredocPrefixNo {
+		return false
+	}
+
+	if l.heredocPrefix == heredocPrefixYes {
+		seg := l.input[l.heredocCheckedPos:l.pos]
+		l.heredocCheckedPos = l.pos
+
+		// replaceHeredocEscape strips line continuations and '<' or control bytes inside unquoted '#' continuation comments.
+		if hasInvalidHeredocDelimByte(seg) && hasInvalidHeredocDelimByte(replaceHeredocEscape(seg)) {
+			l.heredocPrefix = heredocPrefixNo
+
+			return false
+		}
+
+		return true
+	}
+
+	if CanContainHeredoc(l.currentCmd) {
+		if _, rem, ok := cleanHeredocAtom(l.input[l.start:l.pos]); ok && !hasInvalidHeredocDelimByte(rem) {
+			l.heredocPrefix = heredocPrefixYes
+			l.heredocCheckedPos = l.pos
+
+			return true
+		}
+	}
+
+	l.heredocPrefix = heredocPrefixNo
+
+	return false
+}
+
+func parseHeredocPrefix(s string) (fd uint32, rem string, ok bool) {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+
+	if i > 0 {
+		parsedFD, err := strconv.ParseUint(s[:i], 10, 32)
+		if err != nil {
+			return 0, "", false
+		}
+
+		fd = uint32(parsedFD)
+	}
+
+	rem, ok = strings.CutPrefix(s[i:], "<<")
+	if !ok {
+		return 0, "", false
+	}
+
+	return fd, rem, true
+}
+
+func stripRawHeredocPrefix(raw string) (cleanedPrefix, rawTail string, ok bool) {
+	var digits strings.Builder
+
+	i := 0
+	for i < len(raw) {
+		if raw[i] >= '0' && raw[i] <= '9' {
+			digits.WriteByte(raw[i])
+
+			i++
+
+			continue
+		}
+
+		if n := matchLineContinuationFrom(raw, i); n > 0 {
+			i += n
+
+			continue
+		}
+
+		break
+	}
+
+	if digits.Len() > 0 {
+		_, err := strconv.ParseUint(digits.String(), 10, 32)
+		if err != nil {
+			return "", "", false
+		}
+	}
+
+	ltCount := 0
+	for i < len(raw) && ltCount < 2 {
+		if raw[i] == '<' {
+			ltCount++
+			i++
+
+			continue
+		}
+
+		if n := matchLineContinuationFrom(raw, i); n > 0 {
+			i += n
+
+			continue
+		}
+
+		break
+	}
+
+	if ltCount != 2 {
+		return "", "", false
+	}
+
+	return digits.String() + "<<", raw[i:], true
+}
+
+func cleanHeredocAtom(raw string) (cleaned, rem string, ok bool) {
+	if len(raw) < 2 || (raw[0] != '<' && (raw[0] < '0' || raw[0] > '9')) {
+		return "", "", false
+	}
+
+	if strings.IndexByte(raw, '\\') < 0 {
+		_, rem, ok = parseHeredocPrefix(raw)
+		if !ok {
+			return "", "", false
+		}
+
+		return raw, rem, true
+	}
+
+	prefix, rawTail, ok := stripRawHeredocPrefix(raw)
+	if !ok {
+		return "", "", false
+	}
+
+	rem = replaceHeredocEscape(rawTail)
+
+	return prefix + rem, rem, true
+}
+
+// ParseHeredocDecl parses a heredoc declaration token (e.g., "<<EOF", "<<-EOF", "<<'EOF'", "3<<IN1").
+func ParseHeredocDecl(src string) (HeredocDecl, bool) {
+	fd, rem, ok := parseHeredocPrefix(src)
+	if !ok {
+		return HeredocDecl{}, false
+	}
+
+	rem, chomp := strings.CutPrefix(rem, "-")
+	rem = strings.TrimLeft(rem, " \t")
+
+	if rem == "" || hasInvalidHeredocDelimByte(rem) {
+		return HeredocDecl{}, false
+	}
+
+	name, hasQuotes, ok := scanHeredocDelimiter(rem)
+	if !ok || name == "" {
+		return HeredocDecl{}, false
+	}
+
+	return HeredocDecl{
+		Name:           name,
+		FileDescriptor: fd,
+		Chomp:          chomp,
+		Expand:         !hasQuotes,
+	}, true
+}
+
+func scanHeredocDelimiter(rem string) (string, bool, bool) {
+	var (
+		b         strings.Builder
+		hasQuotes bool
+		quote     byte
+	)
+
+	b.Grow(len(rem))
+
+	for i := 0; i < len(rem); i++ {
+		c := rem[i]
+
+		switch quote {
+		case '\'':
+			if c == '\'' {
+				quote = 0
+			} else {
+				b.WriteByte(c)
+			}
+
+		case '"':
+			switch c {
+			case '"':
+				quote = 0
+			case '\\':
+				if i+1 >= len(rem) {
+					return "", false, false
+				}
+
+				next := rem[i+1]
+				if next == '"' || next == '$' || next == '\\' || next == '`' {
+					i++
+
+					b.WriteByte(next)
+				} else {
+					b.WriteByte(c)
+				}
+			default:
+				b.WriteByte(c)
+			}
+
+		default:
+			switch c {
+			case '\'', '"':
+				quote = c
+				hasQuotes = true
+			case '\\':
+				// Unquoted backslash escapes intentionally leave hasQuotes false:
+				// only single/double quotes disable Expand (matching Dockerfile/BuildKit's
+				// quote-only delimiter rule rather than POSIX <<\EOF).
+				if i+1 >= len(rem) {
+					return "", false, false
+				}
+
+				j := skipHorizontalSpace(rem, i+1)
+
+				if j < len(rem) && rem[j] == '#' {
+					return "", false, false
+				}
+
+				i++
+				b.WriteByte(rem[i])
+			case ' ', '\t':
+				return "", false, false
+			default:
+				b.WriteByte(c)
+			}
+		}
+	}
+
+	if quote != 0 {
+		return "", false, false
+	}
+
+	return b.String(), hasQuotes, true
+}
+
+// ChompHeredocContent removes leading tabs from each line of the heredoc string.
+func ChompHeredocContent(src string) string {
+	if !strings.Contains(src, "\t") {
+		return src
+	}
+
+	var b strings.Builder
+
+	b.Grow(len(src))
+
+	for line := range strings.Lines(src) {
+		b.WriteString(strings.TrimLeft(line, "\t"))
+	}
+
+	return b.String()
+}
+
+func lexHeredocBodies(l *lexer) stateFn {
+	if len(l.pendingHeredocs) == 0 {
+		return lexRecipe
+	}
+
+	decl := l.pendingHeredocs[0]
+	l.pendingHeredocs[0] = pendingHeredoc{}
+	l.pendingHeredocs = l.pendingHeredocs[1:]
+
+	if len(l.pendingHeredocs) == 0 {
+		l.pendingHeredocs = nil
+	}
+
+	startLine := l.line
+	startCol := l.col
+	startPos := l.pos
+
+	for {
+		lineStartPos := l.pos
+
+		for {
+			r := l.next()
+			if r == eof || r == '\n' {
+				break
+			}
+		}
+
+		lineText := l.input[lineStartPos:l.pos]
+		if len(lineText) == 0 {
+			return l.errorf("unterminated heredoc %q (opened at line %d)", decl.Name, decl.line)
+		}
+
+		possibleTerminator := lineText
+		if before, ok := strings.CutSuffix(possibleTerminator, "\n"); ok {
+			possibleTerminator = strings.TrimSuffix(before, "\r")
+		}
+
+		if decl.Chomp {
+			possibleTerminator = strings.TrimLeft(possibleTerminator, "\t")
+		}
+
+		if possibleTerminator == decl.Name {
+			content := l.input[startPos:lineStartPos]
+
+			if l.itemsEnd < len(l.itemsArr) {
+				l.itemsArr[l.itemsEnd] = item{
+					Typ:  itemHeredoc,
+					pos:  startPos,
+					Val:  content,
+					Line: startLine,
+					Col:  startCol,
+				}
+				l.itemsEnd++
+			}
+
+			l.ignore()
+
+			if len(l.pendingHeredocs) > 0 {
+				return lexHeredocBodies
+			}
+
+			return lexRecipe
+		}
+	}
 }

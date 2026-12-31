@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -755,15 +756,7 @@ func (c *Converter) CopyClassical(
 		return errors.New("COPY --chmod is not supported in this version")
 	}
 
-	var srcState pllb.State
-
-	if c.ftrs.UseCopyIncludePatterns {
-		// create a new src state with the include patterns set (if this isn't done the entire context will be copied)
-		srcStateFactory := addIncludePathAndSharedKeyHint(c.buildContextFactory, srcs)
-		srcState = c.opt.LocalStateCache.getOrConstruct(srcStateFactory)
-	} else {
-		srcState = c.buildContextFactory.Construct()
-	}
+	srcState := c.resolveLocalCopyState(srcs)
 
 	c.nonSaveCommand()
 
@@ -792,6 +785,19 @@ func (c *Converter) CopyClassical(
 	return nil
 }
 
+func (c *Converter) resolveLocalCopyState(srcs []string) pllb.State {
+	if !c.ftrs.UseCopyIncludePatterns {
+		return c.buildContextFactory.Construct()
+	}
+
+	srcStateFactory := addIncludePathAndSharedKeyHint(c.buildContextFactory, srcs)
+	if c.opt.LocalStateCache != nil {
+		return c.opt.LocalStateCache.getOrConstruct(srcStateFactory)
+	}
+
+	return srcStateFactory.Construct()
+}
+
 // ConvertRunOpts represents a set of options needed for the RUN command.
 type ConvertRunOpts struct {
 	// Internal.
@@ -802,6 +808,7 @@ type ConvertRunOpts struct {
 	CommandName          string
 	InteractiveSaveFiles []debuggercommon.SaveFilesSettings
 	Args                 []string
+	Heredocs             []RunHeredoc
 	Mounts               []string
 	Secrets              []string
 	// Internal.
@@ -2629,19 +2636,31 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 		}
 	}
 
+	finalArgs := opts.Args
+
+	var heredocSummary string
+
+	if len(opts.Heredocs) > 0 {
+		var err error
+
+		finalArgs, heredocSummary, err = c.setupHeredocRun(&opts, c.mts.Final.MainImage.Config.Entrypoint)
+		if err != nil {
+			return pllb.State{}, err
+		}
+	}
+
 	if opts.shellWrap == nil && opts.WithShell {
 		opts.shellWrap = withShellAndEnvVars
 	}
 
-	finalArgs := opts.Args
-	if opts.WithEntrypoint {
+	if opts.WithEntrypoint && len(opts.Heredocs) == 0 {
 		if len(finalArgs) == 0 {
 			// No args provided. Use the image's CMD.
 			args := make([]string, len(c.mts.Final.MainImage.Config.Cmd))
 			copy(args, c.mts.Final.MainImage.Config.Cmd)
 		}
 
-		finalArgs = append(c.mts.Final.MainImage.Config.Entrypoint, finalArgs...)
+		finalArgs = slices.Concat(c.mts.Final.MainImage.Config.Entrypoint, finalArgs)
 		// WithShell is already set correctly by the parser based on
 		// exec-form vs shell-form syntax. Don't override it here.
 	}
@@ -2674,6 +2693,10 @@ func (c *Converter) internalRun(ctx context.Context, opts ConvertRunOpts) (pllb.
 		strIf(opts.InteractiveKeep, "--interactive-keep "),
 		strings.Join(opts.Args, " "),
 	)
+
+	if heredocSummary != "" {
+		commandStr += " (" + heredocSummary + ")"
+	}
 
 	prefix, _, err := c.newVertexMeta(ctx, opts.Locally, isInteractive, false, opts.Secrets)
 	if err != nil {

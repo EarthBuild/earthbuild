@@ -404,3 +404,173 @@ func TestParseArgArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestParseArgsCleaned_HeredocDelimiters(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{
+			name: "escaped single quote in unquoted delimiter",
+			args: []string{`<<eo\'f`, "/dest"},
+			want: []string{`<<eo\'f`, "/dest"},
+		},
+		{
+			name: "mixed quoted segment and escaped single quote",
+			args: []string{`<<'e'o\'f`, "/dest"},
+			want: []string{`<<'e'o\'f`, "/dest"},
+		},
+		{
+			name: "escaped double quote inside double-quoted delimiter",
+			args: []string{`<<"a\"b"`, "/dest"},
+			want: []string{`<<"a\"b"`, "/dest"},
+		},
+		{
+			name: "unescaped paren in heredoc delimiter",
+			args: []string{"<<(a", "/dest"},
+			want: []string{"<<(a", "/dest"},
+		},
+		{
+			name: "mid-token unescaped paren in heredoc delimiter",
+			args: []string{"<<foo(bar", "/dest"},
+			want: []string{"<<foo(bar", "/dest"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts struct {
+				Chmod string `long:"chmod"`
+			}
+
+			got, err := ParseArgsCleaned("COPY", &opts, tt.args)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestParseArgsCleaned_HeredocCommandScope(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		cmdName string
+		args    []string
+		want    []string
+	}{
+		{
+			name:    "ARG merges <<(a b) as normal parens",
+			cmdName: "ARG",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a b)"},
+		},
+		{
+			name:    "IF merges <<(a b) as normal parens",
+			cmdName: "IF",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a b)"},
+		},
+		{
+			name:    "RUN keeps <<(a atomic",
+			cmdName: "RUN",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a", "b)"},
+		},
+		{
+			name:    "COPY keeps <<(a atomic",
+			cmdName: "COPY",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a", "b)"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts struct{}
+
+			gotCleaned, err := ParseArgsCleaned(tt.cmdName, &opts, tt.args)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, gotCleaned)
+
+			gotMod, err := ParseArgsWithValueModifierCleaned(tt.cmdName, &opts, tt.args, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, gotMod)
+		})
+	}
+}
+
+func TestCleanArgs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		cmdName string
+		args    []string
+		want    []string
+	}{
+		{
+			name:    "RUN keeps heredoc declaration with unclosed paren atomic",
+			cmdName: "RUN",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a", "b)"},
+		},
+		{
+			name:    "COPY keeps heredoc declaration with unclosed paren atomic",
+			cmdName: "COPY",
+			args:    []string{"<<(a", "/dest"},
+			want:    []string{"<<(a", "/dest"},
+		},
+		{
+			name:    "non-heredoc command merges parens across args",
+			cmdName: "ARG",
+			args:    []string{"<<(a", "b)"},
+			want:    []string{"<<(a b)"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, CleanArgs(tt.cmdName, tt.args))
+		})
+	}
+}
+
+func TestParseArgsCleanedStatic(t *testing.T) {
+	t.Parallel()
+
+	t.Run("dynamic boolean flag treated as present", func(t *testing.T) {
+		t.Parallel()
+
+		var opts struct {
+			NoCache bool `long:"no-cache"`
+		}
+
+		args, err := ParseArgsCleanedStatic("RUN", &opts, []string{"--no-cache=$VAR", "<<EOF"})
+		require.NoError(t, err)
+		assert.True(t, opts.NoCache)
+		assert.Equal(t, []string{"<<EOF"}, args)
+	})
+
+	t.Run("literal false boolean flag preserved", func(t *testing.T) {
+		t.Parallel()
+
+		var opts struct {
+			NoCache bool `long:"no-cache"`
+		}
+
+		args, err := ParseArgsCleanedStatic("RUN", &opts, []string{"--no-cache=false", "<<EOF"})
+		require.NoError(t, err)
+		assert.False(t, opts.NoCache)
+		assert.Equal(t, []string{"<<EOF"}, args)
+	})
+}

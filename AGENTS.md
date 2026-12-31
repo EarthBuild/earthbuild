@@ -23,7 +23,6 @@ comments, docs or commit messages:
 * Prefer std packages over 3rd party packages, where possible.
 * Ensure all exposed interfaces and types are documented.
 * **JSON Serialization:** Use standard library `encoding/json/v2`. Only pass `jsonv1.DefaultOptionsV1()` (accompanied by an explanatory comment) when marshaling or unmarshaling structs where we have no control over field tags (such as external types from BuildKit, Moby, or OCI).
-* **Testing:** Use [`stretchr/testify`](https://github.com/stretchr/testify) (`require` for fatal checks and `assert` for standard assertions) in Go tests instead of manual `t.Errorf`/`t.Fatalf` assertion checks or other assertion libraries. Use `want` instead of `expected` in tests. Add E2E tests under `./tests` if needed (for example, when changing Earthfile commands, CLI flags, caching, outputs, or `buildkitd` interactions that unit tests alone cannot cover).
 
 ## Naming & Terminology
 
@@ -60,7 +59,7 @@ The primary development lifecycle tool is `earth`.
 * `earth +for-darwin-m1` builds the project for macOS (darwin-arm64).
 * `earth ./buildkitd+buildkitd` builds the buildkit daemon image for local container runtime testing.
 * `earth doc` shows all other targets and a description of what they do.
-* Agent skills live in `.agents/skills/` (`.claude/skills` symlinks there). `earth-release` prepares RC and final releases.
+* Agent skills live in `.agents/skills/` (`.claude/skills` symlinks there).
 
 # Guardrails
 

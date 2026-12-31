@@ -1,11 +1,13 @@
 package earthfile
 
 import (
+	"encoding/json/v2"
 	"os"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -35,6 +37,240 @@ foo:
 				r.NotNil(set.Command)
 				r.Equal(CmdSet, set.Command.Name)
 				r.Equal([]string{"foo", "=", "baz"}, set.Command.Args)
+			},
+		},
+		{
+			note: "it parses RUN commands with heredocs",
+			earthfile: `
+VERSION 0.8
+
+build:
+    RUN <<EOF
+    set -e
+    apk update
+EOF
+`,
+			check: func(r *require.Assertions, s Tree, err error) {
+				r.NoError(err)
+				r.Len(s.Targets, 1)
+				b := s.Targets[0]
+				r.Len(b.Recipe, 1)
+				run := b.Recipe[0]
+				r.NotNil(run.Command)
+				r.Equal(CmdRun, run.Command.Name)
+				r.Equal([]string{"<<EOF"}, run.Command.Args)
+				r.Len(run.Command.Heredocs, 1)
+				r.Equal("EOF", run.Command.Heredocs[0].Name)
+				r.Equal("    set -e\n    apk update\n", run.Command.Heredocs[0].Content)
+				r.False(run.Command.Heredocs[0].Chomp)
+				r.True(run.Command.Heredocs[0].Expand)
+			},
+		},
+		{
+			note: "it parses RUN commands with custom interpreter and tab-chomping heredoc preserving raw tabs",
+			earthfile: `
+VERSION 0.8
+
+build:
+    RUN python3 <<-EOF
+	import json
+	print("hello")
+	EOF
+`,
+			check: func(r *require.Assertions, s Tree, err error) {
+				r.NoError(err)
+				r.Len(s.Targets, 1)
+				b := s.Targets[0]
+				r.Len(b.Recipe, 1)
+				run := b.Recipe[0]
+				r.NotNil(run.Command)
+				r.Equal(CmdRun, run.Command.Name)
+				r.Equal([]string{"python3", "<<-EOF"}, run.Command.Args)
+				r.Len(run.Command.Heredocs, 1)
+				r.Equal("EOF", run.Command.Heredocs[0].Name)
+				r.Equal("\timport json\n\tprint(\"hello\")\n", run.Command.Heredocs[0].Content)
+				r.True(run.Command.Heredocs[0].Chomp)
+				r.True(run.Command.Heredocs[0].Expand)
+			},
+		},
+		{
+			note: "it parses COPY commands with heredocs",
+			earthfile: `
+VERSION 0.8
+
+build:
+    COPY <<'EOF' /etc/app/config.json
+    {"key": "value"}
+EOF
+`,
+			check: func(r *require.Assertions, s Tree, err error) {
+				r.NoError(err)
+				r.Len(s.Targets, 1)
+				b := s.Targets[0]
+				r.Len(b.Recipe, 1)
+				cp := b.Recipe[0]
+				r.NotNil(cp.Command)
+				r.Equal(CmdCopy, cp.Command.Name)
+				r.Equal([]string{"<<'EOF'", "/etc/app/config.json"}, cp.Command.Args)
+				r.Len(cp.Command.Heredocs, 1)
+
+				wantContent := "    {\"key\": \"value\"}\n"
+
+				r.Equal("EOF", cp.Command.Heredocs[0].Name)
+				r.Equal(wantContent, cp.Command.Heredocs[0].Content)
+				r.False(cp.Command.Heredocs[0].Expand)
+			},
+		},
+		{
+			note: "it parses COPY commands with chained heredocs",
+			earthfile: `
+VERSION 0.8
+
+build:
+    COPY <<EOF1 <<EOF2 /dest
+file 1
+EOF1
+file 2
+EOF2
+`,
+			check: func(r *require.Assertions, s Tree, err error) {
+				r.NoError(err)
+				r.Len(s.Targets, 1)
+				b := s.Targets[0]
+				r.Len(b.Recipe, 1)
+				cp := b.Recipe[0]
+				r.NotNil(cp.Command)
+				r.Equal(CmdCopy, cp.Command.Name)
+				r.Equal([]string{"<<EOF1", "<<EOF2", "/dest"}, cp.Command.Args)
+				r.Len(cp.Command.Heredocs, 2)
+				r.Equal("EOF1", cp.Command.Heredocs[0].Name)
+				r.Equal("file 1\n", cp.Command.Heredocs[0].Content)
+				r.Equal("EOF2", cp.Command.Heredocs[1].Name)
+				r.Equal("file 2\n", cp.Command.Heredocs[1].Content)
+			},
+		},
+		{
+			note: "it rejects COPY when destination is a heredoc",
+			earthfile: `
+VERSION 0.8
+
+build:
+    COPY /foo <<EOF
+    content
+EOF
+`,
+			check: func(r *require.Assertions, _ Tree, err error) {
+				r.Error(err)
+				r.Contains(err.Error(), "COPY cannot accept a heredoc as a destination")
+			},
+		},
+		{
+			note: "it ignores heredoc-like syntax on non-RUN/COPY and exec-form commands",
+			earthfile: `
+VERSION 0.8
+
+build:
+    WORKDIR <<EOF
+    CMD ["echo", "<<EOF"]
+    ENTRYPOINT ["app", "<<banner>>"]
+    VOLUME ["<<vol>>"]
+    LABEL msg=<<hello>>
+    RUN ["<<EOF"]
+`,
+			check: func(r *require.Assertions, s Tree, err error) {
+				r.NoError(err)
+				r.Len(s.Targets, 1)
+				recipe := s.Targets[0].Recipe
+				r.Len(recipe, 6)
+
+				r.Equal(CmdWorkdir, recipe[0].Command.Name)
+				r.Equal([]string{"<<EOF"}, recipe[0].Command.Args)
+				r.Empty(recipe[0].Command.Heredocs)
+
+				r.Equal(CmdCmd, recipe[1].Command.Name)
+				r.True(recipe[1].Command.ExecMode)
+				r.Equal([]string{"echo", "<<EOF"}, recipe[1].Command.Args)
+				r.Empty(recipe[1].Command.Heredocs)
+
+				r.Equal(CmdEntrypoint, recipe[2].Command.Name)
+				r.True(recipe[2].Command.ExecMode)
+				r.Equal([]string{"app", "<<banner>>"}, recipe[2].Command.Args)
+				r.Empty(recipe[2].Command.Heredocs)
+
+				r.Equal(CmdVolume, recipe[3].Command.Name)
+				r.True(recipe[3].Command.ExecMode)
+				r.Equal([]string{"<<vol>>"}, recipe[3].Command.Args)
+				r.Empty(recipe[3].Command.Heredocs)
+
+				r.Equal(CmdLabel, recipe[4].Command.Name)
+				r.Equal([]string{"msg", "=", "<<hello>>"}, recipe[4].Command.Args)
+				r.Empty(recipe[4].Command.Heredocs)
+
+				r.Equal(CmdRun, recipe[5].Command.Name)
+				r.True(recipe[5].Command.ExecMode)
+				r.Equal([]string{"<<EOF"}, recipe[5].Command.Args)
+				r.Empty(recipe[5].Command.Heredocs)
+			},
+		},
+		{
+			note: "it parses ARG with heredoc-like syntax as a regular argument",
+			earthfile: `
+VERSION 0.8
+
+build:
+    ARG X=<<EOF
+    RUN echo $X
+`,
+			check: func(r *require.Assertions, s Tree, err error) {
+				r.NoError(err)
+				r.Len(s.Targets, 1)
+				r.Len(s.Targets[0].Recipe, 2)
+				argCmd := s.Targets[0].Recipe[0].Command
+				r.NotNil(argCmd)
+				r.Equal(CmdArg, argCmd.Name)
+				r.Empty(argCmd.Heredocs)
+			},
+		},
+		{
+			note: "it parses RUN with arithmetic shift inside $((...)) or non-digit prefix without triggering heredocs",
+			earthfile: `
+VERSION 0.8
+
+build:
+    RUN echo $((1<<2)) a<<2
+`,
+			check: func(r *require.Assertions, s Tree, err error) {
+				r.NoError(err)
+				r.Len(s.Targets, 1)
+				r.Len(s.Targets[0].Recipe, 1)
+				runCmd := s.Targets[0].Recipe[0].Command
+				r.NotNil(runCmd)
+				r.Equal(CmdRun, runCmd.Name)
+				r.Equal([]string{"echo", "$((1<<2))", "a<<2"}, runCmd.Args)
+				r.Empty(runCmd.Heredocs)
+			},
+		},
+		{
+			note: "it parses IF with shift operator without triggering heredocs",
+			earthfile: `
+VERSION 0.8
+
+build:
+    IF [ 1<<2 -eq 4 ]
+        RUN echo ok
+    END
+`,
+			check: func(r *require.Assertions, s Tree, err error) {
+				r.NoError(err)
+				r.Len(s.Targets, 1)
+			},
+		},
+		{
+			note:      "it rejects unterminated heredoc at EOF without newline",
+			earthfile: "VERSION 0.8\n\nbuild:\n    RUN <<EOF",
+			check: func(r *require.Assertions, _ Tree, err error) {
+				r.Error(err)
+				r.Contains(err.Error(), "unterminated heredoc")
 			},
 		},
 		{
@@ -1627,6 +1863,86 @@ test:
 			},
 		},
 		{
+			name: "line continuations inside double-quoted strings with inline comment",
+			input: `VERSION 0.8
+test:
+  RUN echo "foo \ # comment
+    bar"
+`,
+			want: Tree{
+				Version: &Version{
+					Args: []string{"0.8"},
+				},
+				Targets: []Target{
+					{
+						Name: "test",
+						Recipe: Block{
+							{
+								Command: &Command{
+									Name: "RUN",
+									Args: []string{"echo", `"foo bar"`},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "line continuations inside double-quoted strings with comment-only line",
+			input: `VERSION 0.8
+test:
+  RUN echo "foo \
+    # comment
+    bar"
+`,
+			want: Tree{
+				Version: &Version{
+					Args: []string{"0.8"},
+				},
+				Targets: []Target{
+					{
+						Name: "test",
+						Recipe: Block{
+							{
+								Command: &Command{
+									Name: "RUN",
+									Args: []string{"echo", `"foo bar"`},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "line continuations inside double-quoted strings with blank continuation line",
+			input: `VERSION 0.8
+test:
+  RUN echo "foo \
+
+    bar"
+`,
+			want: Tree{
+				Version: &Version{
+					Args: []string{"0.8"},
+				},
+				Targets: []Target{
+					{
+						Name: "test",
+						Recipe: Block{
+							{
+								Command: &Command{
+									Name: "RUN",
+									Args: []string{"echo", `"foo bar"`},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
 			name: "nested WITH inside IF",
 			input: `VERSION 0.8
 build:
@@ -2181,9 +2497,127 @@ target:
   ARG arg_var = val
 `)
 
-	f.Fuzz(func(_ *testing.T, input string) {
-		_, _ = Parse("Earthfile", input)
+	f.Add(`VERSION 0.8
+target:
+  RUN <<EOF
+echo bare
+EOF
+  RUN \
+    <<EOF 3<<IN1 4<<-'IN2' cat
+hello
+EOF
+fd3
+IN1
+	fd4
+	IN2
+`)
+
+	f.Add(`VERSION 0.8
+target:
+  COPY <<EOF1 <<-'EOF2' \
+    /dest/
+line1
+EOF1
+	line2
+	EOF2
+`)
+
+	f.Add("VERSION 0.8\nbuild:\n  WITH RUN <<EOF\n  END\n")
+	f.Add("VERSION 0.8\nbuild:\n  WITH COPY <<EOF\n  END\n")
+
+	f.Fuzz(func(t *testing.T, input string) {
+		ef, err := Parse("Earthfile", input)
+		if err != nil {
+			return
+		}
+
+		assertBlockHeredocInvariants(t, ef.BaseRecipe)
+
+		for _, target := range ef.Targets {
+			assertBlockHeredocInvariants(t, target.Recipe)
+		}
+
+		for _, fn := range ef.Functions {
+			assertBlockHeredocInvariants(t, fn.Recipe)
+		}
 	})
+}
+
+func assertBlockHeredocInvariants(t *testing.T, block Block) {
+	t.Helper()
+
+	for _, stmt := range block {
+		if stmt.Command != nil {
+			assertCommandHeredocInvariants(t, stmt.Command)
+		}
+
+		if stmt.With != nil {
+			assert.Empty(t, stmt.With.Command.Heredocs)
+			assertBlockHeredocInvariants(t, stmt.With.Body)
+		}
+
+		if stmt.If != nil {
+			assertBlockHeredocInvariants(t, stmt.If.IfBody)
+
+			for _, ei := range stmt.If.ElseIf {
+				assertBlockHeredocInvariants(t, ei.Body)
+			}
+
+			if stmt.If.ElseBody != nil {
+				assertBlockHeredocInvariants(t, *stmt.If.ElseBody)
+			}
+		}
+
+		if stmt.Try != nil {
+			assertBlockHeredocInvariants(t, stmt.Try.TryBody)
+
+			if stmt.Try.CatchBody != nil {
+				assertBlockHeredocInvariants(t, *stmt.Try.CatchBody)
+			}
+
+			if stmt.Try.FinallyBody != nil {
+				assertBlockHeredocInvariants(t, *stmt.Try.FinallyBody)
+			}
+		}
+
+		if stmt.For != nil {
+			assertBlockHeredocInvariants(t, stmt.For.Body)
+		}
+
+		if stmt.Wait != nil {
+			assertBlockHeredocInvariants(t, stmt.Wait.Body)
+		}
+	}
+}
+
+func assertCommandHeredocInvariants(t *testing.T, cmd *Command) {
+	t.Helper()
+
+	if !CanContainHeredoc(cmd.Name) || cmd.ExecMode {
+		assert.Empty(t, cmd.Heredocs)
+
+		return
+	}
+
+	var decls []HeredocDecl
+
+	for _, arg := range cmd.Args {
+		if decl, ok := ParseHeredocDecl(arg); ok {
+			decls = append(decls, decl)
+		}
+	}
+
+	require.Len(t, cmd.Heredocs, len(decls))
+
+	for i, decl := range decls {
+		assert.True(t, cmd.Heredocs[i].MatchesDecl(decl))
+	}
+
+	if cmd.Name == CmdCopy && len(cmd.Heredocs) > 0 {
+		require.NotEmpty(t, cmd.Args)
+		_, lastIsDecl := ParseHeredocDecl(cmd.Args[len(cmd.Args)-1])
+		assert.False(t, lastIsDecl)
+	}
 }
 
 func BenchmarkParse(b *testing.B) {
@@ -2192,7 +2626,7 @@ func BenchmarkParse(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	for range b.N {
+	for b.Loop() {
 		_, err := Parse("Earthfile", string(content))
 		if err != nil {
 			b.Fatal(err)
@@ -2323,6 +2757,13 @@ func TestCommand_Clone(t *testing.T) {
 		original := Command{
 			Name: "RUN",
 			Args: []string{"echo", "hello"},
+			Heredocs: []Heredoc{
+				{
+					Name:    "EOF",
+					Content: "echo hello\n",
+					Expand:  true,
+				},
+			},
 			SourceLocation: SourceLocation{
 				File:        "Earthfile",
 				StartLine:   10,
@@ -2336,10 +2777,17 @@ func TestCommand_Clone(t *testing.T) {
 		cloned := original.Clone()
 		require.Equal(t, original, cloned)
 
-		// Mutate cloned slice to verify independence
+		// Mutate cloned slices to verify independence
 		cloned.Args[0] = "printf"
+		cloned.Heredocs[0].Name = "END"
+		cloned.Heredocs[0].Content = "printf world\n"
+
 		require.Equal(t, "echo", original.Args[0])
 		require.Equal(t, "printf", cloned.Args[0])
+		require.Equal(t, "EOF", original.Heredocs[0].Name)
+		require.Equal(t, "echo hello\n", original.Heredocs[0].Content)
+		require.Equal(t, "END", cloned.Heredocs[0].Name)
+		require.Equal(t, "printf world\n", cloned.Heredocs[0].Content)
 	})
 
 	t.Run("handles nil args", func(t *testing.T) {
@@ -2351,6 +2799,7 @@ func TestCommand_Clone(t *testing.T) {
 
 		cloned := original.Clone()
 		require.Nil(t, cloned.Args)
+		require.Nil(t, cloned.Heredocs)
 	})
 }
 
@@ -2444,4 +2893,1574 @@ build:
 		EndLine:     7,
 		EndColumn:   27,
 	}, ifStmt.ElseIf[1].SourceLocation)
+}
+
+func TestValidateAndAssignHeredocs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		cmd      *Command
+		name     string
+		wantErr  string
+		heredocs []Heredoc
+	}{
+		{
+			name: "rejects COPY heredoc destination",
+			cmd: &Command{
+				Name: CmdCopy,
+				Args: []string{"/foo", "<<EOF"},
+			},
+			heredocs: []Heredoc{{Content: "hello\n"}},
+			wantErr:  "COPY cannot accept a heredoc as a destination",
+		},
+		{
+			name: "rejects declaration count mismatch",
+			cmd: &Command{
+				Name: CmdRun,
+				Args: []string{"cat", "<<EOF"},
+			},
+			heredocs: []Heredoc{
+				{Content: "echo hello"},
+				{Content: "echo world"},
+			},
+			wantErr: "number of heredocs (2) does not match number of declarations (1)",
+		},
+		{
+			name: "rejects zero heredoc bodies for declaration",
+			cmd: &Command{
+				Name: CmdRun,
+				Args: []string{"<<EOF"},
+			},
+			wantErr: "number of heredocs (0) does not match number of declarations (1)",
+		},
+		{
+			name: "allows zero heredocs without declarations",
+			cmd: &Command{
+				Name: CmdRun,
+				Args: []string{"echo", "hi"},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := &parser{lex: &lexer{name: "Earthfile"}}
+
+			err := p.validateAndAssignHeredocs(item{}, tt.cmd, tt.heredocs)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Empty(t, tt.cmd.Heredocs)
+		})
+	}
+}
+
+func TestParse_HeredocSourceLocation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		earthfile    string
+		wantHeredocs []SourceLocation
+		wantCmdStart int
+		wantCmdEnd   int
+	}{
+		{
+			name: "RUN single heredoc",
+			earthfile: `VERSION 0.8
+build:
+  RUN <<EOF
+    echo "hello"
+    echo "world"
+EOF
+`,
+			wantCmdStart: 3,
+			wantCmdEnd:   6,
+			wantHeredocs: []SourceLocation{
+				{StartLine: 4, EndLine: 6},
+			},
+		},
+		{
+			name: "COPY chained heredocs",
+			earthfile: `VERSION 0.8
+build:
+  COPY <<EOF1 <<EOF2 ./dest/
+file 1
+EOF1
+file 2
+EOF2
+`,
+			wantCmdStart: 3,
+			wantCmdEnd:   7,
+			wantHeredocs: []SourceLocation{
+				{StartLine: 4, EndLine: 5},
+				{StartLine: 6, EndLine: 7},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tree, err := Parse("Earthfile", tt.earthfile)
+			require.NoError(t, err)
+			require.Len(t, tree.Targets, 1)
+			require.Len(t, tree.Targets[0].Recipe, 1)
+			cmd := tree.Targets[0].Recipe[0].Command
+			require.NotNil(t, cmd)
+			assert.Equal(t, tt.wantCmdStart, cmd.SourceLocation.StartLine)
+			assert.Equal(t, tt.wantCmdEnd, cmd.SourceLocation.EndLine)
+			require.Len(t, cmd.Heredocs, len(tt.wantHeredocs))
+
+			for idx, wantLoc := range tt.wantHeredocs {
+				assert.Equal(t, wantLoc.StartLine, cmd.Heredocs[idx].SourceLocation.StartLine)
+				assert.Equal(t, wantLoc.EndLine, cmd.Heredocs[idx].SourceLocation.EndLine)
+			}
+		})
+	}
+}
+
+func TestParse_HeredocExtendedForms(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		earthfile    string
+		wantCmdName  Cmd
+		wantArgs     []string
+		wantHeredocs []Heredoc
+	}{
+		{
+			name: "RUN with header trailing comment and multiple leading and trailing args",
+			earthfile: `VERSION 0.8
+build:
+  RUN python3 -u <<EOF arg1 "arg 2" # run inline python script
+print("hi")
+EOF
+`,
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"python3", "-u", "<<EOF", "arg1", "\"arg 2\""},
+			wantHeredocs: []Heredoc{
+				{
+					Name:    "EOF",
+					Content: "print(\"hi\")\n",
+					Expand:  true,
+				},
+			},
+		},
+		{
+			name: "RUN with backslash line continuations on header line",
+			earthfile: `VERSION 0.8
+build:
+  RUN --no-cache \
+      python3 \
+      <<'EOF' \
+      --flag
+import sys
+EOF
+`,
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"--no-cache", "python3", "<<'EOF'", "--flag"},
+			wantHeredocs: []Heredoc{
+				{
+					Name:    "EOF",
+					Content: "import sys\n",
+					Expand:  false,
+				},
+			},
+		},
+		{
+			name: "COPY with filename delimiters, trailing comment, and terminator at EOF",
+			earthfile: "VERSION 0.8\nbuild:\n" +
+				"  COPY <<app.conf <<'sub/app.conf' <<'[init]' /etc/ # copy configs\n" +
+				"k=1\napp.conf\nk=2\nsub/app.conf\nk=3\n[init]",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<app.conf", "<<'sub/app.conf'", "<<'[init]'", "/etc/"},
+			wantHeredocs: []Heredoc{
+				{Name: "app.conf", Content: "k=1\n", Expand: true},
+				{Name: "sub/app.conf", Content: "k=2\n", Expand: false},
+				{Name: "[init]", Content: "k=3\n", Expand: false},
+			},
+		},
+		{
+			name: "COPY with <<<file treated as ordinary file token",
+			earthfile: `VERSION 0.8
+build:
+  COPY <<<file /dest
+`,
+			wantCmdName:  CmdCopy,
+			wantArgs:     []string{"<<<file", "/dest"},
+			wantHeredocs: nil,
+		},
+		{
+			name: "RUN with multiple heredocs and FD redirects",
+			earthfile: `VERSION 0.8
+build:
+  RUN <<EOF 3<<IN1 4<<-'IN2' awk -f -
+BEGIN { print 1 }
+EOF
+hello
+IN1
+	world
+	IN2
+`,
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<EOF", "3<<IN1", "4<<-'IN2'", "awk", "-f", "-"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "BEGIN { print 1 }\n", Expand: true},
+				{Name: "IN1", FileDescriptor: 3, Content: "hello\n", Expand: true},
+				{Name: "IN2", FileDescriptor: 4, Content: "\tworld\n", Chomp: true, Expand: false},
+			},
+		},
+		{
+			name: "RUN with whitespace after << and <<- and negative delimiter",
+			earthfile: `VERSION 0.8
+build:
+  RUN cat << EOF ; cat <<-  'END' ; cat << -NEG
+first
+EOF
+	second
+END
+third
+-NEG
+`,
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"cat", "<< EOF", ";", "cat", "<<-  'END'", ";", "cat", "<< -NEG"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "first\n", Expand: true},
+				{Name: "END", Content: "\tsecond\n", Chomp: true, Expand: false},
+				{Name: "-NEG", Content: "third\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with attached line continuation across heredoc delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<EOF\\\n-ext\nbody\nEOF-ext\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<EOF-ext"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF-ext", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name: "RUN heredoc works under VERSION 0.7",
+			earthfile: `VERSION 0.7
+build:
+  RUN <<-EOF
+	hello
+	EOF
+`,
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<-EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "\thello\n", Chomp: true, Expand: true},
+			},
+		},
+		{
+			name:        "RUN heredoc with POSIX single-quoted delimiter ending in backslash",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'EOF\\'\nbody\nEOF\\\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'EOF\\'"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF\\", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY heredoc with POSIX single-quoted delimiter ending in backslash",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<'a\\' /dest\nbody\na\\\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<'a\\'", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN heredoc with partially single-quoted delimiter ending in backslash",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<eo'f\\'\nbody\neof\\\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<eo'f\\'"},
+			wantHeredocs: []Heredoc{
+				{Name: "eof\\", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN heredoc with POSIX single quote followed by double quote",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'a\\'\"b\"\nbody\na\\b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'a\\'\"b\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\b", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:         "non-heredoc single quote keeps legacy backslash escape",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo 'a\\'b'\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "'a\\'b'"},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN heredoc with literal tab inside single-quoted delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'a\tb'\nbody\na\tb\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'a\tb'"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\tb", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY heredoc with literal tab inside double-quoted delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<\"a\tb\" /dest\nbody\na\tb\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<\"a\tb\"", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\tb", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN heredoc with backslash-escaped tab in unquoted delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<a\\\tb\nbody\na\tb\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<a\\\tb"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\tb", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN heredoc with double-quoted $( delimiter treats $( literally",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"$(EOF\"\nbody\n$(EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"$(EOF\""},
+			wantHeredocs: []Heredoc{
+				{Name: "$(EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY heredoc with double-quoted $( delimiter treats $( literally",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<\"$(EOF\" /dest\nbody\n$(EOF\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<\"$(EOF\"", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "$(EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN heredoc with double-quoted $(') delimiter treats $( literally",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"$(')\"\nbody\n$(')\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"$(')\""},
+			wantHeredocs: []Heredoc{
+				{Name: "$(')", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN heredoc with unquoted $( delimiter treats $( literally",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<$(EOF\nbody\n$(EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<$(EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "$(EOF", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:         "normal RUN double-quoted shell-out keeps shell substitution",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo \"$(echo hi)\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "\"$(echo hi)\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN heredoc with keyword COPY delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<COPY\necho hi\nCOPY\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<COPY"},
+			wantHeredocs: []Heredoc{
+				{Name: "COPY", Content: "echo hi\n", Expand: true},
+			},
+		},
+		{
+			name:        "COPY with swapped/crossed multi-heredoc delimiters preserves declaration order",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<X <<Y /dest/\nY\nX\nX\nY\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<X", "<<Y", "/dest/"},
+			wantHeredocs: []Heredoc{
+				{Name: "X", Content: "Y\n", Expand: true},
+				{Name: "Y", Content: "X\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter continuation and trailing space",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"EO\\ \nF\"\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"EOF\""},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter CRLF continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"EO\\\r\nF\"\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"EOF\""},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter containing backslash-hash",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\"\nbody\na\\#b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\#b\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#b", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter containing backslash-space-hash",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\ #b\"\nbody\na\\ #b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\ #b\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\ #b", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY with double-quoted heredoc delimiter containing backslash-hash",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<\"a\\#b\" /dest\nbody\na\\#b\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<\"a\\#b\"", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#b", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter containing backslash-hash and quoted body",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\"\necho \"hi\"\na\\#b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\#b\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#b", Content: "echo \"hi\"\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter containing backslash-hash and continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\\\nc\"\nbody\na\\#bc\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\#bc\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#bc", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter followed by unquoted continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\"\\\nc\nbody\na\\#bc\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\#b\"c"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#bc", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY with double-quoted heredoc delimiter followed by unquoted continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<\"a\\#b\"\\\n.conf /dest\nbody\na\\#b.conf\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<\"a\\#b\".conf", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#b.conf", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted backslash-space-hash delimiter and unquoted continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\ #b\"\\\nc\nbody\na\\ #bc\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\ #b\"c"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\ #bc", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter preserves hash on continued line",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\\n#b\"\nbody\na#b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a#b\""},
+			wantHeredocs: []Heredoc{
+				{Name: "a#b", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with mixed POSIX single and double quotes and unquoted continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'a\\'\"b\\#c\"\\\nd\nbody\na\\b\\#cd\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'a\\'\"b\\#c\"d"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\b\\#cd", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter and unquoted continuation comment containing <",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\"\\ # comment with <\n'c\\'\nbody\na\\#bc\\\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<\"a\\#b\"'c\\'"},
+			wantHeredocs: []Heredoc{
+				{Name: "a\\#bc\\", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with single-quoted heredoc delimiter continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'E\\\nOF'\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'EOF'"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "COPY with single-quoted heredoc delimiter continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<'E\\\nOF' /dest\nbody\nEOF\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<<'EOF'", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with single-quoted heredoc delimiter continuation and trailing space",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'E\\ \nOF'\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'EOF'"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with single-quoted heredoc delimiter CRLF continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'E\\\r\nOF'\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'EOF'"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with single-quoted heredoc delimiter literal backslash before continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'a\\\\\nb'\nbody\na\\b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`<<'a\b'`},
+			wantHeredocs: []Heredoc{
+				{Name: `a\b`, Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with double-quoted heredoc delimiter escaped backslash followed by continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"a\\\\\\\nb\"\nbody\na\\b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`<<"a\\b"`},
+			wantHeredocs: []Heredoc{
+				{Name: `a\b`, Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with space before hyphen heredoc delimiter preserves literal hyphen",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN << -EOF\nbody\n-EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<< -EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "-EOF", Content: "body\n", Chomp: false, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation before hyphen heredoc delimiter enables chomp",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\\\n-EOF\n\tbody\n\tEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<-EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "\tbody\n", Chomp: true, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with indented continuation before hyphen heredoc delimiter enables chomp",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\\\n  -EOF\n\tbody\n\tEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<-EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "\tbody\n", Chomp: true, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation before hyphen and space-separated delimiter enables chomp",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\\\n- EOF\n\tbody\n\tEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<- EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "\tbody\n", Chomp: true, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with chomp before continuation preserves chomp",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<-\\\nEOF\n\tbody\n\tEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<-EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "\tbody\n", Chomp: true, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with escaped backslash before hyphen heredoc delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\\\\-EOF\nbody\n\\-EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`<<\\-EOF`},
+			wantHeredocs: []Heredoc{
+				{Name: `\-EOF`, Content: "body\n", Chomp: false, Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation between fd and lt-lt is a valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN 3\\\n<<EOF\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"3<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", FileDescriptor: 3, Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation after fd and space before delimiter is a valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN 3\\\n<< EOF\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"3<< EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", FileDescriptor: 3, Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation between lt bytes is a valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <\\\n<EOF\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation between lt bytes and space before delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <\\\n< EOF\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<< EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with continuation between lt bytes and double-quoted delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <\\\n<\"EOF\"\nbody\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`<<"EOF"`},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with continuation after fd and single-quoted trailing backslash delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN 3\\\n<<'a\\'\nbody\na\\\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`3<<'a\'`},
+			wantHeredocs: []Heredoc{
+				{Name: `a\`, FileDescriptor: 3, Content: "body\n", Expand: false},
+			},
+		},
+		{
+			name:        "RUN with continuation between lt bytes and dollar-paren delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <\\\n<$(EOF\nbody\n$(EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<$(EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "$(EOF", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN echo with continuation heredoc before second heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN echo <\\\n<FAKE <<REAL\none\nFAKE\ntwo\nREAL\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"echo", "<<FAKE", "<<REAL"},
+			wantHeredocs: []Heredoc{
+				{Name: "FAKE", Content: "one\n", Expand: true},
+				{Name: "REAL", Content: "two\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN with empty delimiter after continuation is not a heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN <<\\\n\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "COPY with trailing escaped space heredoc delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY <<a\\  /dest\nbody\na \n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{`<<a\ `, "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: "a ", Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN with escaped backslash before literal hash delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<a\\\\#b\nbody\na\\#b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{`<<a\\#b`},
+			wantHeredocs: []Heredoc{
+				{Name: `a\#b`, Content: "body\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN with delimiter backslash-hash comment at EOF is not a heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN <<a\\#comment",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{`<<a\#comment`},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN with delimiter backslash-space-hash comment at EOF is not a heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN <<a\\ #comment",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{`<<a\ #comment`},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN with continued-line comment at EOF does not leak into heredoc operator",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN <<\\\n#comment",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN with continued-line comment at EOF does not leak into preceding arg",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo a\\\n#comment",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "a"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN double-quoted string with continued-line comment at EOF keeps closing quote",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo \"foo \\\n    #bar\"",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", `"foo #bar"`},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN with CRLF heredoc header and terminator succeeds",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<EOF\r\nbody\r\nEOF\r\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "body\r\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN heredoc operator with space and blank continuation has no heredocs",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN << \\\n\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN heredoc operator with space and continuation before real heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN << \\\n# comment\n<<REAL\nhi\nREAL\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<", "<<REAL"},
+			wantHeredocs: []Heredoc{
+				{Name: "REAL", Content: "hi\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN heredoc operator with space backslash space comment at EOF",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN << \\ # comment",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN heredoc operator with space backslash space comment before bare CR",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN << \\ # comment\r",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN heredoc operator with space and trailing spaces at EOF",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN << \\   ",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN heredoc operator with space and escaped lt is not a heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN << \\<EOF",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"<<", "\\<EOF"},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "COPY heredoc operator with space and escaped space delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY << \\  /dest\nhi\n \n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<< \\ ", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: " ", Content: "hi\n", Expand: true},
+			},
+		},
+		{
+			name:        "COPY chained heredocs with space after op and escaped space delimiter",
+			earthfile:   "VERSION 0.8\nbuild:\n  COPY << \\  <<EOF /dest\nfirst\n \nsecond\nEOF\n",
+			wantCmdName: CmdCopy,
+			wantArgs:    []string{"<< \\ ", "<<EOF", "/dest"},
+			wantHeredocs: []Heredoc{
+				{Name: " ", Content: "first\n", Expand: true},
+				{Name: "EOF", Content: "second\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN heredoc with space after op and escaped space delimiter before lt redirection",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN cat << \\  <input.txt\nhi\n \n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"cat", "<< \\ ", "<input.txt"},
+			wantHeredocs: []Heredoc{
+				{Name: " ", Content: "hi\n", Expand: true},
+			},
+		},
+		{
+			name:        "RUN heredoc space before continuation and hyphen delimiter keeps chomp false",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN << \\\n-EOF\n\tbody\n-EOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<< -EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "-EOF", Content: "\tbody\n", Chomp: false, Expand: true},
+			},
+		},
+		{
+			name:        "RUN heredoc single-quoted trailing backslash followed by unquoted continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<'a\\'\\\nb\nhi\na\\b\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"<<'a\\'b"},
+			wantHeredocs: []Heredoc{
+				{Name: `a\b`, Content: "hi\n", Expand: false},
+			},
+		},
+		{
+			name:         "RUN single-quoted non-heredoc lt inside continuation preserves literal text without phantom heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a\\\n#<bad\\\nb'\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a#<badb'"},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN single-quoted non-heredoc lt inside continuation paired with valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN cat <<'a\\\n#<bad\\\nb' <<EOF\nhello\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"cat", "<<'a#<badb'", "<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "hello\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN double-quoted non-heredoc lt inside continuation preserves literal text without phantom heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<\"a\\\n#<bad\\\nb\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<\"a#<badb\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN double-quoted non-heredoc lt inside continuation paired with valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN cat <<\"a\\\n#<bad\\\nb\" <<EOF\nhello\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"cat", "<<\"a#<badb\"", "<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "hello\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN control byte inside quoted continuation preserves literal text without phantom heredoc",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a\\\n#\x01\\\nb'\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a#\x01b'"},
+			wantHeredocs: nil,
+		},
+		{
+			name:        "RUN control byte inside quoted continuation paired with valid heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN cat <<'a\\\n#\x01\\\nb' <<EOF\nhello\nEOF\n",
+			wantCmdName: CmdRun,
+			wantArgs:    []string{"cat", "<<'a#\x01b'", "<<EOF"},
+			wantHeredocs: []Heredoc{
+				{Name: "EOF", Content: "hello\n", Expand: true},
+			},
+		},
+		{
+			name:         "RUN escaped quote before lt strips comment continuation via legacy replaceEscape",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<\\\"<a\"b\\\n#comment\nc\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<\\\"<a\"bc\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN here-string strips comment continuation via legacy replaceEscape",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN cat <<<'a\\\n#comment\nb'\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"cat", "<<<'ab'"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc quoted lt followed by double-quoted continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a<b'\"c\\\n#comment\nd\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a<b'\"cd\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc quoted lt followed by single-quoted backslash keeps quotes synchronized",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a<b''c\\'d'\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a<b''c\\'d'"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc quoted lt followed by subshell continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a<b'$(echo \"x\\\n#comment\ny\")\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a<b'$(echo \"xy\")"},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc unquoted control byte before double-quoted continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<\x01\"a\\\n#comment\nb\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<\x01\"ab\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc escaped control byte before double-quoted continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<\\\x01\"a\\\n#comment\nb\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<\\\x01\"ab\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc quoted control byte followed by double-quoted continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a\x01b'\"c\\\n#comment\nd\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a\x01b'\"cd\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc quoted control byte before single-quoted backslash strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a\x01b''c\\'d'\"e\\\n#comment\nf\"\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a\x01b''c\\'d'\"ef\""},
+			wantHeredocs: nil,
+		},
+		{
+			name:         "RUN non-heredoc quoted control byte followed by subshell continuation strips comment",
+			earthfile:    "VERSION 0.8\nbuild:\n  RUN echo <<'a\x01b'$(echo \"x\\\n#comment\ny\")\n",
+			wantCmdName:  CmdRun,
+			wantArgs:     []string{"echo", "<<'a\x01b'$(echo \"xy\")"},
+			wantHeredocs: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tree, err := Parse("Earthfile", tt.earthfile)
+			require.NoError(t, err)
+			require.Len(t, tree.Targets, 1)
+			require.Len(t, tree.Targets[0].Recipe, 1)
+
+			cmd := tree.Targets[0].Recipe[0].Command
+			require.NotNil(t, cmd)
+			assert.Equal(t, tt.wantCmdName, cmd.Name)
+			assert.Equal(t, tt.wantArgs, cmd.Args)
+
+			for i := range cmd.Heredocs {
+				cmd.Heredocs[i].SourceLocation = SourceLocation{}
+			}
+
+			assert.Equal(t, tt.wantHeredocs, cmd.Heredocs)
+		})
+	}
+}
+
+func TestParse_HeredocTerminatorRules(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		earthfile   string
+		wantContent string
+		wantErr     string
+		wantChomp   bool
+		wantExpand  bool
+	}{
+		{
+			name:        "leading spaces and trailing whitespace do not terminate non-chomped heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<EOF\n  EOF\n    EOF\nEOF \nEOF\t\n\tEOF\nEOF\n",
+			wantContent: "  EOF\n    EOF\nEOF \nEOF\t\n\tEOF\n",
+			wantExpand:  true,
+		},
+		{
+			name:        "leading spaces and trailing whitespace do not terminate tab-chomped heredoc",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<-EOF\n  EOF\n\t  EOF\n\tEOF \n\tEOF\t\n\tEOF\n",
+			wantContent: "  EOF\n\t  EOF\n\tEOF \n\tEOF\t\n",
+			wantChomp:   true,
+			wantExpand:  true,
+		},
+		{
+			name:        "tab-chomped space-padded delimiter terminates cleanly",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<-' EOF '\nbody\n\t EOF \n",
+			wantContent: "body\n",
+			wantChomp:   true,
+			wantExpand:  false,
+		},
+		{
+			name:      "leading spaces fail to terminate <<EOF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF\n  EOF\n",
+			wantErr:   `unterminated heredoc "EOF"`,
+		},
+		{
+			name:      "leading spaces fail to terminate <<-EOF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<-EOF\n  EOF\n",
+			wantErr:   `unterminated heredoc "EOF"`,
+		},
+		{
+			name:      "leading tabs fail to terminate <<EOF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF\n\tEOF\n",
+			wantErr:   `unterminated heredoc "EOF"`,
+		},
+		{
+			name:      "two-heredoc RUN with second unterminated reports lexer error",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN cat <<EOF1 <<EOF2\none\nEOF1\ntwo\n",
+			wantErr:   `unterminated heredoc "EOF2" (opened at line 3)`,
+		},
+		{
+			name:      "two-heredoc COPY with second unterminated reports lexer error",
+			earthfile: "VERSION 0.8\nbuild:\n  COPY <<EOF1 <<EOF2 /dest/\none\nEOF1\ntwo\n",
+			wantErr:   `unterminated heredoc "EOF2" (opened at line 3)`,
+		},
+		{
+			name:      "heredoc delimiter rejects unclosed trailing single quote after backslash",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<'a\\'b'\nbody\n",
+			wantErr:   "unclosed single quote",
+		},
+		{
+			name:      "run heredoc delimiter rejects unclosed single quote at LF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<'EOF\n    # don't do this\n    RUN echo ok\n",
+			wantErr:   "unclosed single quote",
+		},
+		{
+			name:      "run heredoc delimiter rejects unclosed double quote at LF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\"EOF\n    # say \"hi\n    RUN echo ok\n",
+			wantErr:   "unclosed double quote",
+		},
+		{
+			name:      "copy heredoc delimiter rejects unclosed single quote at LF",
+			earthfile: "VERSION 0.8\nbuild:\n  COPY <<'EOF\n' /dest\n",
+			wantErr:   "unclosed single quote",
+		},
+		{
+			name:      "run heredoc delimiter rejects unclosed single quote at CRLF",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<'EOF\r\n# don't\r\n",
+			wantErr:   "unclosed single quote",
+		},
+		{
+			name:        "run heredoc double-quoted delimiter allows explicit backslash line continuation",
+			earthfile:   "VERSION 0.8\nbuild:\n  RUN <<\"EO\\\nF\"\nbody\nEOF\n",
+			wantContent: "body\n",
+			wantExpand:  false,
+		},
+		{
+			name:      "run heredoc double-quoted delimiter rejects continuation with comment",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\"EO\\ # comment\nF\"\nbody\nEOF\n",
+			wantErr:   "unclosed double quote",
+		},
+		{
+			name:      "run heredoc double-quoted delimiter with backslash-hash rejects unclosed quote before quoted body",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\"a\\#b\necho \"hi\"\n",
+			wantErr:   "unclosed double quote",
+		},
+		{
+			name:      "run heredoc single-quoted delimiter rejects backslash followed by bare CR",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<'E\\\rOF'\nbody\n",
+			wantErr:   "unclosed single quote",
+		},
+		{
+			name:      "run heredoc double-quoted delimiter rejects escaped backslash before newline",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\"a\\\\\nb\"\nbody\n",
+			wantErr:   "unclosed double quote",
+		},
+		{
+			name:      "run bare CR after unquoted backslash does not swallow CR into continuation",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<a\\\rb\n",
+			wantErr:   `unknown command keyword: "b"`,
+		},
+		{
+			name:      "run bare CR after backslash-hash comment is not a heredoc",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\\#comment\rbody\n#comment\n",
+			wantErr:   `unknown command keyword: "body"`,
+		},
+		{
+			name:      "run bare CR after delimiter backslash-hash comment is not a heredoc",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<a\\#comment\rb\n",
+			wantErr:   `unknown command keyword: "b"`,
+		},
+		{
+			name:      "run bare CR after continuation comment does not act as continuation line break",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<a\\ # comment\rb\n",
+			wantErr:   `unknown command keyword: "b"`,
+		},
+		{
+			name:      "run bare CR after multi-space continuation comment is not a heredoc",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<a\\   #comment\rb\n",
+			wantErr:   `unknown command keyword: "b"`,
+		},
+		{
+			name:      "copy rejects continuation heredoc as destination",
+			earthfile: "VERSION 0.8\nbuild:\n  COPY <<REAL <\\\n<dest\nbody\nREAL\ndestbody\ndest\n",
+			wantErr:   "COPY cannot accept a heredoc as a destination",
+		},
+		{
+			name:      "run continued-line comment before bare CR breaks line instead of forming heredoc",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<\\\n  #comment\rb\n",
+			wantErr:   `unknown command keyword: "b"`,
+		},
+		{
+			name:      "run heredoc continued-line comment at EOF reports original delimiter",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF\\\n#comment",
+			wantErr:   `unterminated heredoc "EOF"`,
+		},
+		{
+			name:      "run two heredocs with continued-line comment before body delimiter reports body unterminated",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<REAL <<\\\n#comment\nbody\nREAL\n",
+			wantErr:   `unterminated heredoc "body" (opened at line 3)`,
+		},
+		{
+			name:      "run two heredocs with continued-line comment ending in bare CR errors via header check",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<REAL <<\\\n#comment\rb\nREAL\n",
+			wantErr:   `heredoc "REAL" header must end with LF or CRLF (opened at line 3)`,
+		},
+		{
+			name:      "run heredoc header ending with bare CR rejected",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF\rbody\nEOF\n",
+			wantErr:   `heredoc "EOF" header must end with LF or CRLF (opened at line 3)`,
+		},
+		{
+			name:      "run heredoc header with comment ending with bare CR rejected",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF # comment\rbody\nEOF\n",
+			wantErr:   `heredoc "EOF" header must end with LF or CRLF (opened at line 3)`,
+		},
+		{
+			name:      "run heredoc continued-line comment ending with bare CR rejected",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN <<EOF\\\n  #comment\rb\n",
+			wantErr:   `heredoc "EOF" header must end with LF or CRLF (opened at line 3)`,
+		},
+		{
+			name:      "run heredoc escaped space delimiter ending with bare CR rejected",
+			earthfile: "VERSION 0.8\nbuild:\n  RUN << \\ \rb\n \n",
+			wantErr:   `heredoc " " header must end with LF or CRLF (opened at line 3)`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tree, err := Parse("Earthfile", tt.earthfile)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Len(t, tree.Targets, 1)
+			require.Len(t, tree.Targets[0].Recipe, 1)
+			cmd := tree.Targets[0].Recipe[0].Command
+			require.NotNil(t, cmd)
+			require.Len(t, cmd.Heredocs, 1)
+			assert.Equal(t, tt.wantContent, cmd.Heredocs[0].Content)
+			assert.Equal(t, tt.wantChomp, cmd.Heredocs[0].Chomp)
+			assert.Equal(t, tt.wantExpand, cmd.Heredocs[0].Expand)
+		})
+	}
+}
+
+func TestHeredoc_JSONMarshalV2(t *testing.T) {
+	t.Parallel()
+
+	zeroH := Heredoc{Name: "EOF", Content: "hi\n"}
+	zeroBytes, err := json.Marshal(zeroH)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"name":"EOF","content":"hi\n"}`, string(zeroBytes))
+
+	fullH := Heredoc{
+		Name:           "IN1",
+		Content:        "\thi\n",
+		FileDescriptor: 3,
+		Chomp:          true,
+		Expand:         true,
+	}
+	fullBytes, err := json.Marshal(fullH)
+	require.NoError(t, err)
+	assert.JSONEq(
+		t,
+		`{"name":"IN1","content":"\thi\n","fileDescriptor":3,"chomp":true,"expand":true}`,
+		string(fullBytes),
+	)
+}
+
+func TestParse_HeredocNestedBlocks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		earthfile string
+		want      Tree
+	}{
+		{
+			name: "IF block with column-0 <<EOF and <<-EOF followed by indented statements",
+			earthfile: "VERSION 0.8\n" +
+				"build:\n" +
+				"  IF [ \"$A\" = \"1\" ]\n" +
+				"    RUN <<EOF\n" +
+				"col0-if\n" +
+				"EOF\n" +
+				"    RUN <<-EOF\n" +
+				"\tindented-if\n" +
+				"EOF\n" +
+				"    RUN echo after-heredoc-in-if\n" +
+				"  END\n" +
+				"  RUN echo after-if\n",
+			want: Tree{
+				Version: &Version{Args: []string{"0.8"}},
+				Targets: []Target{
+					{
+						Name: "build",
+						Recipe: Block{
+							{
+								If: &IfStatement{
+									Expression: []string{"[", "\"$A\"", "=", "\"1\"", "]"},
+									IfBody: Block{
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "col0-if\n", Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<-EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "\tindented-if\n", Chomp: true, Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"echo", "after-heredoc-in-if"},
+											},
+										},
+									},
+								},
+							},
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"echo", "after-if"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "FOR block with column-0 <<EOF and <<-EOF followed by indented statements",
+			earthfile: "VERSION 0.8\n" +
+				"build:\n" +
+				"  FOR item IN a b\n" +
+				"    RUN <<EOF\n" +
+				"col0-for\n" +
+				"EOF\n" +
+				"    RUN <<-EOF\n" +
+				"\tindented-for\n" +
+				"EOF\n" +
+				"    RUN echo after-heredoc-in-for\n" +
+				"  END\n" +
+				"  RUN echo after-for\n",
+			want: Tree{
+				Version: &Version{Args: []string{"0.8"}},
+				Targets: []Target{
+					{
+						Name: "build",
+						Recipe: Block{
+							{
+								For: &ForStatement{
+									Args: []string{"item", "IN", "a", "b"},
+									Body: Block{
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "col0-for\n", Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<-EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "\tindented-for\n", Chomp: true, Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"echo", "after-heredoc-in-for"},
+											},
+										},
+									},
+								},
+							},
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"echo", "after-for"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "TRY FINALLY block with column-0 <<EOF and <<-EOF followed by indented statements",
+			earthfile: "VERSION 0.8\n" +
+				"build:\n" +
+				"  TRY\n" +
+				"    RUN <<EOF\n" +
+				"col0-try\n" +
+				"EOF\n" +
+				"    RUN echo after-heredoc-in-try\n" +
+				"  FINALLY\n" +
+				"    RUN <<-EOF\n" +
+				"\tcol0-finally\n" +
+				"EOF\n" +
+				"    RUN echo after-heredoc-in-finally\n" +
+				"  END\n" +
+				"  RUN echo after-try\n",
+			want: Tree{
+				Version: &Version{Args: []string{"0.8"}},
+				Targets: []Target{
+					{
+						Name: "build",
+						Recipe: Block{
+							{
+								Try: &TryStatement{
+									TryBody: Block{
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "col0-try\n", Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"echo", "after-heredoc-in-try"},
+											},
+										},
+									},
+									FinallyBody: &Block{
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<-EOF"},
+												Heredocs: []Heredoc{
+													{Name: "EOF", Content: "\tcol0-finally\n", Chomp: true, Expand: true},
+												},
+											},
+										},
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"echo", "after-heredoc-in-finally"},
+											},
+										},
+									},
+								},
+							},
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"echo", "after-try"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "FUNCTION block with column-0 <<EOF and <<-EOF followed by indented statements",
+			earthfile: "VERSION 0.8\n" +
+				"FUNCTION MY_FUNC\n" +
+				"  RUN <<EOF\n" +
+				"col0-func\n" +
+				"EOF\n" +
+				"  RUN <<-EOF\n" +
+				"\tindented-func\n" +
+				"EOF\n" +
+				"  RUN echo after-heredoc-in-func\n",
+			want: Tree{
+				Version: &Version{Args: []string{"0.8"}},
+				Functions: []Function{
+					{
+						Name: "FUNCTION MY_FUNC",
+						Recipe: Block{
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"<<EOF"},
+									Heredocs: []Heredoc{
+										{Name: "EOF", Content: "col0-func\n", Expand: true},
+									},
+								},
+							},
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"<<-EOF"},
+									Heredocs: []Heredoc{
+										{Name: "EOF", Content: "\tindented-func\n", Chomp: true, Expand: true},
+									},
+								},
+							},
+							{
+								Command: &Command{
+									Name: CmdRun,
+									Args: []string{"echo", "after-heredoc-in-func"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "IF block with keyword END heredoc delimiter closes on block END",
+			earthfile: "VERSION 0.8\n" +
+				"build:\n" +
+				"  IF [ \"$A\" = \"1\" ]\n" +
+				"    RUN <<END\n" +
+				"echo hi\n" +
+				"END\n" +
+				"  END\n",
+			want: Tree{
+				Version: &Version{Args: []string{"0.8"}},
+				Targets: []Target{
+					{
+						Name: "build",
+						Recipe: Block{
+							{
+								If: &IfStatement{
+									Expression: []string{"[", "\"$A\"", "=", "\"1\"", "]"},
+									IfBody: Block{
+										{
+											Command: &Command{
+												Name: CmdRun,
+												Args: []string{"<<END"},
+												Heredocs: []Heredoc{
+													{Name: "END", Content: "echo hi\n", Expand: true},
+												},
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := Parse("Earthfile", tt.earthfile)
+			require.NoError(t, err)
+			assert.Empty(t, cmp.Diff(tt.want, got, cmpopts.IgnoreTypes(SourceLocation{})))
+		})
+	}
+}
+
+func TestParse_WithSubcommandIgnoresHeredoc(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		earthfile string
+		wantCmd   Cmd
+		wantArgs  []string
+	}{
+		{
+			name:      "WITH RUN",
+			earthfile: "VERSION 0.8\nbuild:\n  WITH RUN <<EOF\n  END\n",
+			wantCmd:   CmdRun,
+			wantArgs:  []string{"<<EOF"},
+		},
+		{
+			name:      "WITH COPY",
+			earthfile: "VERSION 0.8\nbuild:\n  WITH COPY <<EOF\n  END\n",
+			wantCmd:   CmdCopy,
+			wantArgs:  []string{"<<EOF"},
+		},
+		{
+			name:      "WITH RUN uses legacy escape handling",
+			earthfile: "VERSION 0.8\nbuild:\n  WITH RUN <<'a\\\n#c\nb'\n  END\n",
+			wantCmd:   CmdRun,
+			wantArgs:  []string{"<<'ab'"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := Parse("Earthfile", tt.earthfile)
+			require.NoError(t, err)
+			require.Len(t, got.Targets, 1)
+			require.Len(t, got.Targets[0].Recipe, 1)
+
+			withStmt := got.Targets[0].Recipe[0].With
+			require.NotNil(t, withStmt)
+			assert.Equal(t, tt.wantCmd, withStmt.Command.Name)
+			assert.Equal(t, tt.wantArgs, withStmt.Command.Args)
+			assert.Empty(t, withStmt.Command.Heredocs)
+		})
+	}
 }

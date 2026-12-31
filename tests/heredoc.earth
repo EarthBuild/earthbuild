@@ -1,0 +1,408 @@
+VERSION 0.8
+
+FROM alpine:3.24.2
+
+WORKDIR /test
+
+all:
+    BUILD +test-run-heredoc
+    BUILD +test-run-heredoc-custom-interpreter
+    BUILD +test-run-heredoc-shebang
+    BUILD +test-run-heredoc-tab-chomp
+    BUILD +test-run-heredoc-tab-chomp-shebang
+    BUILD +test-run-heredoc-space-after-op
+    BUILD +test-run-heredoc-multi
+    BUILD +test-run-heredoc-stdin
+    BUILD +test-run-heredoc-expansion
+    BUILD +test-copy-heredoc
+    BUILD +test-copy-heredoc-expansion
+    BUILD +test-copy-heredoc-quoted
+    BUILD +test-copy-heredoc-tab-chomp
+    BUILD +test-copy-chained-heredocs
+    BUILD +test-copy-mixed-heredoc
+    BUILD +test-copy-mixed-heredoc-if-exists
+    BUILD +test-copy-heredoc-chmod-chown
+    BUILD +test-copy-heredoc-nested-chmod
+    BUILD +test-run-heredoc-flags
+    BUILD +test-run-heredoc-entrypoint
+    BUILD +test-run-heredoc-mounted-script
+    BUILD +test-heredoc-empty-body
+    BUILD +test-function-heredoc
+    BUILD +test-with-docker-heredoc
+
+test-run-heredoc:
+    RUN <<EOF
+set -e
+echo "hello" > ./run.txt
+echo "world" >> ./run.txt
+EOF
+    RUN test "$(cat ./run.txt | tr '\n' ' ')" = "hello world "
+
+test-run-heredoc-custom-interpreter:
+    RUN /bin/sh <<EOF
+echo "custom interpreter" > ./custom.txt
+EOF
+    RUN test "$(cat ./custom.txt)" = "custom interpreter"
+
+test-run-heredoc-shebang:
+    RUN <<EOF
+#!/usr/bin/awk -f
+BEGIN { print "from shebang" > "./shebang.txt" }
+EOF
+    RUN test "$(cat ./shebang.txt)" = "from shebang"
+
+test-run-heredoc-tab-chomp:
+    RUN <<-EOF
+	set -e
+	echo "chomped run" > ./chomped.txt
+	printf '%s' "line1
+	line2" > ./chomped-multiline.txt
+EOF
+    RUN test "$(cat ./chomped.txt)" = "chomped run"
+    RUN test "$(cat ./chomped-multiline.txt)" = "$(printf 'line1\nline2')"
+    RUN <<EOF
+printf '%s' "line1
+	line2" > ./unchomped-multiline.txt
+EOF
+    RUN test "$(cat ./unchomped-multiline.txt)" = "$(printf 'line1\n\tline2')"
+    RUN <<-EOF sh > ./complex-chomped.txt
+	printf '%s\n' "line1
+	line2"
+	EOF
+    RUN test "$(cat ./complex-chomped.txt)" = "$(printf 'line1\nline2')"
+
+test-run-heredoc-tab-chomp-shebang:
+    RUN <<-EOF
+	#!/usr/bin/awk -f
+	BEGIN { print "chomped shebang" > "./chomped-shebang.txt" }
+EOF
+    RUN test "$(cat ./chomped-shebang.txt)" = "chomped shebang"
+
+test-run-heredoc-space-after-op:
+    RUN << EOF
+echo "space after op" > ./space-op.txt
+EOF
+    RUN <<- EOF
+	echo "space after chomp" > ./space-chomp.txt
+EOF
+    RUN test "$(cat ./space-op.txt)" = "space after op"
+    RUN test "$(cat ./space-chomp.txt)" = "space after chomp"
+
+test-run-heredoc-multi:
+    RUN cat <<EOF1 > ./multi1.txt; cat <<EOF2 > ./multi2.txt
+first
+EOF1
+second
+EOF2
+    RUN 3<<IN1 cat <&3 > ./fd3.txt
+fd three
+IN1
+    RUN sh <<'EOF' 3<<IN1 4<<IN2
+printf '%s|%s\n' "$(cat <&3)" "$(cat <&4)" > ./multi-fd.txt
+EOF
+from fd3
+IN1
+from fd4
+IN2
+    RUN test "$(cat ./multi1.txt)" = "first"
+    RUN test "$(cat ./multi2.txt)" = "second"
+    RUN test "$(cat ./fd3.txt)" = "fd three"
+    RUN test "$(cat ./multi-fd.txt)" = "from fd3|from fd4"
+    RUN cat <<IN1 | \
+        awk '{ print toupper($0) }' > ./awk-pipe.txt && \
+        3<<IN2 awk '{ print "fd3:" $0 }' <&3 > ./awk-fd.txt
+hello world
+IN1
+from fd3
+IN2
+    RUN test "$(cat ./awk-pipe.txt)" = "HELLO WORLD"
+    RUN test "$(cat ./awk-fd.txt)" = "fd3:from fd3"
+
+test-run-heredoc-stdin:
+    RUN tee ./tee.txt <<EOF >/dev/null
+stdin via tee
+EOF
+    RUN test "$(cat ./tee.txt)" = "stdin via tee"
+
+test-run-heredoc-expansion:
+    ARG MSG="expanded message"
+    RUN <<EOF
+set -e
+FOO=bar
+printf '%s' "$FOO" > ./local.txt
+false || true
+printf '%s' "$?" > ./status.txt
+printf 'created' > /tmp/created-in-script
+printf '%s' "$(cat /tmp/created-in-script)" > ./subshell.txt
+printf '%s' "$((1+2))" > ./arith.txt
+printf 'a\nb\n' > ./escape.txt
+printf '%s' "$MSG" > ./envmsg.txt
+EOF
+    RUN test "$(cat ./local.txt)" = "bar"
+    RUN test "$(cat ./status.txt)" = "0"
+    RUN test "$(cat ./subshell.txt)" = "created"
+    RUN test "$(cat ./arith.txt)" = "3"
+    RUN test "$(cat ./escape.txt | tr '\n' ' ')" = "a b "
+    RUN test "$(cat ./envmsg.txt)" = "expanded message"
+
+    RUN cat <<EOF > ./cat-expanded.txt
+$MSG
+EOF
+    RUN test "$(cat ./cat-expanded.txt)" = "expanded message"
+
+    RUN cat <<'EOF' > ./cat-quoted.txt
+$MSG
+EOF
+    RUN test "$(cat ./cat-quoted.txt)" = '$MSG'
+
+    RUN <<EOF
+MSG=shadowed
+printf '%s' "$MSG" > ./shadowed.txt
+EOF
+    RUN test "$(cat ./shadowed.txt)" = "shadowed"
+
+test-copy-heredoc:
+    COPY <<EOF ./config.json
+{
+  "app": "earthbuild",
+  "version": "1.0"
+}
+EOF
+    RUN grep -q '"app": "earthbuild"' ./config.json
+    RUN grep -q '"version": "1.0"' ./config.json
+
+test-copy-heredoc-expansion:
+    ARG VAR="expanded_val"
+    COPY <<EOF ./expanded-copy.txt
+"quotes preserved"
+'single quotes'
+$VAR
+'${VAR}'
+"${VAR}"
+$(CC)
+\
+\\
+\$
+EOF
+    RUN grep -q '^"quotes preserved"$' ./expanded-copy.txt
+    RUN grep -q "^'single quotes'$" ./expanded-copy.txt
+    RUN grep -q '^expanded_val$' ./expanded-copy.txt
+    RUN grep -q "^'expanded_val'$" ./expanded-copy.txt
+    RUN grep -q '^"expanded_val"$' ./expanded-copy.txt
+    RUN grep -q '^\$(CC)$' ./expanded-copy.txt
+    RUN grep -q '^$' ./expanded-copy.txt
+    RUN grep -q '^\\$' ./expanded-copy.txt
+    RUN grep -q '^\$$' ./expanded-copy.txt
+
+test-copy-heredoc-quoted:
+    ARG VAR="should_not_expand"
+    COPY <<'EOF' ./template.txt
+{{ .Values.app }}
+$VAR
+${VAR}
+EOF
+    RUN grep -q '\$VAR' ./template.txt
+    RUN grep -q '\${VAR}' ./template.txt
+    COPY <<"EOF" ./raw-dquote.txt
+\
+\\
+\$
+$VAR
+EOF
+    RUN grep -qxF '\' ./raw-dquote.txt
+    RUN grep -qxF '\\' ./raw-dquote.txt
+    RUN grep -qxF '\$' ./raw-dquote.txt
+    RUN grep -qxF '$VAR' ./raw-dquote.txt
+
+test-copy-heredoc-tab-chomp:
+    COPY <<-EOF ./tab-chomped.txt
+	line 1
+	line 2
+EOF
+    RUN test "$(cat ./tab-chomped.txt | tr '\n' ' ')" = "line 1 line 2 "
+    COPY <<EOF ./tab-preserved.txt
+	line 1
+	line 2
+EOF
+    RUN test "$(cat ./tab-preserved.txt)" = "$(printf '\tline 1\n\tline 2')"
+
+test-copy-chained-heredocs:
+    RUN mkdir -p ./chained/
+    COPY <<FILE1 <<FILE2 ./chained/
+content of file 1
+FILE1
+content of file 2
+FILE2
+    RUN test "$(cat ./chained/FILE1)" = "content of file 1"
+    RUN test "$(cat ./chained/FILE2)" = "content of file 2"
+
+test-copy-mixed-heredoc:
+    COPY local.txt <<EOF /mixed/
+from heredoc
+EOF
+    RUN test "$(cat /mixed/local.txt)" = "from local"
+    RUN test "$(cat /mixed/EOF)" = "from heredoc"
+    COPY <<EOF2 local.txt /mixed-rev/
+from heredoc rev
+EOF2
+    RUN test "$(cat /mixed-rev/EOF2)" = "from heredoc rev"
+    RUN test "$(cat /mixed-rev/local.txt)" = "from local"
+    COPY <<local.txt local.txt /mixed-override/
+from heredoc override
+local.txt
+    RUN test "$(cat /mixed-override/local.txt)" = "from heredoc override"
+
+test-copy-heredoc-chmod-chown:
+    COPY --chmod 755 --chown 1000:1000 <<EOF ./script.sh
+#!/bin/sh
+echo "chmod and chown works"
+EOF
+    RUN test -x ./script.sh
+    RUN test "$(./script.sh)" = "chmod and chown works"
+    RUN test "$(stat -c '%u:%g' ./script.sh)" = "1000:1000"
+    COPY --chmod 600 <<EOF /etc/heredoc-secret.conf
+secret=1
+EOF
+    RUN test "$(stat -c '%a' /etc/heredoc-secret.conf)" = "600"
+    RUN test "$(stat -c '%a' /etc)" = "755"
+    RUN adduser -D heredocuser
+    COPY --chown=heredocuser:heredocuser <<EOF ./owned.txt
+owned
+EOF
+    RUN test "$(stat -c '%U:%G' ./owned.txt)" = "heredocuser:heredocuser"
+
+test-run-heredoc-flags:
+    RUN --no-cache <<EOF
+set -e
+echo "heredoc run with flags" > ./flags.txt
+EOF
+    RUN test "$(cat ./flags.txt)" = "heredoc run with flags"
+
+test-with-docker-heredoc:
+    FROM earthbuild/dind:alpine-3.25-docker-29.10.2-r0
+    WORKDIR /test
+    WITH DOCKER
+        RUN sh -s first-arg "second arg" <<'EOF'
+set -e
+docker info >/dev/null
+printf '%s|%s' "$1" "$2" > ./wd-heredoc.txt
+EOF
+    END
+    RUN test "$(cat ./wd-heredoc.txt)" = "first-arg|second arg"
+
+test-copy-mixed-heredoc-if-exists:
+    COPY --if-exists missing.txt -dash.txt ^caret.txt missingdir/file.txt missingdir/*.txt ^caret-exists.txt sub/nested.txt local.txt <<EOF /mixed-if-exists/
+from heredoc
+EOF
+    RUN test "$(cat /mixed-if-exists/local.txt)" = "from local"
+    RUN test "$(cat /mixed-if-exists/^caret-exists.txt)" = "caret"
+    RUN test "$(cat /mixed-if-exists/nested.txt)" = "nested"
+    RUN test "$(cat /mixed-if-exists/EOF)" = "from heredoc"
+
+test-copy-heredoc-nested-chmod:
+    RUN mkdir -p /nested-chmod/sub
+    COPY --chmod 600 <<sub/app.conf /nested-chmod/
+nested=1
+sub/app.conf
+    RUN test "$(cat /nested-chmod/sub/app.conf)" = "nested=1"
+    RUN test "$(stat -c '%a' /nested-chmod/sub/app.conf)" = "600"
+    RUN test "$(stat -c '%a' /nested-chmod/sub)" = "755"
+    COPY --chmod 600 <<sub/app.conf /nested-chmod-new/
+nested=1
+sub/app.conf
+    RUN test "$(cat /nested-chmod-new/sub/app.conf)" = "nested=1"
+    RUN test "$(stat -c '%a' /nested-chmod-new/sub/app.conf)" = "600"
+    RUN test "$(stat -c '%a' /nested-chmod-new/sub)" = "755"
+
+test-run-heredoc-entrypoint:
+    ENTRYPOINT ["/bin/sh"]
+    RUN --entrypoint <<EOF
+set -e
+test "$0" = "/dev/pipes/earth-heredoc-script"
+echo "entrypoint works" > ./ep.txt
+EOF
+    RUN test "$(cat ./ep.txt)" = "entrypoint works"
+    ENTRYPOINT ["/bin/sh", "-c", "exec /bin/sh \"$@\"", "--"]
+    RUN --entrypoint <<EOF
+set -e
+test "$0" = "/dev/pipes/earth-heredoc-script"
+echo "multi-arg entrypoint works" > ./ep-multi.txt
+EOF
+    RUN test "$(cat ./ep-multi.txt)" = "multi-arg entrypoint works"
+
+test-run-heredoc-mounted-script:
+    RUN <<EOF
+set -e
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+# ''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
+test "$0" = "/dev/pipes/earth-heredoc-script"
+echo "mounted ok" > ./mounted.txt
+EOF
+    RUN test "$(cat ./mounted.txt)" = "mounted ok"
+
+test-heredoc-empty-body:
+    RUN <<EOF
+EOF
+    COPY <<EOF ./empty.txt
+EOF
+    RUN test -f ./empty.txt && test ! -s ./empty.txt
+
+test-function-heredoc:
+    DO +WRITE_AND_RUN --MSG="from-func"
+    RUN test "$(cat ./func-copy.txt)" = "msg=from-func"
+    RUN test "$(cat ./func-run.txt)" = "ran=from-func"
+
+WRITE_AND_RUN:
+    FUNCTION
+    ARG --required MSG
+    COPY <<EOF ./func-copy.txt
+msg=$MSG
+EOF
+    RUN <<EOF
+set -e
+echo "ran=$MSG" > ./func-run.txt
+EOF

@@ -2235,6 +2235,9 @@ func (p *Plan) command(c earthfile.Command, prev *ir.Node, rs *state) (*ir.Node,
 	case urlAdd:
 		return p.urlAddNode(c, prev, rs)
 
+	case archiveAdd:
+		return p.archiveAddNode(c, prev, rs)
+
 	case gitAdd:
 		return p.gitAddNode(c, prev, rs)
 

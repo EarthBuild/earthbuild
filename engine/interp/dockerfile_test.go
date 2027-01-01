@@ -621,11 +621,8 @@ main:
 // destination, and fetches a URL. A build given the archive where it expected
 // its contents does not fail - it succeeds, differently.
 //
-// So the plain case is translated and the two that are not COPY are refused by
-// name, each saying which behaviour is missing. Refusing on the *look* of the
-// source is conservative in the right direction: docker decides by reading the
-// file, and a file called `.tar.gz` that is not one is refused where it would
-// have worked, which is the survivable half of being wrong.
+// So only the plain case is a COPY. An archive is unpacked (see
+// dockerfilearchiveadd_test.go) and a URL fetched (dockerfileurladd_test.go).
 func TestADockerfileAddIsTranslatedOnlyWhenItIsACopy(t *testing.T) {
 	t.Parallel()
 
@@ -659,8 +656,8 @@ main:
 	}
 }
 
-// A local archive, which ADD extracts and COPY would not, is refused by name.
-// A URL is fetched: see dockerfileurladd_test.go.
+// A local archive, which ADD extracts and COPY would not, is refused by name
+// when the caller gave nowhere to unpack it.
 func TestADockerfileAddIsRefusedWhenItIsNotACopy(t *testing.T) {
 	t.Parallel()
 

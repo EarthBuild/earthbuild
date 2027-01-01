@@ -744,6 +744,118 @@ func (p *Plan) urlAddNode(c earthfile.Command, prev *ir.Node, rs *state) (*ir.No
 	return prev, nil
 }
 
+// archiveAddNode plans a Dockerfile's ADD of local files, some named like
+// archives: each that is one unpacked now and its top-level entries copied in,
+// as gitAddNode copies a checkout's; each that is not copied whole, as COPY
+// copies it. docker decides by reading the file, and so does this.
+//
+// **Each entry keeps the archive's owner.** docker's ADD writes the uid and
+// gid the archive declares; the host's unpack cannot, so the copy carries them
+// as a `--chown` - per top-level entry, which the unpacker has checked is one
+// owner throughout. `--chown` on the ADD overrides them all, as in docker.
+func (p *Plan) archiveAddNode(c earthfile.Command, prev *ir.Node, rs *state) (*ir.Node, error) {
+	where := loc(c.SourceLocation)
+
+	var chown string
+
+	args := c.Args
+	if len(args) > 0 && strings.HasPrefix(args[0], "--chown=") {
+		chown, args = strings.TrimPrefix(args[0], "--chown="), args[1:]
+	}
+
+	// archiveAddCommand wrote these; anything else is a caller that skipped it.
+	if len(args) < 2 {
+		return nil, fmt.Errorf("ADD at %s: expected sources and a destination, found %q", where, c.Args)
+	}
+
+	sources, dest := args[:len(args)-1], args[len(args)-1]
+
+	// What is not an archive is a COPY of it, `--chown` and all.
+	copyWhole := func(src string) (*ir.Node, error) {
+		args := []string{src, dest}
+		if chown != "" {
+			args = append([]string{"--chown", chown}, args...)
+		}
+
+		return p.copy(earthfile.Command{Name: earthfile.CmdCopy, Args: args, SourceLocation: c.SourceLocation}, prev, rs)
+	}
+
+	for _, src := range sources {
+		if !archiveLike(src) {
+			var err error
+
+			prev, err = copyWhole(src)
+			if err != nil {
+				return nil, err
+			}
+
+			continue
+		}
+
+		if p.opt.unpack == nil {
+			return nil, fmt.Errorf(
+				"ADD %s (%s) would extract it, and needs somewhere to unpack it: %w"+
+					"\n  this caller resolves plans without writing anything",
+				src, where, ErrNoRunner)
+		}
+
+		archive, err := p.contextNode("ADD", src, where)
+		if err != nil {
+			return nil, err
+		}
+
+		u, ok, err := p.opt.unpack(filepath.Join(archive.Meta.ContextRoot, filepath.FromSlash(archive.Op.Args[0])))
+		if err != nil {
+			return nil, fmt.Errorf("ADD %s (%s): %w", src, where, err)
+		}
+
+		if !ok {
+			prev, err = copyWhole(src)
+			if err != nil {
+				return nil, err
+			}
+
+			continue
+		}
+
+		entries, err := os.ReadDir(u.Dir)
+		if err != nil {
+			return nil, fmt.Errorf("ADD %s (%s): read what it unpacked to: %w", src, where, err)
+		}
+
+		for _, e := range entries { // sorted by name, so the chain is the same every time
+			from, err := resolveContext("ADD", u.Dir, e.Name(), where, p.opt.stubContext)
+			if err != nil {
+				return nil, err
+			}
+
+			// Named for where in the archive it came from: labelled like the
+			// copy, the two read as one step listed twice.
+			from.Meta.Description = "context " + src + "/" + e.Name()
+
+			owner := chown
+			if owner == "" {
+				owner = u.Owners[e.Name()]
+			}
+
+			to := resolveDest(path.Join(dest, e.Name()), rs.dir)
+
+			prev = &ir.Node{
+				Platform: platformOf(rs.platform),
+				Op: ir.Op{
+					Kind: ir.OpFile, Args: []string{e.Name(), to},
+					Dir: rs.dir, User: rs.user, Chown: owner,
+				},
+				Inputs:  []*ir.Node{prev},
+				Sources: []*ir.Node{from},
+				Meta:    ir.Meta{Source: where, Description: "ADD " + src + " " + to},
+			}
+		}
+	}
+
+	return prev, nil
+}
+
 // localCopy plans a COPY inside a LOCALLY target.
 //
 // **A host step in the chain, not an export.** It was recorded as `SAVE

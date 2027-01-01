@@ -65,6 +65,9 @@ type options struct {
 	// fetch downloads what a Dockerfile's `ADD <url>` names. Nil means the
 	// construct is refused rather than fetched.
 	fetch Fetch
+	// unpack extracts a local archive a Dockerfile ADDs. Nil means the
+	// construct is refused.
+	unpack Unpack
 	// resolveImage pins a mutable reference to a digest (§3.4d). Nil means a
 	// reference is left as written - not refused, unlike the seams above it:
 	// see WithImageResolver for why FROM is the exception.
@@ -436,6 +439,29 @@ func WithGitClone(fn GitClone) Option {
 // and is not written to again, because the plan digests it now and the step
 // reads it later - a fetch landing in between would make the two disagree.
 type Fetch func(url, name, checksum string) (dir string, err error)
+
+// Unpacked is a local archive, extracted.
+type Unpacked struct {
+	// Dir holds what the archive holds. It is the unpacker's and is not written
+	// again, for Fetch's reason: the plan digests it now and the step reads it
+	// later.
+	Dir string
+	// Owners is the `uid:gid` the archive gives each top-level entry of Dir,
+	// for every entry root does not own.
+	Owners map[string]string
+}
+
+// Unpack extracts the archive at path, or reports false when it is not an
+// archive docker would unpack.
+type Unpack func(path string) (u Unpacked, ok bool, err error)
+
+// WithUnpack supplies the extractor for a Dockerfile's ADD of a local archive.
+//
+// Without one the construct is refused, as `ADD <url>` is without WithFetch: a
+// plan-only caller must not write to the disk.
+func WithUnpack(fn Unpack) Option {
+	return func(o *options) { o.unpack = fn }
+}
 
 // WithFetch supplies the fetcher for a Dockerfile's `ADD <url>`.
 //

@@ -146,4 +146,4 @@ require (
 	howett.net/plist v1.0.1 // indirect
 )
 
-replace github.com/moby/buildkit => github.com/EarthBuild/buildkit v0.22.1-0.20261231162200-17edd9a6ef8d
+replace github.com/moby/buildkit => github.com/EarthBuild/buildkit v0.22.1-0.20270101184420-9de9d2f030ca

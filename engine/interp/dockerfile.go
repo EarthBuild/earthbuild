@@ -1000,14 +1000,14 @@ func translate(
 //
 // ADD does two things COPY does not: it extracts a local tar archive into the
 // destination, and it fetches a URL. A URL becomes urlAdd, planned by
-// urlAddNode. An archive is still refused: translating it to COPY would not
-// fail - it would succeed, with the archive where its contents were meant to
-// be, which is the shape of wrong this engine is arranged against.
+// urlAddNode; an archive becomes archiveAdd, planned by archiveAddNode. Neither
+// may be a COPY: that would not fail - it would succeed, with the archive where
+// its contents were meant to be, which is the shape of wrong this engine is
+// arranged against.
 //
-// Decided on how the source *looks*, where docker decides by reading it. That
-// is deliberately the conservative direction: a file named `.tar.gz` that is
-// not one gets refused where it would have worked, and the alternative is a
-// file that is one being copied whole where it should have been unpacked.
+// Which sources *might* be archives is decided on how they look; whether one is
+// is decided by reading it, as docker decides, when it is planned. A tar
+// without a tar's name is still copied whole, where docker would unpack it.
 func addCommand(v *instructions.AddCommand, loc earthfile.SourceLocation, where string) (earthfile.Command, error) {
 	for _, src := range v.SourcePaths {
 		if ref := gitSource(src); ref != nil {
@@ -1019,18 +1019,56 @@ func addCommand(v *instructions.AddCommand, loc earthfile.SourceLocation, where 
 		return urlAddCommand(v, loc, where)
 	}
 
-	for _, src := range v.SourcePaths {
-		if archiveLike(src) {
-			return earthfile.Command{}, fmt.Errorf(
-				"ADD %s at %s would extract it, and this engine would copy it whole"+
-					"\n  COPY it and unpack it in a RUN, which says what happens",
-				src, where)
-		}
+	if slices.ContainsFunc(v.SourcePaths, archiveLike) {
+		return archiveAddCommand(v, loc, where)
 	}
 
 	args := append(append([]string{}, v.SourcePaths...), v.DestPath)
 
 	return earthfile.Command{Name: earthfile.CmdCopy, Args: args, SourceLocation: loc}, nil
+}
+
+// archiveAdd is a Dockerfile's ADD of local files, one of which looks like an
+// archive. Spelt, like urlAdd, so that no Earthfile can name it; its arguments
+// are an optional `--chown`, the sources, then the destination.
+const archiveAdd earthfile.Cmd = "ADD <archive>"
+
+// archiveAddCommand checks an ADD of a local archive for what this engine
+// would get wrong, and passes the rest on as archiveAdd.
+func archiveAddCommand(v *instructions.AddCommand, loc earthfile.SourceLocation, where string) (earthfile.Command, error) {
+	refuse := func(why string) (earthfile.Command, error) {
+		return earthfile.Command{}, fmt.Errorf("ADD at %s: %s"+
+			"\n  COPY it and unpack it in a RUN, which says what happens", where, why)
+	}
+
+	for _, src := range v.SourcePaths {
+		if archiveLike(src) && hasPattern(src) {
+			return refuse(src + " is a pattern, and whether what it matches is unpacked is decided per file" +
+				"\n  name the archive")
+		}
+	}
+
+	switch {
+	case len(v.SourcePaths) > 1 && !strings.HasSuffix(v.DestPath, "/"):
+		return refuse("several sources go into a directory, and its name must end with /: " + v.DestPath)
+	case v.Chmod != "":
+		// Unverified what docker applies it to once the archive is unpacked;
+		// a guess here would be the silent kind of wrong.
+		return refuse("--chmod on an archive, which this engine does not know how docker applies")
+	case len(v.ExcludePatterns) > 0:
+		return refuse("--exclude would be dropped: an archive is unpacked whole")
+	case v.Checksum != "":
+		return refuse("--checksum checks a download, and a local file is not one")
+	}
+
+	var args []string
+	if v.Chown != "" {
+		args = append(args, "--chown="+v.Chown)
+	}
+
+	args = append(append(args, v.SourcePaths...), v.DestPath)
+
+	return earthfile.Command{Name: archiveAdd, Args: args, SourceLocation: loc}, nil
 }
 
 // urlAdd is a Dockerfile's `ADD <url>...`, as translate hands it on.

@@ -73,6 +73,7 @@ func (g *engine) artifacts(ctx context.Context, o Options, src string) interp.Ar
 			interp.WithRemotes(g.remotes(ctx)),
 			interp.WithGitClone(g.gitClone(ctx)),
 			interp.WithFetch(g.fetch(ctx)),
+			interp.WithUnpack(g.unpack()),
 			interp.WithVersionFlags(no.VersionFlags),
 			// Passed down, so a Dockerfile-producing target may itself be
 			// planned from a produced Dockerfile. The map above is what makes

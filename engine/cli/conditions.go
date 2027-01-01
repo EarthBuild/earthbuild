@@ -957,6 +957,18 @@ func (g *engine) fetch(ctx context.Context) interp.Fetch {
 	}
 }
 
+// unpack extracts a local archive a Dockerfile ADDs, under the build cache.
+func (g *engine) unpack() interp.Unpack {
+	return func(archive string) (interp.Unpacked, bool, error) {
+		dir, err := storeDir()
+		if err != nil {
+			return interp.Unpacked{}, false, err
+		}
+
+		return archiveUnpacker(dir)(archive)
+	}
+}
+
 // needsDocker reports whether any step in a plan asks for a docker daemon.
 //
 // Every node, not only the spine: a WITH DOCKER block inside a target reached

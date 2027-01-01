@@ -48084,3 +48084,26 @@ checksum off by one digit                                              refused, 
 
 Still refused: a local archive (extraction), a URL beside a local file, `--exclude`, and a git
 source without `--keep-git-dir`.
+
+### E987 - ADD unpacks a local archive, owners and all
+
+E833's last refusal but one. Whether a file is an archive is docker's test, taken by reading it:
+it decompresses as gzip, bzip2 or zstd (xz is refused by name - nothing linked decodes it) and a
+tar header reads from what comes out. An archive is unpacked on the host at planning, by the
+image-layer unpacker and so under its escape and planted-link checks, filed by the archive's
+sha256, and each top-level entry is copied in as a context file is. The host cannot grant the
+archive's owners, so each copy carries its entry's as a `--chown`; an entry holding two owners is
+refused rather than given wholly to either.
+
+Run end to end on the Mac, alpine base, `ADD tool.tar.gz fake.tar.gz ./` under `WORKDIR /opt`:
+
+```text
+tool/ and below, declared 1001:1001     1001 1001, 0755 kept, symlink kept, binary runs
+NOTICE, declared root                   0 0
+fake.tar.gz, a gzip of text             copied whole, as docker does
+second run                              8 hit, 0 miss
+```
+
+Still refused: `--chmod` on an archive, `--exclude`, `--checksum`, a pattern naming one, and a
+URL beside a local file. A tar without a tar's name is copied whole where docker would unpack it:
+only archive-named sources are read.

@@ -449,6 +449,13 @@
       ],
       enabled: false,
     },
+    // BuildKit fork is updated manually in sync with buildkitd/Earthfile
+    {
+      matchPackageNames: [
+        'github.com/EarthBuild/buildkit',
+      ],
+      enabled: false,
+    },
 
   ],
 }
